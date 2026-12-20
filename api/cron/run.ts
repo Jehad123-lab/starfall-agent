@@ -5,6 +5,7 @@
 // Same Decision 2 dispatcher brain as the client lane: due schedules
 // and event polls are decided (choice/noul/score) when the user opted
 // into the BYOK cloud key vault; without it, safe actions only —
+// Profiles are auto-provisioned ON for every GitHub account (opt-out).
 // reminders push, read-only MCP tools may run, risky send/delete/pay
 // queue a push confirm and never run silently.
 // Idempotency: runKey = scheduleId:dueAt, stored before execution.
@@ -105,10 +106,12 @@ async function mcpCall(server: CloudServer, tool: string, args: Record<string, u
 /* ---- schedule helpers ---- */
 function inQuietHours(timezone: string, now = new Date()): boolean {
   try {
-    const hour = Number(new Intl.DateTimeFormat("en-GB", {
-      hour: "numeric", hour12: false, timeZone: timezone,
-    }).format(now));
-    return hour >= 22 || hour < 7; // ~21:30–06:30, hour granularity
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      hour: "numeric", minute: "numeric", hour12: false, timeZone: timezone,
+    }).formatToParts(now);
+    const mins = Number(parts.find((x) => x.type === "hour")?.value ?? 0) * 60
+      + Number(parts.find((x) => x.type === "minute")?.value ?? 0);
+    return mins >= 21 * 60 + 30 || mins < 6 * 60 + 30; // 21:30–06:30
   } catch { return false; }
 }
 function advance(s: CloudSchedule, fromMs: number): number | null {
@@ -220,7 +223,7 @@ async function handler(req: Request): Promise<Response> {
     const byokKey = await decryptSecret(profile.byokEnc);
     let changed = false;
     for (const schedule of profile.schedules) {
-      if (schedule.deleted || !schedule.enabled || !schedule.cloud) continue;
+      if (schedule.deleted || !schedule.enabled || schedule.cloud === false) continue; // 24/7 default-on; explicit cloud:false opts out
       const isDue = schedule.kind === "time"
         ? schedule.nextRunAt != null && schedule.nextRunAt <= now
         : schedule.lastRunAt == null || now - schedule.lastRunAt >= (schedule.pollMinutes || 15) * 60_000;

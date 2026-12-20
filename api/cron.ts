@@ -1,13 +1,10 @@
-// Starfall scheduler cron — honest skeleton.
+// Starfall store-health cron (daily Vercel backup).
 //
-// Vercel Hobby cron runs at most daily, and cloud memory is encrypted
-// with the user's sync secret, so this endpoint cannot decrypt or
-// execute schedules. It only verifies the cloud store is reachable and
-// counts vaults. Real execution happens on the device: local timers +
-// notifications while the PWA is open/installed, event polling through
-// paired MCP hands. The shape is upgrade-ready: on a paid plan the same
-// endpoint can run more often, and a future opt-in unencrypted schedule
-// metadata index could let cron send push wake-ups — never plain memory.
+// Real 24/7 execution is /api/cron/run every ~5 minutes via GitHub
+// Actions OIDC: persistent memory + 24/7 scheduling are ON by default
+// for every GitHub account (auto-provisioned, opt-out toggles). This
+// endpoint only verifies the cloud store is reachable and counts
+// account/memory/automation vaults — no plain data is read or logged.
 import { list } from "@vercel/blob";
 
 async function handler(req: Request): Promise<Response> {
@@ -21,8 +18,12 @@ async function handler(req: Request): Promise<Response> {
   let storeOk = false;
   try {
     if (process.env.BLOB_READ_WRITE_TOKEN) {
-      const result = await list({ prefix: "memory/", limit: 1000 });
-      vaults = result.blobs.length;
+      const [memory, accounts, automation] = await Promise.all([
+        list({ prefix: "memory/", limit: 1000 }),
+        list({ prefix: "accounts/", limit: 1000 }),
+        list({ prefix: "automation/", limit: 1000 }),
+      ]);
+      vaults = memory.blobs.length + accounts.blobs.length + automation.blobs.length;
       storeOk = true;
     }
   } catch {
@@ -32,7 +33,7 @@ async function handler(req: Request): Promise<Response> {
     ok: true,
     storeOk,
     vaults,
-    note: "Cloud memory is encrypted; schedules execute on the device. Cron only checks store health on Hobby (daily).",
+    note: "Memory + 24/7 scheduling default-on per GitHub account; executor is /api/cron/run (~5 min). This daily cron only checks store health.",
     at: new Date().toISOString(),
   }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 }

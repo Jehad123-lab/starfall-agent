@@ -1,6 +1,7 @@
 // GitHub OAuth callback: verify state, exchange code (PKCE), read user
 // once, discard the access token, set signed httpOnly session cookie.
 import { githubConfigured, sessionCookie } from "../_auth.js";
+import { ensureAccount } from "../_account.js";
 
 async function handler(req: Request): Promise<Response> {
   const url = new URL(req.url);
@@ -40,6 +41,10 @@ async function handler(req: Request): Promise<Response> {
   // Access token is discarded here — never stored, never logged.
   if (!userRes.ok) return fail("Could not read your GitHub profile. Please try again.");
   const user = (await userRes.json()) as { id: number; login: string; name?: string; avatar_url?: string };
+  // Default-on: persistent memory + 24/7 scheduling provisioned for
+  // every GitHub account at login. Failure never blocks sign-in; the
+  // account API re-provisions on first call.
+  try { await ensureAccount(String(user.id)); } catch { /* re-provisioned later */ }
   const cookieValue = await sessionCookie({
     sub: String(user.id), login: user.login,
     name: user.name ?? user.login, avatar: user.avatar_url ?? "",
