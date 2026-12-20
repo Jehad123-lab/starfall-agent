@@ -103,12 +103,15 @@ async function mcpCall(server: CloudServer, tool: string, args: Record<string, u
 }
 
 /* ---- schedule helpers ---- */
-function inQuietHours(timezone: string, now = new Date()): boolean {
+export function inQuietHours(timezone: string, now = new Date()): boolean {
   try {
-    const hour = Number(new Intl.DateTimeFormat("en-GB", {
-      hour: "numeric", hour12: false, timeZone: timezone,
-    }).format(now));
-    return hour >= 22 || hour < 7; // ~21:30–06:30, hour granularity
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      hour: "numeric", minute: "numeric", hourCycle: "h23", timeZone: timezone,
+    }).formatToParts(now);
+    const hour = Number(parts.find((p) => p.type === "hour")?.value ?? 0) % 24;
+    const minute = Number(parts.find((p) => p.type === "minute")?.value ?? 0);
+    const mins = hour * 60 + minute;
+    return mins >= 21 * 60 + 30 || mins < 6 * 60 + 30; // 21:30–06:30
   } catch { return false; }
 }
 function advance(s: CloudSchedule, fromMs: number): number | null {
