@@ -1538,7 +1538,7 @@ export default function App() {
 
           <section className="card" id="memory" data-page="memory" aria-label="Memory">
             <h2 tabIndex={-1}>Memory</h2>
-            <p className="sub">What Starfall remembers about you, on this device.</p>
+            <p className="sub">On this device.</p>
             {!memory ? <p className="mono">Loading memory…</p> : (
               <>
                 <div className="settings-list mem-switches">
@@ -1722,7 +1722,7 @@ export default function App() {
 
           <section className="card" id="schedules" data-page="schedules" aria-label="Schedules">
             <h2 tabIndex={-1}>Schedules</h2>
-            <p className="sub">Reminders and routines, in plain words.</p>
+            <p className="sub">Reminders and routines.</p>
             {!memory ? <p className="mono">Loading schedules…</p> : (
               <>
                 {/* Human order: make one first, see yours, settings last. */}
@@ -1910,7 +1910,7 @@ export default function App() {
           </section>
           <section className="card" id="hands" data-page="hands" aria-label="Connectors">
             <h2 tabIndex={-1}>Connectors</h2>
-            <p className="sub">Your phone, computer and apps Starfall can use. Tap one to set it up.</p>
+            <p className="sub">Phone, computer and apps Starfall can use.</p>
             <div className="connector-list">
             {servers.map((server) => {
               const open = openServerId === server.id;
@@ -2049,7 +2049,7 @@ export default function App() {
 
           <section className="card" id="activity" data-page="activity" aria-label="Activity">
             <h2 tabIndex={-1}>Activity</h2>
-            <p className="sub">What Starfall did for you.</p>
+            <p className="sub">What Starfall did.</p>
             {feed.length === 0 ? (
               <p className="empty-state">Nothing yet. When Starfall does something for you, it will show here.</p>
             ) : (
