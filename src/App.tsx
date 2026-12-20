@@ -124,14 +124,18 @@ const argsKey = (args: Record<string, unknown>) =>
  * the work, the visual only breathes with it. No face, no
  * waveform, no decoration.
  * Starfall's own version: warm paper, a pale amber disc (our
- * colour, not Sesame green), nothing inside it. Idle it
- * breathes slowly; listening it pulses with a speech-like
- * cadence and a soft halo leaves it; working it deepens and
- * slows. Visual only — the one action is Tap to talk below.
+ * colour, not Sesame green), nothing drawn inside it — but
+ * material, not a flat placeholder: light pooled upper-left,
+ * warmth settling at the base, a soft aura on the paper. Idle
+ * it breathes slowly; listening it pulses with a speech-like
+ * cadence and a ripple leaves it; working the inner light
+ * travels and the colour deepens. Visual only — the one
+ * action is Tap to talk below.
  */
 function Presence({ state }: { state: "idle" | "listening" | "working" }) {
   return (
     <div className={`presence is-${state}`} aria-hidden>
+      <span className="presence-aura" />
       <span className="presence-halo" />
       <span className="presence-disc" />
     </div>
