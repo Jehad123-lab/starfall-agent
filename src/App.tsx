@@ -207,6 +207,8 @@ export default function App() {
   useEffect(() => { githubRef.current = github; }, [github]);
   useEffect(() => {
     void fetch("/api/auth/me").then((r) => r.json()).then(setGithub).catch(() => setGithub(null));
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("auth") === "setup") { setView("login"); setAuthMsg("GitHub sign-in needs a one-time setup on this deployment before it can open. You can keep using Starfall without an account."); window.history.replaceState(null, "", window.location.pathname); }
   }, []);
   const [syncMsg, setSyncMsg] = useState("");
   const [syncBusy, setSyncBusy] = useState(false);
@@ -2026,14 +2028,7 @@ export default function App() {
               <p className="sub">{mode === "login"
                 ? "Log in so your memory and reminders follow you across devices."
                 : "One account, and Starfall remembers you on every device."}</p>
-              {github?.configured ? (
-                <a className="btn auth-github" href="/api/auth/github"><GithubMark /> Continue with GitHub</a>
-              ) : (
-                <>
-                  <button className="btn auth-github" disabled><GithubMark /> Continue with GitHub</button>
-                  <p className="auth-note">GitHub sign-in is not set up on this deployment yet.</p>
-                </>
-              )}
+              <a className="btn auth-github" href="/api/auth/github"><GithubMark /> Continue with GitHub</a>
               <p className="auth-divider"><span>or with email</span></p>
               <form className="auth-form" onSubmit={(e) => { e.preventDefault(); setAuthMode(mode); submitAuth(); }} noValidate>
                 {mode === "signup" && (<>
@@ -2055,6 +2050,7 @@ export default function App() {
                     {authShow ? <EyeOff size={18} /> : <Eye size={18} />}
                   </button>
                 </div>
+                {mode === "signup" && <p className="auth-hint">At least 8 characters.</p>}
                 {authMsg && view === mode && <p className="auth-msg" role="status">{authMsg}</p>}
                 <button type="submit" className="btn auth-submit">{mode === "login" ? "Log in" : "Create account"}</button>
               </form>
@@ -2068,7 +2064,10 @@ export default function App() {
             </div>
             <div className="auth-presence-side" aria-hidden>
               <Presence state="idle" />
-              <p>{mode === "login" ? "Your memory and reminders, on every device." : "Talk first. It remembers, reminds, and asks before anything risky."}</p>
+              <div className="auth-benefits">
+                <p>{mode === "login" ? "Your memory and reminders, on every device." : "Talk first. It remembers, reminds, and asks before anything risky."}</p>
+                <ul><li>Memory follows you</li><li>Reminders on every device</li><li>Asks before anything risky</li></ul>
+              </div>
             </div>
           </section>
           ))}

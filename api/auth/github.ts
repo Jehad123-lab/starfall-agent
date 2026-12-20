@@ -10,10 +10,7 @@ const b64url = (bytes: Uint8Array) =>
 async function handler(req: Request): Promise<Response> {
   const url = new URL(req.url);
   if (!githubConfigured()) {
-    return new Response(JSON.stringify({
-      error: "GitHub sign-in is not set up yet. Create a GitHub OAuth App, set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in Vercel, then try again. Sync code still works.",
-      callback: `${url.origin}/api/auth/callback`,
-    }), { status: 503, headers: { "Content-Type": "application/json" } });
+    return new Response(null, { status: 302, headers: { Location: `${url.origin}/?auth=setup` } });
   }
   const state = b64url(crypto.getRandomValues(new Uint8Array(24)));
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
