@@ -32,14 +32,6 @@ interface Payload {
 const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 const unb64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
-/**
- * Must match the PWA's normalizeSyncCode (src/memory.ts) exactly — the
- * code derives the vault address and encryption key, so a code typed
- * with spaces here used to open a different, empty vault.
- */
-export const normalizeSyncCode = (code: string) =>
-  code.trim().toLowerCase().replace(/\s+/g, "");
-
 async function cloudKeys(secret: string) {
   const vault = (await sha256Hex(`starfall-vault:${secret}`)).slice(0, 40);
   const auth = await sha256Hex(`starfall-auth:${secret}`);
@@ -100,7 +92,7 @@ async function handler(req: Request): Promise<Response> {
 
   // Identity: GitHub session finds the vault; sync code decrypts it.
   const user = await readSession(req);
-  const syncCode = normalizeSyncCode(req.headers.get("x-starfall-sync-code") ?? "");
+  const syncCode = (req.headers.get("x-starfall-sync-code") ?? "").trim().toLowerCase();
   if (!user && !syncCode) {
     return rpc(id, textResult("Sign in with GitHub or send x-starfall-sync-code so Starfall knows whose memory this is."));
   }

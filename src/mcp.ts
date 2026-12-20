@@ -63,6 +63,7 @@ export function inferScope(toolName: string): McpScope {
 export const isDestructive = (scope: McpScope) => scope === "delete" || scope === "send";
 
 const clients = new Map<string, { client: McpClient }>();
+const connecting = new Map<string, Promise<McpClient>>();
 let sdkPromise: Promise<unknown> | null = null;
 /** Preload MCP SDK chunk while user is still speaking — first call feels instant. */
 export function preloadMcpSdk(): void {
@@ -80,6 +81,18 @@ export async function warmMcp(server: McpServerConfig): Promise<McpToolInfo[] | 
 async function connect(server: McpServerConfig): Promise<McpClient> {
   const existing = clients.get(server.id);
   if (existing) return existing.client;
+  // Concurrent first connects (warm + list + call racing) used to each
+  // open a session; the loser leaked, never closed. Share one attempt.
+  const inFlight = connecting.get(server.id);
+  if (inFlight) return inFlight;
+  const attempt = connectOnce(server).finally(() => {
+    if (connecting.get(server.id) === attempt) connecting.delete(server.id);
+  });
+  connecting.set(server.id, attempt);
+  return attempt;
+}
+
+async function connectOnce(server: McpServerConfig): Promise<McpClient> {
   if (!server.url) throw new Error("Add the server address first.");
   let url: URL;
   try { url = new URL(server.url); } catch { throw new Error("That address does not look right."); }
@@ -140,6 +153,7 @@ async function connect(server: McpServerConfig): Promise<McpClient> {
 export async function disconnectMcp(serverId: string): Promise<void> {
   const entry = clients.get(serverId);
   clients.delete(serverId);
+  connecting.delete(serverId);
   try { await entry?.client.close(); } catch { /* already gone */ }
 }
 
