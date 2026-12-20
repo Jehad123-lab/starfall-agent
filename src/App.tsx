@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUp, ArrowUpRight, AudioLines, Brain, CalendarClock, Compass, Hand, ChevronRight, History, KeyRound, Mic, Plus, Settings, ShieldCheck, Smartphone, Square, Zap } from "lucide-react";
+import { ArrowUpRight, AudioLines, Brain, CalendarClock, Compass, Hand, History, KeyRound, Mic, Plus, Settings, ShieldCheck, Smartphone, Square, Zap } from "lucide-react";
 import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from "framer-motion";
 const motion = m;
 
@@ -1200,12 +1200,13 @@ export default function App() {
   const activeSchedules = memory ? memory.schedules.filter((x) => !x.deleted && x.enabled) : [];
   const nextSchedule = [...activeSchedules].sort((a, b) => (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity))[0];
   const latestFeed = feed.find((f) => f.id !== 0 && !f.text.startsWith("Memory ready:"));
+  const hasNow = Boolean(nextSchedule || memRecords.length || latestFeed);
 
   return (
     <LazyMotion features={domAnimation} strict><MotionConfig reducedMotion="user" transition={spring}>
     <div className="app" data-view={view}>
       <aside className="sidebar">
-        <div className="side-brand"><motion.span className="brand-mark" aria-hidden animate={listening ? { scale: [1, 1.18, 1] } : { scale: 1 }} transition={listening ? { duration: 1.6, repeat: Infinity, ease: "easeInOut" } : spring}>✦</motion.span><span className="brand-word">Starfall</span><span className="brand-sub">voice agent with hands</span></div>
+        <div className="side-brand"><motion.span className="brand-mark" aria-hidden animate={listening ? { scale: [1, 1.18, 1] } : { scale: 1 }} transition={listening ? { duration: 1.6, repeat: Infinity, ease: "easeInOut" } : spring}>✦</motion.span><span className="brand-word">Starfall</span></div>
         {([["", [["talk", Mic, "Talk"], ["activity", History, "Activity"]]], ["What it can use", [["hands", Hand, "Connectors"], ["memory", Brain, "Memory"], ["schedules", CalendarClock, "Schedules"]]], ["Setup", [["key", KeyRound, "Keys"], ["settings", Settings, "Settings"]]]] as const).map(([group, items]) => (
           <div key={group || "main"}>
             {group && <p className="side-label">{group}</p>}
@@ -1243,14 +1244,8 @@ export default function App() {
         <div className="banner">On iPhone: tap Share, then “Add to Home Screen” to install Starfall Agent.</div>
       )}
 
-      <motion.section className="hero voice-home" id="talk" data-page="talk" aria-label="Talk to Starfall Agent" {...fadeUp} transition={{ ...spring, delay: .02 }}>
+      <motion.section className={`hero voice-home ${hasNow ? "" : "solo"}`} id="talk" data-page="talk" aria-label="Talk to Starfall Agent" {...fadeUp} transition={{ ...spring, delay: .02 }}>
         <div className="stage">
-          {!userText && !agentText && !listening && !busy && (
-            <div className="stage-headline">
-              <h1>Talk. Starfall does it.</h1>
-              <p>Say what you need, in Bangla or English. It acts, remembers, and asks before anything risky.</p>
-            </div>
-          )}
           {/* Orb is visual state only — the one action is the button below. */}
           <div className="presence" aria-hidden>
             <motion.span className="presence-ring r1" animate={listening ? { scale: [1, 1.12, 1], opacity: [.5, .15, .5] } : { scale: 1, opacity: .35 }} transition={listening ? { duration: 2.2, repeat: Infinity, ease: "easeInOut" } : spring} />
@@ -1300,39 +1295,33 @@ export default function App() {
                 onChange={(e) => setTyped(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") sendTyped(); }}
                 aria-label="Or type what you need" />
-              <motion.button {...tap} className="icon-btn dark" disabled={!typed.trim()} onClick={sendTyped} aria-label="Send command"><ArrowUp size={17} /></motion.button>
+              {typed.trim() && <motion.button {...tap} className="send-text" onClick={sendTyped}>Send</motion.button>}
             </div>
           </div>
         </div>
 
+        {hasNow && (
         <aside className="now-panel" aria-label="Now">
-          <h2 className="now-title">Now</h2>
-          {(!keyReady || !connectedCount) && (
-            <button className="now-row" onClick={() => go(!keyReady ? "key" : "hands")}>
-              <span className="now-check wide" aria-hidden>{(keyReady ? 1 : 0) + (connectedCount ? 1 : 0)}/2</span>
-              <span className="now-text"><strong>Finish setup</strong><small>{[!keyReady && "Add free Gemini key", !connectedCount && "Pair phone or computer"].filter(Boolean).join(" · ")}</small></span>
-              <ChevronRight size={16} />
+          {nextSchedule && (
+            <button className="now-row" onClick={() => go("schedules")}>
+              <CalendarClock size={18} className="now-icon" aria-hidden />
+              <span className="now-text"><strong>{describeSchedule(nextSchedule)}</strong><small>Next reminder</small></span>
             </button>
           )}
-          <div className="now-divider" aria-hidden />
-          <button className="now-row" onClick={() => go("schedules")}>
-            <CalendarClock size={18} className="now-icon" aria-hidden />
-            <span className="now-text"><strong>{nextSchedule ? describeSchedule(nextSchedule) : "Nothing coming up"}</strong><small>{nextSchedule ? "Next reminder" : "Say “remind me tomorrow at 7pm”"}</small></span>
-            <ChevronRight size={16} />
-          </button>
-          <button className="now-row" onClick={() => go("memory")}>
-            <Brain size={18} className="now-icon" aria-hidden />
-            <span className="now-text"><strong>{memRecords.length ? `${memRecords.length} remembered` : "Nothing remembered yet"}</strong><small>Memory stays on this device</small></span>
-            <ChevronRight size={16} />
-          </button>
+          {memRecords.length > 0 && (
+            <button className="now-row" onClick={() => go("memory")}>
+              <Brain size={18} className="now-icon" aria-hidden />
+              <span className="now-text"><strong>{memRecords.length} remembered</strong><small>Memory stays on this device</small></span>
+            </button>
+          )}
           {latestFeed && (
             <button className="now-row" onClick={() => go("activity")}>
               <History size={18} className="now-icon" aria-hidden />
               <span className="now-text"><strong className="now-latest">{latestFeed.text}</strong><small>Latest activity</small></span>
-              <ChevronRight size={16} />
             </button>
           )}
         </aside>
+        )}
       </motion.section>
 
       <motion.div key={`grid-${view}`} className="grid" {...fadeUp} transition={spring}>

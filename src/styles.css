@@ -1,5 +1,5 @@
 /* ============================================================
-   STARFALL DESIGN SYSTEM v27
+   STARFALL DESIGN SYSTEM v28
    One system, every page. Tokens -> base -> components -> pages.
    Rules: Inter only. Warm paper, ink text, amber = live/star only.
    Motion explains state. Cleaner + usable beats pretty + confusing.
@@ -73,7 +73,6 @@ small{font-size:var(--t-small);color:var(--ink-3)}
 .side-brand{display:flex;align-items:baseline;gap:var(--s2);padding:0 var(--s3) var(--s6)}
 .brand-mark{color:var(--accent);font-size:19px;line-height:1;display:inline-block}
 .brand-word{font-size:19px;font-weight:var(--w-bold);letter-spacing:-.02em}
-.brand-sub{font-size:var(--t-caption);color:var(--ink-3);white-space:nowrap}
 .side-label{font-size:var(--t-micro);font-weight:var(--w-semibold);letter-spacing:.09em;
   text-transform:uppercase;color:var(--ink-3);padding:var(--s5) var(--s3) var(--s2)}
 .side-nav{display:flex;flex-direction:column;gap:2px}
@@ -172,10 +171,9 @@ input[type="checkbox"]{width:18px;height:18px;accent-color:var(--ink);flex:none;
 /* ---------- 5. Talk page ---------- */
 .hero{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:var(--s8);
   width:min(1180px,100%);margin:0 auto;padding:var(--s8) var(--s8) var(--s6)}
+.hero.solo{grid-template-columns:minmax(0,1fr);width:min(760px,100%)}
 .stage{display:flex;flex-direction:column;align-items:center;text-align:center;
-  min-height:calc(100dvh - 96px);padding-top:4vh}
-.stage-headline{max-width:560px;animation:rise var(--dur-slow) var(--ease) both}
-.stage-headline p{margin-top:var(--s3);color:var(--ink-2);font-size:var(--t-head);line-height:1.5}
+  min-height:calc(100dvh - 96px);padding-top:9vh}
 /* presence orb: warm material, amber only while live */
 .presence{position:relative;width:216px;height:216px;margin:var(--s10) 0 var(--s8);
   display:grid;place-items:center;animation:rise var(--dur-slow) var(--ease) .06s both}
@@ -215,26 +213,21 @@ input[type="checkbox"]{width:18px;height:18px;accent-color:var(--ink);flex:none;
 .type-fallback:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--focus),var(--e1)}
 .type-fallback input{border:0;background:transparent;box-shadow:none;padding:0;min-height:38px}
 .type-fallback input:focus{box-shadow:none}
+.send-text{flex:none;min-height:38px;padding:0 var(--s4);border-radius:var(--r-pill);background:var(--ink);color:#fff;font-size:var(--t-small);font-weight:var(--w-semibold)}
 
 /* Now panel: agent state, one short list */
 .now-panel{align-self:start;position:sticky;top:var(--s8);background:var(--surface);
   border:1px solid var(--line);border-radius:var(--r-xl);box-shadow:var(--e1);
   padding:var(--s5);animation:rise var(--dur-slow) var(--ease) .12s both}
-.now-title{font-size:var(--t-micro);font-weight:var(--w-semibold);letter-spacing:.09em;
-  text-transform:uppercase;color:var(--ink-3);margin-bottom:var(--s2)}
 .now-row{display:flex;align-items:center;gap:var(--s3);width:100%;text-align:left;
   padding:var(--s3) var(--s2);border-radius:var(--r-md);min-height:56px;
   transition:background var(--dur-fast)}
 .now-row:hover{background:var(--surface-2)}
-.now-row>svg:last-child{color:var(--ink-3);flex:none}
 .now-icon{color:var(--ink-3);flex:none}
-.now-check{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;
-  background:var(--accent-soft);color:var(--accent-ink);font-size:var(--t-caption);font-weight:var(--w-bold)}
 .now-text{flex:1;min-width:0}
 .now-text strong{display:block;font-size:var(--t-body);font-weight:var(--w-semibold);
   line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .now-text small{display:block;line-height:1.4}
-.now-divider{height:1px;background:var(--line);margin:var(--s1) var(--s2)}
 
 /* ---------- 6. Sub pages ---------- */
 .grid{flex:1;width:min(var(--content),100%);margin:0 auto;padding:var(--s12) var(--s8) var(--s16)}
