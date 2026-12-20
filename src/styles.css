@@ -658,3 +658,69 @@ input[type="checkbox"]{width:18px;height:18px;accent-color:var(--ink);flex:none;
 .say-examples button{font:inherit;color:var(--ink-2);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line-strong)}
 .say-examples button:hover{color:var(--ink)}
 @media (prefers-reduced-motion:reduce){.phase-dot{animation:none}}
+
+/* ---------- v40: Talk redesign — call composition, not stacked parts ----------
+   Jehad: v39 design baje. Fix is composition: session meta quiet at top,
+   greeting gives hierarchy, disc smaller + deeper amber material, phase
+   state reserved under it, and Tap/Voice/Thinking live in one call dock
+   (FaceTime/Sesame control bar spirit) instead of dumped under the disc. */
+.hero.solo{width:min(880px,100%)}
+.stage{position:relative;padding-top:var(--s2)}
+.stage::before{content:"";position:absolute;inset:-32px 0 auto;height:520px;pointer-events:none;
+  background:radial-gradient(560px 380px at 50% 38%,rgba(232,176,84,.16),rgba(232,176,84,0) 70%)}
+.stage>*{position:relative}
+.session-strip{margin:0;font-size:var(--t-caption);font-weight:var(--w-medium);letter-spacing:.01em;color:var(--ink-3)}
+.talk-greet{margin-top:var(--s8);max-width:560px}
+.talk-greet h1{font-size:38px}
+.talk-greet p{margin-top:var(--s3);font-size:var(--t-head);line-height:1.55;color:var(--ink-2)}
+.presence{width:300px;height:300px;margin:var(--s6) 0 var(--s2)}
+.presence-aura{width:300px;height:300px}
+.presence-disc,.presence-halo{width:216px;height:216px}
+.presence-disc{background:
+    radial-gradient(90% 90% at 32% 26%,rgba(255,255,255,.62) 0%,rgba(255,255,255,0) 42%),
+    radial-gradient(circle at 50% 42%,#F9E3B4 0%,#F2CE8B 48%,#E7B45E 78%,#D99E3F 100%);
+  border:1px solid rgba(180,120,30,.22);
+  box-shadow:inset 0 1px 1px rgba(255,255,255,.95),inset 0 16px 30px rgba(255,255,255,.34),
+    inset 0 -28px 42px rgba(160,98,18,.28),inset -16px -10px 32px rgba(160,98,18,.14),
+    0 34px 54px -26px rgba(176,118,34,.45),0 12px 26px -12px rgba(28,27,24,.18)}
+.presence::after{content:"";position:absolute;bottom:26px;width:150px;height:22px;border-radius:50%;
+  background:radial-gradient(ellipse,rgba(160,104,26,.26),rgba(160,104,26,0) 70%);filter:blur(2px)}
+.talk-state{min-height:52px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:2px}
+.phase-line{margin-top:0;font-size:var(--t-body)}
+.phase-line.is-idle{color:var(--ink-3);font-weight:var(--w-medium)}
+.status-line{font-size:var(--t-small);color:var(--ink-2)}
+.talk-dock{display:flex;align-items:center;gap:var(--s5);margin-top:var(--s4);padding:10px 12px 10px 10px;
+  background:rgba(255,255,255,.92);border:1px solid var(--line);border-radius:var(--r-pill);box-shadow:var(--e3)}
+.talk-dock .orb-hint{min-height:50px;padding:0 28px}
+.dock-divider{width:1px;height:34px;background:var(--line-strong);flex:none}
+.dock-voice,.dock-thinking{display:flex;align-items:center;gap:var(--s2);font-size:var(--t-small);font-weight:var(--w-semibold);color:var(--ink-3)}
+.dock-voice select{min-height:40px;padding:6px 8px;border:0;border-radius:var(--r-sm);background:transparent;color:var(--ink);font:inherit;font-weight:var(--w-semibold);cursor:pointer}
+.dock-voice select:hover{background:var(--surface-2)}
+.dock-voice select:disabled{opacity:.55}
+.segmented{display:flex;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-pill);padding:3px}
+.segmented button{min-height:34px;padding:0 16px;border-radius:var(--r-pill);font-size:var(--t-small);font-weight:var(--w-semibold);color:var(--ink-3);transition:background var(--dur-fast),color var(--dur-fast),box-shadow var(--dur-fast)}
+.segmented button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:var(--e1)}
+.segmented button:disabled{opacity:.55;cursor:default}
+.captions{margin-top:var(--s8);max-width:760px}
+.say-examples{font-size:var(--t-body);color:var(--ink-3)}
+.say-examples button{color:var(--ink-2);font-weight:var(--w-medium)}
+.stage-foot{width:min(640px,100%)}
+.type-fallback{padding:7px 7px 7px var(--s6)}
+.type-fallback input{min-height:42px;font-size:var(--t-body)}
+.send-text{min-height:42px;padding:0 var(--s5)}
+@media (max-width:820px){
+  .talk-greet{margin-top:var(--s5)}
+  .talk-greet h1{font-size:30px}
+  .talk-greet p{font-size:var(--t-body)}
+  .presence{width:248px;height:248px;margin:var(--s4) 0 0}
+  .presence-aura{width:248px;height:248px}
+  .presence-disc,.presence-halo{width:184px;height:184px}
+  .presence::after{bottom:18px;width:124px}
+  .talk-dock{flex-wrap:wrap;justify-content:center;gap:var(--s3) var(--s4);border-radius:var(--r-xl);padding:12px;width:min(420px,100%)}
+  .talk-dock .orb-hint{width:100%;justify-content:center}
+  .dock-divider{display:none}
+  .session-strip{max-width:320px;line-height:1.5}
+  .segmented button{padding:0 13px}
+  .dock-voice select{padding:6px 2px}
+  .talk-dock{gap:var(--s3)}
+}
