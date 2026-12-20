@@ -22,7 +22,7 @@ grain, heavy 3D chrome.
 
 Image generated with the environment image tool (model name not disclosed by
 the tool, so Nano Banana use is unverified), optimized to
-`public/starfall-empty.webp` (720px, lazy-loaded, empty-state only).
+`src/assets/starfall-empty.webp` via build script (720px, 2.5 kB, empty-state only).
 
 ## Spec (AGY Helium, condensed as implemented)
 - Mobile: 52px top bar (logo, name, quiet status), thread/empty state with

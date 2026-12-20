@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import emptyArt from "./assets/starfall-empty.webp";
 // Starfall lite — humane voice agent.
 // Gemini 4 Live is ears + mouth only: it listens, talks back, and emits
 // propose_action intents. Decision 2 is the brain + hands dispatcher,
@@ -1169,7 +1170,7 @@ export default function App() {
 
       <section className="card hero" aria-label="Talk to Starfall Agent">
         {!userText && !agentText && (
-          <img className="empty-art" src="/starfall-empty.webp" alt="" width={720} height={518} decoding="async" />
+          <img className="empty-art" src={emptyArt} alt="" width={720} height={518} decoding="async" />
         )}
         <p className="status-line" role="status" aria-live="polite">
           <span className={`status-dot ${listening ? "listening" : ""} ${busy || liveState === "connecting" ? "busy" : ""}`} aria-hidden />
