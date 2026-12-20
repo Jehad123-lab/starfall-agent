@@ -26,12 +26,8 @@ async function sha256Hex(text: string): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export function rateLimited(key: string, now = Date.now()): boolean {
-  // Expired entries otherwise accumulate forever under many IP/vault keys
-  // on a warm instance. Sweep them once the map grows past a bound.
-  if (hits.size > 1000) {
-    for (const [k, v] of hits) if (v.resetAt < now) hits.delete(k);
-  }
+function rateLimited(key: string): boolean {
+  const now = Date.now();
   const entry = hits.get(key);
   if (!entry || entry.resetAt < now) {
     hits.set(key, { count: 1, resetAt: now + 60_000 });
@@ -40,8 +36,6 @@ export function rateLimited(key: string, now = Date.now()): boolean {
   entry.count += 1;
   return entry.count > 60;
 }
-
-export const rateLimitSize = () => hits.size;
 
 interface StoredVault {
   authHash: string;
