@@ -44,10 +44,8 @@ export interface ToolCandidate {
 export function matchToolLocally(goal: string, tools: ToolCandidate[]): ToolCandidate | null {
   const words = goal.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
   const scored = tools.map((t) => {
-    // Whole-token matches only: substring scoring matched "cat" inside
-    // "location" and "app" inside "apple", running the wrong tool.
-    const hay = new Set(`${t.tool} ${t.description}`.toLowerCase().split(/[^a-z0-9]+/));
-    return { t, score: words.filter((w) => hay.has(w)).length };
+    const hay = `${t.tool} ${t.description}`.toLowerCase();
+    return { t, score: words.filter((w) => hay.includes(w)).length };
   }).sort((a, b) => b.score - a.score);
   return scored[0] && scored[0].score > 0 ? scored[0].t : null;
 }

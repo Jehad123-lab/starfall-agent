@@ -101,7 +101,9 @@ const newId = () =>
 
 /** Refuse secrets at the door — memory must never hold credentials. */
 export function looksSecret(text: string): boolean {
-  const t = text.toLowerCase();
+  // Underscores are word characters, so \btoken\b missed access_token /
+  // client_secret / my_password. Normalize separators before matching.
+  const t = text.toLowerCase().replace(/[_-]+/g, " ");
   if (/\b(api[_ -]?key|password|passwd|secret|token|otp|one[- ]time code|verification code|pin code|private key|seed phrase|recovery code)\b/.test(t)) return true;
   if (/\b(sk-|AIza|ghp_|github_pat_|xox[bap]-|AKIA)[A-Za-z0-9_-]{8,}/.test(text)) return true;
   if (/\b(?:\d[ -]?){13,19}\b/.test(text)) return true; // card-like number runs
