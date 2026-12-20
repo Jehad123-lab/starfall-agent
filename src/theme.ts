@@ -19,8 +19,8 @@ export const theme = {
   space: (n: number) => n * 4,
   time: { fast: "100ms", med: "200ms", slow: "400ms" },
   font: {
-    display: "'Inter Variable', Inter, sans-serif",
-    body: "'Inter Variable', Inter, sans-serif",
-    mono: "'Inter Variable', Inter, sans-serif",
+    display: "'Bebas Neue', 'Inter', system-ui, sans-serif",
+    body: "'Inter', system-ui, -apple-system, sans-serif",
+    mono: "'JetBrains Mono', ui-monospace, monospace",
   },
 } as const;

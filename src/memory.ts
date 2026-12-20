@@ -291,9 +291,7 @@ export function recallMemories(all: MemoryRecord[], query: string, limit = 6): M
   const scored = records.map((r) => {
     const hay = `${r.kind} ${r.text}`.toLowerCase();
     let score = words.filter((w) => hay.includes(w)).length;
-    // Bonus only on a real word hit — otherwise "forget that" matched
-    // every profile/preference record and bulk-deleted them.
-    if (score > 0 && (r.kind === "profile" || r.kind === "preference")) score += 0.25;
+    if (r.kind === "profile" || r.kind === "preference") score += 0.25;
     return { r, score };
   }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
   return scored.slice(0, limit).map((x) => x.r);
