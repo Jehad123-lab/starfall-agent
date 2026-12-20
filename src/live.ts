@@ -72,24 +72,43 @@ export interface FunctionDeclaration {
   behavior: "BLOCKING" | "NON_BLOCKING";
 }
 
+export interface ProposeToolInfo {
+  tool: string;
+  description?: string;
+  inputSchema?: Record<string, unknown>;
+}
+
 /**
- * The ONLY function Live may call. Live proposes intent; the Decision 2
- * dispatcher lane decides and executes MCP/memory/schedule actions in
- * parallel. NON_BLOCKING so the voice loop never waits on execution.
+ * The ONLY function Live may call, now carrying the paired tools' input
+ * schemas (compact, capped) so Live can fill args_json with the exact
+ * required arguments the person gave — the dispatcher validates them
+ * against the schema and asks instead of guessing anything missing.
  */
-export function buildProposeDeclaration(): FunctionDeclaration[] {
+export function buildProposeDeclaration(tools: ProposeToolInfo[] = []): FunctionDeclaration[] {
+  const catalog = tools.slice(0, 60).map((t) => {
+    const props = (t.inputSchema?.properties ?? {}) as Record<string, { type?: string; enum?: unknown[] }>;
+    const required = new Set(Array.isArray(t.inputSchema?.required) ? t.inputSchema.required as string[] : []);
+    const args = Object.entries(props).slice(0, 10).map(([k, v]) =>
+      `${k}${required.has(k) ? "*" : ""}:${Array.isArray(v.enum) ? `enum(${v.enum.slice(0, 6).join("|")})` : v.type ?? "any"}`).join(", ");
+    return `${t.tool} {${args}}`;
+  }).join("; ").slice(0, 6000);
   return [{
     name: "propose_action",
     description:
       "Propose an action intent to Starfall's Decision 2 dispatcher. " +
       "Use when the person wants something done, remembered, recalled, " +
-      "forgotten, scheduled, confirmed or cancelled. You do not run tools.",
+      "forgotten, scheduled, confirmed or cancelled. You do not run tools. " +
+      (catalog
+        ? `Paired tools and their arguments (* = required): ${catalog}. ` +
+          "When the person gives values for a tool, put them in args_json " +
+          "using exactly those argument names. Never invent a value they did not give."
+        : "No hands paired yet."),
     parameters: {
       type: "OBJECT",
       properties: {
         intent: { type: "STRING", description: "The person's exact words / clear action text." },
         suggested_tool: { type: "STRING", description: "Optional obvious MCP tool name suggestion. Decision 2 still decides." },
-        args_json: { type: "STRING", description: "Optional JSON object string of tool arguments if the person gave them." },
+        args_json: { type: "STRING", description: "JSON object string of tool arguments using the exact argument names from the paired tool schema, only values the person actually gave. Omit values they did not give — Starfall will ask." },
         kind: { type: "STRING", description: "Optional memory kind: profile, preference, routine, person, place, episode, correction." },
       },
       required: ["intent"],

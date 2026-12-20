@@ -33,6 +33,10 @@ export interface ToolCandidate {
   tool: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  scope?: string;
+  readOnly?: boolean;
+  requiresConfirm?: boolean;
+  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
 }
 
 /**

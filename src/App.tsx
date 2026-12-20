@@ -1,4 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowUp, ArrowUpRight, AudioLines, Brain, CalendarClock, Compass, Hand, ChevronRight, History, KeyRound, Mic, Plus, Settings, ShieldCheck, Smartphone, Square, Zap } from "lucide-react";
+import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from "framer-motion";
+const motion = m;
+
+// Shifat inspo, translated: motion is UI-only, one shared spring language,
+// low-end phone first. Springs explain state (where am I, is it listening,
+// did my message land) — never decoration for its own sake.
+const spring = { type: "spring", stiffness: 420, damping: 34, mass: 0.9 } as const;
+const fadeUp = { initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 }, exit: { opacity: 0, y: -6 } };
+const tap = { whileTap: { scale: 0.96 }, transition: spring };
 // Starfall lite — humane voice agent.
 // Gemini 4 Live is ears + mouth only: it listens, talks back, and emits
 // propose_action intents. Decision 2 is the brain + hands dispatcher,
@@ -30,8 +40,9 @@ import {
 } from "./schedule";
 import {
   MCP_PRESETS, ALL_SCOPES, listMcpTools, callMcpTool, disconnectMcp, preloadMcpSdk,
-  newMcpServer, isDestructive, type McpServerConfig, type McpScope,
+  newMcpServer, classifyTool, type McpServerConfig, type McpScope,
 } from "./mcp";
+import { fillToolArgs, planForgetWithRecent } from "./intent-core";
 import { registerServiceWorker, acquireWakeLock, isStandalone, isIos, type InstallPromptEvent } from "./pwa";
 
 interface FeedItem { id: number; text: string; source: string; at: string }
@@ -43,6 +54,7 @@ const argsKey = (args: Record<string, unknown>) =>
   JSON.stringify(Object.fromEntries(Object.entries(args).filter(([k]) => k !== "_starfall_confirmed").sort()));
 
 export default function App() {
+  const [view, setView] = useState("talk");
   const [voice, setVoice] = useState<string>("Kore");
   const [thinking, setThinking] = useState<ThinkingLevel>("MINIMAL");
   const [liveState, setLiveState] = useState<"off" | "connecting" | "live">("off");
@@ -67,6 +79,10 @@ export default function App() {
   const [updateReady, setUpdateReady] = useState(false);
   const [servers, setServers] = useState<McpServerConfig[]>(() => MCP_PRESETS.map((p) => newMcpServer(p)));
   const [pending, setPending] = useState<PendingCall | null>(null);
+  // Parked forget list (broad/multi match) + dispatcher pending label for
+  // the confirm bar. The dispatcher owns the actual pending intent.
+  const [pendingForget, setPendingForget] = useState<{ ids: string[]; label: string } | null>(null);
+  const [pendingAsk, setPendingAsk] = useState<string | null>(null);
   const [cycles, setCycles] = useState(0);
   const [memory, setMemory] = useState<MemoryState | null>(null);
   const [syncCodeInput, setSyncCodeInput] = useState("");
@@ -106,16 +122,18 @@ export default function App() {
   serversRef.current = servers;
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
+  const pendingForgetRef = useRef(pendingForget);
+  pendingForgetRef.current = pendingForget;
   const busyRef = useRef(false);
   const userTextRef = useRef("");
   const agentTextRef = useRef("");
   const memoryRef = useRef<MemoryState | null>(null);
   memoryRef.current = memory;
   const cloudTimerRef = useRef<number | null>(null);
-  const executeInternalRef = useRef<(action: string, intent: DispatchIntent) => Promise<Record<string, unknown>>>(
+  const executeInternalRef = useRef<(action: string, intent: DispatchIntent, opts?: { signal?: AbortSignal; confirmed?: boolean }) => Promise<Record<string, unknown>>>(
     async () => ({ error: "Memory is still loading." }),
   );
-  const executeToolRef = useRef<(serverId: string, tool: string, args: Record<string, unknown>, why: string) => Promise<Record<string, unknown>>>(
+  const executeToolRef = useRef<(serverId: string, tool: string, args: Record<string, unknown>, why: string, opts?: { signal?: AbortSignal; confirmed?: boolean }) => Promise<Record<string, unknown>>>(
     async () => ({ error: "Hands are still loading." }),
   );
   const handleDemoGoalRef = useRef<(text: string) => Promise<void>>(async () => {});
@@ -178,11 +196,14 @@ export default function App() {
     serversRef.current
       .filter((s) => !s.paused && s.status === "connected")
       .flatMap((s) => s.tools
-        .filter((t) => t.allowed && s.scopes.includes(t.scope))
-        .map((t) => ({
+        .map((t) => ({ t, cls: classifyTool(t.name, t.annotations) }))
+        .filter(({ t, cls }) => t.allowed && s.scopes.includes(cls.scope))
+        .map(({ t, cls }) => ({
           serverId: s.id, serverName: s.name, tool: t.name,
           description: t.description, inputSchema: t.inputSchema,
-          destructive: isDestructive(t.scope),
+          scope: cls.scope, readOnly: cls.readOnly,
+          requiresConfirm: cls.requiresConfirm, annotations: t.annotations,
+          destructive: cls.requiresConfirm,
         }))), []);
 
   /**
@@ -192,26 +213,38 @@ export default function App() {
    */
   const gateAndRun = useCallback(async (
     serverId: string, toolName: string, args: Record<string, unknown>, why: string,
+    opts?: { signal?: AbortSignal; confirmed?: boolean },
   ): Promise<Record<string, unknown>> => {
     const server = serversRef.current.find((s) => s.id === serverId);
     if (!server) return { error: "That hand is not paired anymore." };
     const tool = server.tools.find((t) => t.name === toolName);
+    const cls = tool ? classifyTool(tool.name, tool.annotations) : null;
     if (server.paused) return { error: `${server.name} is paused, so nothing ran.` };
-    if (!tool?.allowed || !server.scopes.includes(tool.scope)) {
+    if (!tool?.allowed || !cls || !server.scopes.includes(cls.scope)) {
       log(`Blocked by scope/allowlist: ${server.name} ${toolName}`, "trust-gate");
       return { error: "That tool is not allowed in the person's scopes, so it was stopped." };
     }
-    const confirmed = args._starfall_confirmed === true;
-    const cleanArgs = { ...args };
-    delete cleanArgs._starfall_confirmed;
-    if (isDestructive(tool.scope)) {
+    const confirmed = opts?.confirmed === true || args._starfall_confirmed === true;
+    const rawArgs = { ...args };
+    delete rawArgs._starfall_confirmed;
+    // Defense in depth: args must satisfy the schema here too — a tool
+    // with required params never executes as {} on any path.
+    const filled = fillToolArgs(tool.inputSchema, rawArgs, why);
+    if (!filled.ok) {
+      const need = filled.missing.join(", ") || filled.errors.join("; ");
+      log(`Blocked, missing/invalid args: ${server.name} ${toolName} needs ${need}`, "trust-gate");
+      return { needs_input: true, missing: filled.missing,
+        error: `I need ${need} to run ${toolName.replaceAll("_", " ")}. Tell me and I will do it.` };
+    }
+    const cleanArgs = filled.args;
+    if (cls.requiresConfirm) {
       const matchesPending = pendingRef.current
         && pendingRef.current.server.id === server.id
         && pendingRef.current.tool === toolName
         && argsKey(pendingRef.current.args) === argsKey(cleanArgs);
-      if (!confirmed || !matchesPending) {
+      if (!confirmed || (!matchesPending && !opts?.confirmed)) {
         setPending({ server, tool: toolName, args: cleanArgs, why });
-        log(`Confirm needed (destructive): ${server.name} ${toolName}`, "trust-gate");
+        log(`Confirm needed (mutating): ${server.name} ${toolName}`, "trust-gate");
         return {
           needs_confirmation: true,
           message: `Just to be safe: ${why} — should I go ahead?`,
@@ -220,10 +253,12 @@ export default function App() {
       setPending(null);
     }
     try {
-      const result = await callMcpTool(server, toolName, cleanArgs);
+      const result = await callMcpTool(server, toolName, cleanArgs,
+        { signal: opts?.signal, retry: cls.readOnly });
       log(`${server.name} · ${toolName}: ${result.slice(0, 300)}`, "mcp");
       return { result: result.slice(0, 2000) };
     } catch (err) {
+      if (opts?.signal?.aborted) return { cancelled: true };
       const msg = err instanceof Error ? err.message : "tool failed";
       log(`${server.name} · ${toolName} failed: ${msg}`, "mcp");
       return { error: `That did not work: ${msg}. Nothing else was touched.` };
@@ -238,11 +273,15 @@ export default function App() {
       liveRef.current.sendText(
         `(Progress update from Decision 2 dispatcher: ${e.speak} Say it briefly and warmly, then keep listening. Do not claim more than this.)`);
       log(`[spoken +${e.latencyMs}ms] Live told: ${e.speak}`, "gemini-4-live");
-    } else if (e.speak && (e.stage === "done" || e.stage === "needs_confirm" || e.stage === "queued")) {
+    } else if (e.speak && (e.stage === "done" || e.stage === "needs_confirm" || e.stage === "needs_input" || e.stage === "queued")) {
       setStatus(e.speak);
     }
+    if (e.stage === "needs_confirm" || e.stage === "needs_input") {
+      setPendingAsk(dispatcherRef.current?.pendingIntent?.intent.text ?? e.speak ?? null);
+    }
+    if (["done", "blocked", "cancelled"].includes(e.stage)) setPendingAsk(null);
     if (e.stage === "tool_started") setBusy(true);
-    if (["done", "blocked", "queued", "needs_confirm", "waiting", "cancelled"].includes(e.stage)) setBusy(false);
+    if (["done", "blocked", "queued", "needs_confirm", "needs_input", "waiting", "cancelled"].includes(e.stage)) setBusy(false);
   }, [log]);
 
   const getDispatcher = useCallback((): Dispatcher => {
@@ -258,8 +297,8 @@ export default function App() {
           return `Memory summary: ${summary || "none"}. Active schedules: ${schedules || "none"}. ` +
             `Pending confirm: ${pendingRef.current ? pendingRef.current.why : "none"}.`;
         },
-        executeTool: (c, args, why) => executeToolRef.current(c.serverId, c.tool, args, why),
-        executeInternal: (action, intent) => executeInternalRef.current(action, intent),
+        executeTool: (c, args, why, opts) => executeToolRef.current(c.serverId, c.tool, args, why, opts),
+        executeInternal: (action, intent, opts) => executeInternalRef.current(action, intent, opts),
         onEvent: onDispatchEvent,
         onCycles: () => setCycles((c) => c + 1),
       });
@@ -279,7 +318,10 @@ export default function App() {
     const args = call.args as Record<string, string>;
     const text = String(args.intent ?? "").trim();
     if (!text) return { error: "Empty intent." };
-    if (/^(stop|cancel|never mind)\b/i.test(text)) getDispatcher().cancelAll();
+    if (/^(stop|cancel|never mind)\b/i.test(text)) {
+      getDispatcher().cancelAll();
+      setPending(null); setPendingForget(null); setPendingAsk(null);
+    }
     let toolArgs: Record<string, unknown> = {};
     if (args.args_json) {
       try { toolArgs = JSON.parse(args.args_json) as Record<string, unknown>; } catch { toolArgs = {}; }
@@ -427,6 +469,7 @@ export default function App() {
         // Same Decision 2 dispatcher lane as voice — parallel to Live.
         getDispatcher().dispatch({
           text: schedule.actionText, source: "schedule", heardAt: Date.now(),
+          trusted: schedule.trusted,
         });
       }
     } finally {
@@ -444,10 +487,23 @@ export default function App() {
     const text = intent.text;
     if (action === "internal_cancel") {
       setPending(null);
+      setPendingForget(null);
+      setPendingAsk(null);
       getDispatcher().cancelAll();
       return { result: "Okay, cancelled." };
     }
     if (action === "internal_confirm") {
+      // Parked forget list first, then the trust-gate bar. Dispatcher
+      // pending is consumed by the dispatcher itself before delegating.
+      const forget = pendingForgetRef.current;
+      if (forget) {
+        setPendingForget(null);
+        let next = memoryRef.current;
+        for (const id of forget.ids) next = await deleteMemory(id);
+        if (next) touchMemory(next);
+        log(`Forgot ${forget.ids.length} memories (confirmed).`, "memory");
+        return { result: `Forgot ${forget.ids.length} memor${forget.ids.length === 1 ? "y" : "ies"}.` };
+      }
       const call = pendingRef.current;
       if (!call) return { result: "Nothing is waiting for a yes right now." };
       const outcome = await gateAndRun(call.server.id, call.tool,
@@ -472,11 +528,21 @@ export default function App() {
         : "Nothing remembered about that yet." };
     }
     if (action === "internal_forget") {
+      // Broad/multi forget confirms with the list first — never bulk-delete.
       const found = recallMemories(state?.records ?? [], text, 20);
+      const plan = planForgetWithRecent(text, found, visibleRecords(state?.records ?? [])[0] ?? null);
+      if (plan.action === "none") return { result: "Nothing matched that to forget." };
+      if (plan.action === "confirm") {
+        setPendingForget({ ids: plan.targets.map((t) => t.id),
+          label: plan.targets.map((t) => t.text).join("; ") });
+        const msg = `Forget ${plan.targets.length} memor${plan.targets.length === 1 ? "y" : "ies"}: ${plan.targets.map((t) => t.text).join("; ")}? Say yes to forget, no to keep.`;
+        log(`Forget needs confirm (${plan.reason}): ${plan.targets.length} matched.`, "memory");
+        return { needs_confirmation: true, message: msg };
+      }
       let next = state!;
-      for (const r of found) next = await deleteMemory(r.id);
-      if (found.length) touchMemory(next);
-      return { result: found.length ? `Forgot ${found.length} memories.` : "Nothing matched that to forget." };
+      for (const r of plan.targets) next = await deleteMemory(r.id);
+      touchMemory(next);
+      return { result: `Forgot: ${plan.targets[0].text}` };
     }
     if (action === "internal_forget_everything") {
       if (!pendingRef.current) {
@@ -529,7 +595,7 @@ export default function App() {
     const memState = memoryRef.current;
     // Live gets ONE function: propose_action. Decision 2 dispatcher
     // decides + executes MCP/memory/schedule in parallel.
-    const declarations = buildProposeDeclaration();
+    const declarations = buildProposeDeclaration(toolCandidates());
     const handCount = toolCandidates().length;
     const summary = memState?.settings.enabled
       ? memorySummary(memState.records) : "";
@@ -551,10 +617,19 @@ export default function App() {
           if (mem?.settings.enabled && mem.settings.autoSave) {
             if (isForgetRequest(spoken) && !/everything|all/.test(spoken.toLowerCase())) {
               void (async () => {
-                const found = recallMemories(mem.records, spoken, 5);
-                let next = mem;
-                for (const r of found) next = await deleteMemory(r.id);
-                if (found.length) { touchMemory(next); log(`Forgot ${found.length} memor${found.length === 1 ? "y" : "ies"}.`, "memory"); }
+                const found = recallMemories(mem.records, spoken, 20);
+                const plan = planForgetWithRecent(spoken, found, visibleRecords(mem.records)[0] ?? null);
+                if (plan.action === "delete") {
+                  let next = mem;
+                  for (const r of plan.targets) next = await deleteMemory(r.id);
+                  touchMemory(next);
+                  log(`Forgot: ${plan.targets[0].text}`, "memory");
+                } else if (plan.action === "confirm") {
+                  setPendingForget({ ids: plan.targets.map((t) => t.id),
+                    label: plan.targets.map((t) => t.text).join("; ") });
+                  log(`Forget needs your yes first: ${plan.targets.map((t) => t.text).join("; ")}`, "memory");
+                  liveRef.current?.sendText(`(Ask plainly: forget these ${plan.targets.length} memories — ${plan.targets.map((t) => t.text).join("; ")}? Wait for yes or no.)`);
+                }
               })();
             } else {
               const fact = extractDurableFact(spoken);
@@ -609,8 +684,31 @@ export default function App() {
     if (!text || busyRef.current) return;
     if (/^(stop|cancel|quiet)\b/i.test(text)) {
       setPending(null);
+      setPendingForget(null);
+      setPendingAsk(null);
+      getDispatcher().cancelAll();
       window.speechSynthesis?.cancel();
       speakDemoRef.current("Okay, stopped.");
+      return;
+    }
+    if (pendingForgetRef.current && /^(yes|yeah|confirm|go ahead|do it)\b/i.test(text)) {
+      const forget = pendingForgetRef.current;
+      setPendingForget(null);
+      let next = memoryRef.current;
+      for (const id of forget.ids) next = await deleteMemory(id);
+      if (next) touchMemory(next);
+      speakDemoRef.current(`Forgot ${forget.ids.length} memor${forget.ids.length === 1 ? "y" : "ies"}.`);
+      return;
+    }
+    if (pendingForgetRef.current && /^no\b/i.test(text)) {
+      setPendingForget(null);
+      speakDemoRef.current("Okay, keeping those memories.");
+      return;
+    }
+    if (getDispatcher().pendingIntent && /^(yes|yeah|confirm|go ahead|do it|no|nope)\b/i.test(text)) {
+      const outcome = await getDispatcher().run({ text, source: "demo", heardAt: Date.now() });
+      speakDemoRef.current(outcome.error ? String(outcome.error)
+        : String(outcome.result ?? outcome.message ?? "Done."));
       return;
     }
     if (pendingRef.current && /^(yes|yeah|confirm|go ahead|do it)\b/i.test(text)) {
@@ -629,11 +727,20 @@ export default function App() {
       return;
     }
     if (isForgetRequest(text) && !/everything|all/.test(text.toLowerCase())) {
-      const found = mem ? recallMemories(mem.records, text, 5) : [];
-      let next = mem;
-      for (const r of found) next = await deleteMemory(r.id);
-      if (next) touchMemory(next);
-      speakDemoRef.current(found.length ? `Forgot ${found.length} memories.` : "Nothing matched that to forget.");
+      const found = mem ? recallMemories(mem.records, text, 20) : [];
+      const plan = planForgetWithRecent(text, found, mem ? visibleRecords(mem.records)[0] ?? null : null);
+      if (plan.action === "none") {
+        speakDemoRef.current("Nothing matched that to forget.");
+      } else if (plan.action === "confirm") {
+        setPendingForget({ ids: plan.targets.map((t) => t.id),
+          label: plan.targets.map((t) => t.text).join("; ") });
+        speakDemoRef.current(`Forget ${plan.targets.length} memor${plan.targets.length === 1 ? "y" : "ies"}: ${plan.targets.map((t) => t.text).join("; ")}? Say yes to forget, no to keep.`);
+      } else {
+        let next = mem;
+        for (const r of plan.targets) next = await deleteMemory(r.id);
+        if (next) touchMemory(next);
+        speakDemoRef.current(`Forgot: ${plan.targets[0].text}`);
+      }
       return;
     }
     const fact = mem?.settings.enabled && mem.settings.autoSave ? extractDurableFact(text) : null;
@@ -665,16 +772,15 @@ export default function App() {
         return;
       }
       log(`Demo local match: “${text}” → ${match.tool} (labelled demo fallback, Decision 2 offline)`, "demo-fallback");
-      if ((match as { destructive?: boolean }).destructive) {
-        speakDemoRef.current("Demo mode will not run send/delete tools. Add your free key so Decision 2 can decide safely.");
-        return;
-      }
+      // Mutating tools in demo park a confirm in the dispatcher — the
+      // person's yes is required here too, same as the key lane.
       const outcome = await getDispatcher().run({
         text, suggestedTool: match.tool, source: "demo", heardAt: Date.now(),
       });
       speakDemoRef.current(outcome.error ? String(outcome.error)
-        : outcome.needs_confirmation ? "Just to be safe, should I go ahead? Say yes."
-        : "Done.");
+        : outcome.needs_confirmation || outcome.needs_input
+          ? String(outcome.message ?? "Just to be safe, should I go ahead? Say yes.")
+          : "Done.");
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -753,7 +859,9 @@ export default function App() {
       liveRef.current?.sendText(text);
       log(`You (typed): “${text}”`, "you");
     } else if (keyRef.current) {
-      setStatus("Tap talk first to open Gemini Live, then type here anytime.");
+      // Decision lane works typed too — voice is optional, safety is not.
+      log(`You (typed): “${text}”`, "you");
+      getDispatcher().dispatch({ text, source: "typed", heardAt: Date.now() });
     } else {
       void handleDemoGoal(text);
     }
@@ -822,6 +930,21 @@ export default function App() {
   };
 
   const confirmPending = async () => {
+    if (pendingForgetRef.current) {
+      const outcome = await executeInternalRef.current("internal_confirm",
+        { text: "yes", source: "typed", heardAt: Date.now() });
+      setPendingAsk(null);
+      speakDemoRef.current(String(outcome.result ?? "Done."));
+      return;
+    }
+    if (getDispatcher().pendingIntent) {
+      const outcome = await getDispatcher().confirmPending();
+      setPendingAsk(null);
+      const note = outcome.error ? String(outcome.error) : String(outcome.result ?? "Done.");
+      if (liveState === "live") liveRef.current?.sendText(`(The person tapped confirm. ${note} Tell them briefly.)`);
+      else speakDemoRef.current(note);
+      return;
+    }
     const call = pendingRef.current;
     if (!call) return;
     const outcome = await gateAndRun(call.server.id, call.tool,
@@ -833,6 +956,9 @@ export default function App() {
   };
   const cancelPending = () => {
     setPending(null);
+    setPendingForget(null);
+    setPendingAsk(null);
+    getDispatcher().rejectPending();
     if (liveState === "live") {
       liveRef.current?.sendText("(The person cancelled that action. Acknowledge briefly, do not run it.)");
     } else speakDemoRef.current("Okay, cancelled.");
@@ -923,10 +1049,16 @@ export default function App() {
       const server = serversRef.current.find((x) => x.id === schedule.eventServerId);
       const tool = server?.tools.find((t) => t.name === schedule.eventTool);
       if (!server || !tool || server.paused || server.status !== "connected") return;
-      if (tool.scope !== "read" || !tool.allowed || !server.scopes.includes("read")) return;
+      const cls = classifyTool(tool.name, tool.annotations);
+      if (!cls.readOnly || !tool.allowed || !server.scopes.includes("read")) return;
+      const filled = fillToolArgs(tool.inputSchema, {}, schedule.eventCondition);
+      if (!filled.ok) {
+        log(`Event check held: ${tool.name} needs ${filled.missing.join(", ")} — not guessing.`, "schedule");
+        return;
+      }
       await upsertSchedule({ ...schedule, lastRunAt: Date.now(), updatedAt: Date.now() });
       try {
-        const result = await callMcpTool(server, tool.name, {});
+        const result = await callMcpTool(server, tool.name, filled.args, { retry: true });
         const verdict = await decideDirect({
           candidates: ["schedule_action", "do_nothing"],
           state: {
@@ -1038,28 +1170,44 @@ export default function App() {
 
   const connectedCount = servers.filter((s) => s.status === "connected" && !s.paused).length;
   const toolCount = toolCandidates().length;
+  const memRecords = memory ? visibleRecords(memory.records) : [];
+  const activeSchedules = memory ? memory.schedules.filter((x) => !x.deleted && x.enabled) : [];
+  const nextSchedule = [...activeSchedules].sort((a, b) => (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity))[0];
 
   return (
-    <div className="app">
-      <header className="topbar">
-        <div className="logo">
-          <div className="logo-mark" aria-hidden><span /><span /></div>
-          <div>
-            <h1>STARFALL</h1>
-            <p className="tagline">Talk, and it helps. Gemini Live voice, free on your weak phone — no cloud rent, no robot talk.</p>
-          </div>
-        </div>
-        <div className="row">
-          <span className="pill">{keyReady ? <>your key <strong>{keyMask}</strong></> : <strong>demo mode</strong>}</span>
-          <span className="pill">hands: <strong>{connectedCount} connected · {toolCount} tools</strong></span>
-          <span className="pill">voice: <strong>{liveState === "live" ? "Gemini Live" : keyReady ? "Gemini Live ready" : "browser voice (demo)"}</strong></span>
+    <LazyMotion features={domAnimation} strict><MotionConfig reducedMotion="user" transition={spring}>
+    <div className="app" data-view={view}>
+      <aside className="sidebar">
+        <div className="side-brand"><motion.span className="brand-mark" aria-hidden animate={listening ? { scale: [1, 1.18, 1] } : { scale: 1 }} transition={listening ? { duration: 1.6, repeat: Infinity, ease: "easeInOut" } : spring}>✦</motion.span><span className="brand-word">Starfall</span></div>
+        <p className="side-label">Workspace</p>
+        <nav className="side-nav" aria-label="Sections">
+          {([["talk", Mic, "Talk"], ["memory", Brain, "Memory"], ["schedules", CalendarClock, "Schedules"], ["hands", Hand, "Connectors"], ["activity", History, "Activity"], ["key", KeyRound, "Keys"], ["settings", Settings, "Settings"]] as const).map(([id, Icon, label]) => (
+            <motion.button key={id} {...tap} className={view === id ? "active" : ""} onClick={() => setView(id)} aria-current={view === id ? "page" : undefined}>
+              {view === id && <motion.span className="nav-pill" layoutId="side-nav-pill" transition={spring} aria-hidden />}
+              <span className="nav-label"><Icon size={16} /> {label}</span>
+            </motion.button>
+          ))}
+        </nav>
+        <p className="side-label">Recent</p>
+        <div className="side-recent">{userText ? <button className="recent-item" onClick={() => setView("talk")}><History size={14} /><span>{userText}</span></button> : <p className="recent-empty">Your tasks will appear here.</p>}</div>
+        <div className="side-foot">
+          <span className="foot-avatar" aria-hidden>✦</span>
+          <span className="foot-text">
+          <p>{keyReady ? <>Key <strong>{keyMask}</strong></> : <strong>Starfall</strong>}</p>
+          <p>{liveState === "live" ? "Gemini Live" : keyReady ? "Live ready" : "Browser voice"}</p>
+          </span>
           {!installed && installEvent && (
-            <button className="btn small" onClick={() => { void installEvent.prompt(); void installEvent.userChoice.then(() => setInstallEvent(null)); }}>
-              Install Starfall Agent
+            <button className="btn ghost small" onClick={() => { void installEvent.prompt(); void installEvent.userChoice.then(() => setInstallEvent(null)); }}>
+              Install app
             </button>
           )}
-          {installed && <span className="pill">installed ✓</span>}
+          {installed && <p>Installed</p>}
         </div>
+      </aside>
+      <div className="main">
+      <header className="topbar">
+        <span className="topbar-title">{view === "talk" ? "New task" : view === "hands" ? "Connectors" : view === "key" ? "Keys" : view[0].toUpperCase() + view.slice(1)}<span className="topbar-crumb">Starfall</span></span>
+        <span className="topbar-status"><motion.span className={`dot ${listening ? "on" : ""}`} aria-hidden animate={listening ? { scale: [1, 1.7, 1], opacity: [1, .55, 1] } : { scale: 1, opacity: 1 }} transition={listening ? { duration: 1.4, repeat: Infinity } : spring} /><AnimatePresence mode="wait" initial={false}><motion.span key={listening ? "Listening" : busy ? "Working" : "Ready"} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: .16 }}>{listening ? "Listening" : busy ? "Working" : "Ready"}</motion.span></AnimatePresence></span>
       </header>
 
       {updateReady && (
@@ -1071,70 +1219,138 @@ export default function App() {
         <div className="banner">On iPhone: tap Share, then “Add to Home Screen” to install Starfall Agent.</div>
       )}
 
-      <section className="card hero" aria-label="Talk to Starfall Agent">
-        <div className={`orb ${listening ? "listening" : ""} ${busy || liveState === "connecting" ? "busy" : ""}`} aria-hidden />
-        <p className="status-line" role="status" aria-live="polite">{status}</p>
-        <div className="transcript" aria-live="polite">
-          {userText || <span className="empty">
-            {"Try: “Open WhatsApp on my phone”, “Scroll down”, “What can you do?”"}
-          </span>}
-        </div>
-        {agentText && (
-          <div className="transcript" style={{ marginTop: 8 }} aria-live="polite">
-            <span className="mono">Starfall: </span>{agentText}
+      <motion.section className="hero voice-home" id="talk" aria-label="Talk to Starfall Agent" {...fadeUp} transition={{ ...spring, delay: .02 }}>
+        <div className="stage">
+          <div className="stage-top">
+            <span className="stage-eyebrow"><span className="stage-star" aria-hidden>✦</span> Starfall{liveState === "live" ? " · Live" : ""}</span>
+            <span className="stage-tools">
+              <label className="stage-pill"><AudioLines size={13} />
+                <select value={voice} disabled={listening} aria-label="Live voice" onChange={(e) => setVoice(e.target.value)}>
+                  {LIVE_VOICES.map((v) => <option key={v} value={v}>{v}</option>)}
+                </select>
+              </label>
+              <label className="stage-pill"><Zap size={13} />
+                <select value={thinking} disabled={listening} aria-label="Thinking level" onChange={(e) => setThinking(e.target.value as ThinkingLevel)}>
+                  <option value="MINIMAL">Fast</option>
+                  <option value="LOW">Deep</option>
+                </select>
+              </label>
+            </span>
           </div>
-        )}
-        <div className="row" style={{ justifyContent: "center", marginTop: 14 }}>
-          {!listening && liveState !== "connecting"
-            ? <button className="btn big" onClick={startTalking}>🎙 Talk to Starfall Agent</button>
-            : <button className="btn big ghost" onClick={stopTalking}>{liveState === "connecting" ? "Cancel" : "Stop"}</button>}
-          {busy && <span className="pill">working… interrupt anytime, just speak</span>}
-        </div>
-        <div className="row" style={{ justifyContent: "center", marginTop: 12 }}>
-          <label className="mono">Voice
-            <select value={voice} disabled={listening} aria-label="Live voice"
-              onChange={(e) => setVoice(e.target.value)} style={{ marginLeft: 6 }}>
-              {LIVE_VOICES.map((v) => <option key={v} value={v}>{v}</option>)}
-            </select>
-          </label>
-          <label className="mono">Thinking
-            <select value={thinking} disabled={listening} aria-label="Thinking level"
-              onChange={(e) => setThinking(e.target.value as ThinkingLevel)} style={{ marginLeft: 6 }}>
-              <option value="MINIMAL">Fast (MINIMAL)</option>
-              <option value="LOW">Deep (LOW, background)</option>
-            </select>
-          </label>
-        </div>
-        <p className="mono" style={{ textAlign: "center", marginTop: 10 }}>
-          {keyReady
-            ? <>Gemini 4 Live · 2,000+ voices · free tier
-              {liveState === "live" && <> · auth: {liveAuth}</>}
-              {usageTokens > 0 && <> · session tokens: {usageTokens}</>}</>
-            : "Demo mode: browser voice + local matching, clearly a fallback. Add your free key for Gemini Live."}
-          <br />
-          Screen stays awake while listening — browsers cannot hear with screen off, said plainly.
-          Decision 2 checks: {cycles}
-        </p>
-        <div className="row" style={{ marginTop: 10 }}>
-          <input type="text" value={typed} placeholder="Or type what to do…"
-            onChange={(e) => setTyped(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") sendTyped(); }}
-            aria-label="Type a command" />
-          <button className="btn ghost" onClick={sendTyped}>Send</button>
-        </div>
-        {pending && (
-          <div className="row" style={{ marginTop: 12, justifyContent: "center" }}>
-            <span className="pill">confirm <strong>{pending.tool.replaceAll("_", " ")}</strong> on {pending.server.name}?</span>
-            <button className="btn small" onClick={() => void confirmPending()}>Yes, go ahead</button>
-            <button className="btn ghost small" onClick={cancelPending}>Cancel</button>
-          </div>
-        )}
-      </section>
 
-      <div className="grid">
+          <div className="presence" aria-hidden>
+            <motion.span className="presence-ring r1" animate={listening ? { scale: [1, 1.12, 1], opacity: [.5, .15, .5] } : { scale: 1, opacity: .35 }} transition={listening ? { duration: 2.2, repeat: Infinity, ease: "easeInOut" } : spring} />
+            <motion.span className="presence-ring r2" animate={listening ? { scale: [1, 1.2, 1], opacity: [.3, .06, .3] } : { scale: 1, opacity: .2 }} transition={listening ? { duration: 2.2, repeat: Infinity, ease: "easeInOut", delay: .35 } : spring} />
+            <motion.button {...tap} whileHover={{ scale: 1.03 }} className={`presence-core ${listening ? "live" : ""}`} onClick={listening || liveState === "connecting" ? stopTalking : startTalking} aria-label={listening ? "Stop listening" : "Talk to Starfall"}>
+              <div className="voice-wave">
+                {[14, 26, 40, 58, 40, 26, 14].map((h, i) => (
+                  <motion.span key={i} style={{ height: h }}
+                    animate={listening ? { scaleY: [1, 1.6, .55, 1.35, 1] } : busy ? { scaleY: [1, 1.3, .8, 1] } : { scaleY: [1, 1.18, 1] }}
+                    transition={{ duration: listening ? .85 : busy ? 1.2 : 3, repeat: Infinity, delay: i * .09, ease: "easeInOut" }} />
+                ))}
+              </div>
+            </motion.button>
+          </div>
+
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.p key={listening ? "listening" : busy ? "working" : "ready"} className={`stage-state ${userText || agentText ? "compact" : ""}`}
+              initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: .2 }}>
+              {listening ? "Listening…" : busy ? "Working on it…" : "Ready when you are"}
+            </motion.p>
+          </AnimatePresence>
+          <p className="stage-hint">{listening ? "Speak naturally. Interrupt anytime, just talk over me." : "Bangla or English. I ask before anything risky."}</p>
+
+          <button className="orb-hint" onClick={listening || liveState === "connecting" ? stopTalking : startTalking}>{listening ? "Listening… tap to stop" : liveState === "connecting" ? "Connecting…" : "Tap to talk"}</button>
+
+          <p className="status-line">{[keyReady ? "Voice ready" : "Browser voice", memory?.settings.enabled ? "Memory on" : "Memory off", connectedCount ? `${connectedCount} device${connectedCount>1?"s":""} paired` : null, activeSchedules.length ? `${activeSchedules.length} schedule${activeSchedules.length>1?"s":""} active` : null].filter(Boolean).join(" · ")}</p>
+
+          <div className="captions" aria-live="polite">
+            {userText || agentText ? (<>
+              {userText && <motion.p key="u" className="caption you" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}><span>You</span>{userText}</motion.p>}
+              {agentText && <motion.p key="a" className="caption agent" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}><span>Starfall</span>{agentText}</motion.p>}
+            </>) : (
+              <div className="say-examples">
+                <p>Try saying</p>
+                {["Open WhatsApp on my phone", "Remind me tomorrow 7pm", "Remember that I like short answers"].map((cmd) => (
+                  <button key={cmd} onClick={() => setTyped(cmd)}>“{cmd}”</button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <AnimatePresence>{(pending || pendingForget || pendingAsk) && (
+            <motion.div className="confirm-bar stage-confirm" role="alert" initial={{ opacity: 0, y: 14, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8, scale: .98 }} transition={spring}>
+              <span>{pending
+                ? <>Run <strong>{pending.tool.replaceAll("_", " ")}</strong> on {pending.server.name}?</>
+                : pendingForget
+                  ? <>Forget <strong>{pendingForget.label}</strong>?</>
+                  : <>{pendingAsk} — go ahead?</>}</span>
+              <span className="row">
+                <button className="btn small" onClick={() => void confirmPending()}>Yes, go ahead</button>
+                <button className="btn ghost small" onClick={cancelPending}>Cancel</button>
+              </span>
+            </motion.div>
+          )}</AnimatePresence>
+
+          <div className="stage-foot">
+            <div className="type-fallback">
+              <input type="text" value={typed} placeholder="Or type instead…"
+                onChange={(e) => setTyped(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") sendTyped(); }}
+                aria-label="Type a command" />
+              {typed.trim() && <motion.button {...tap} initial={{ scale: .8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="icon-btn dark" onClick={sendTyped} aria-label="Send"><ArrowUp size={17} /></motion.button>}
+            </div>
+            <p className="stage-meta">
+              {busy ? "Working. Interrupt anytime, just speak." :
+                keyReady ? `Gemini Live${liveState === "live" ? ` · auth ${liveAuth}` : ""}${usageTokens > 0 ? ` · ${usageTokens} tokens` : ""}` :
+                <button className="demo-link" onClick={() => setView("key")}>Demo mode · Add your free key for Gemini Live →</button>}
+            </p>
+          </div>
+        </div>
+
+        <aside className="rail" aria-label="Starfall system">
+          <motion.section className="rail-panel" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: .08 }}>
+            <button className="rail-head" onClick={() => setView("hands")}><span><Hand size={15} /> Hands</span><ChevronRight size={15} /></button>
+            {connectedCount > 0 ? <><p className="rail-big">{connectedCount}<span> / {servers.length} connected</span></p><p className="rail-sub">{toolCount} tools Starfall can use</p></> : <p className="rail-state-line">No device paired yet</p>}
+            <ul className="rail-list">
+              {servers.slice(0, 4).map((sv) => (
+                <li key={sv.id}><span className={`rail-dot ${sv.status === "connected" && !sv.paused ? "on" : ""}`} aria-hidden /><span className="rail-name">{sv.name}</span>{(sv.paused || sv.status === "connected") && <span className="rail-state">{sv.paused ? "paused" : "connected"}</span>}</li>
+              ))}
+            </ul>
+            {connectedCount === 0 && <button className="rail-cta" onClick={() => setView("hands")}>Pair your phone or computer →</button>}
+          </motion.section>
+
+          <motion.section className="rail-panel" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: .14 }}>
+            <button className="rail-head" onClick={() => setView("memory")}><span><Brain size={15} /> Memory</span><ChevronRight size={15} /></button>
+            {memRecords.length > 0 ? <p className="rail-big">{memRecords.length}<span> remembered</span></p> : <p className="rail-state-line">Nothing remembered yet</p>}
+            <p className="rail-sub">{memory ? (memory.settings.enabled ? "On" : "Off") + (memory.settings.cloudEnabled ? " · encrypted cloud sync" : " · this device") : "Loading…"}</p>
+            {memRecords.length > 0
+              ? <ul className="rail-notes">{memRecords.slice(0, 2).map((r) => <li key={r.id}>{r.text}</li>)}</ul>
+              : <p className="rail-empty">Say “remember that…” and it stays here.</p>}
+          </motion.section>
+
+          <motion.section className="rail-panel" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: .2 }}>
+            <button className="rail-head" onClick={() => setView("schedules")}><span><CalendarClock size={15} /> Schedules</span><ChevronRight size={15} /></button>
+            {activeSchedules.length > 0 ? <p className="rail-big">{activeSchedules.length}<span> active</span></p> : <p className="rail-state-line">No schedules yet</p>}
+            <p className="rail-sub">{memory?.settings.cloud24 ? "24/7 cloud on — runs while you sleep" : "Runs while Starfall is open"}</p>
+            {nextSchedule
+              ? <p className="rail-next"><span>Next</span>{describeSchedule(nextSchedule)}</p>
+              : <p className="rail-empty">Say “remind me tomorrow 7pm”.</p>}
+          </motion.section>
+
+          <motion.section className="rail-panel" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: .26 }}>
+            <button className="rail-head" onClick={() => setView("activity")}><span><History size={15} /> Activity</span><ChevronRight size={15} /></button>
+            <ul className="rail-feed">
+              {feed.filter((f) => !/Decision 2|gate:|local-fallback|save_memory|Memory ready:/.test(f.text)).slice(0, 2).map((f) => <li key={f.id}>{f.text}</li>)}
+            </ul>
+          </motion.section>
+        </aside>
+      </motion.section>
+
+      <motion.div key={`grid-${view}`} className="grid" {...fadeUp} transition={spring}>
         <div className="stack">
-          <section className="card" aria-label="Your free key">
-            <h2>Your free key (BYOK)</h2>
+          <section className="card" id="key" aria-label="Your free key">
+            <h2>Keys</h2>
             <p className="sub">
               One free Gemini key powers Gemini Live and Decision 2.
               Encrypted on this device only, sent only to Google — a short-lived
@@ -1170,7 +1386,7 @@ export default function App() {
           </section>
 
 
-          <section className="card" aria-label="Memory">
+          <section className="card" id="memory" aria-label="Memory">
             <h2>Memory</h2>
             <p className="sub">
               Starfall remembers what helps — your name, preferences, routines,
@@ -1374,7 +1590,7 @@ export default function App() {
 
         <div className="stack">
 
-          <section className="card" aria-label="Schedules">
+          <section className="card" id="schedules" aria-label="Schedules">
             <h2>Schedules</h2>
             <p className="sub">
               Time, day and date — or when something happens. Say it plainly:
@@ -1511,7 +1727,7 @@ export default function App() {
                     onChange={(e) => setEventTool(e.target.value)}>
                     <option value="">Choose read tool…</option>
                     {(servers.find((x) => x.id === eventServerId)?.tools ?? [])
-                      .filter((t) => t.scope === "read" && t.allowed)
+                      .filter((t) => classifyTool(t.name, t.annotations).readOnly && t.allowed)
                       .map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
                   </select>
                 </div>
@@ -1544,8 +1760,8 @@ export default function App() {
               </>
             )}
           </section>
-          <section className="card" aria-label="Hands MCP servers">
-            <h2>Hands — your pods (MCP)</h2>
+          <section className="card" id="hands" aria-label="Hands MCP servers">
+            <h2>Connectors</h2>
             <p className="sub">
               Live listens and talks. Decision 2 decides and executes, in
               parallel. DroidPod, WinPod, BrowserPod and any MCP server are
@@ -1561,26 +1777,32 @@ export default function App() {
                   <span className="pill">{server.paused ? "paused" : server.status}{server.route ? ` · ${server.route}` : ""}</span>
                 </div>
                 <p className="mono">{server.note}</p>
+                <label className="field-label">MCP address</label>
                 <div className="row">
                   <input type="text" value={server.url} placeholder="https://…/mcp"
                     aria-label={`${server.name} MCP address`}
                     onChange={(e) => updateServer(server.id, { url: e.target.value })} />
                 </div>
-                <div className="row" style={{ marginTop: 6 }}>
+                <label className="field-label">Pairing token</label>
+                <div className="row">
                   <input type="password" value={server.token} placeholder="Pairing token (encrypted on device)"
                     aria-label={`${server.name} pairing token`} autoComplete="off"
                     onChange={(e) => updateServer(server.id, { token: e.target.value })} />
                 </div>
-                <div className="row" style={{ marginTop: 6 }}>
+                <details className="advanced"><summary>Advanced</summary>
+                <label className="field-label">Custom headers</label>
+                <div className="row">
                   <input type="text" value={server.headers} placeholder="Custom headers (optional, Name: value)"
                     aria-label={`${server.name} custom headers`} autoComplete="off"
                     onChange={(e) => updateServer(server.id, { headers: e.target.value })} />
                 </div>
-                <div className="row" style={{ marginTop: 6 }}>
+                <label className="field-label">Proxy</label>
+                <div className="row">
                   <input type="text" value={server.proxyUrl} placeholder="Your proxy (optional, only if CORS blocks)"
                     aria-label={`${server.name} proxy`} autoComplete="off"
                     onChange={(e) => updateServer(server.id, { proxyUrl: e.target.value })} />
                 </div>
+                </details>
                 <div className="row" style={{ marginTop: 8 }} role="group" aria-label={`${server.name} scopes`}>
                   {ALL_SCOPES.map((scope: McpScope) => (
                     <button key={scope} className={`btn small ${server.scopes.includes(scope) ? "" : "ghost"}`}
@@ -1603,7 +1825,7 @@ export default function App() {
                   <button className="btn ghost small" onClick={() => updateServer(server.id, { paused: !server.paused })}>
                     {server.paused ? "Unpause" : "Pause"}
                   </button>
-                  <button className="btn ghost small" onClick={() => {
+                  <button className="btn ghost small danger" onClick={() => {
                     void disconnectMcp(server.id);
                     setServers((list) => list.filter((x) => x.id !== server.id));
                     log(`${server.name} unpaired (revoked).`, "mcp");
@@ -1618,7 +1840,7 @@ export default function App() {
                             tools: server.tools.map((t) => t.name === tool.name ? { ...t, allowed: e.target.checked } : t),
                           })} />
                         <span className="mono">{tool.name}</span>
-                        <span className="pill">{tool.scope}{isDestructive(tool.scope) ? " · confirms" : ""}</span>
+                        <span className="pill">{classifyTool(tool.name, tool.annotations).scope}{classifyTool(tool.name, tool.annotations).requiresConfirm ? " · confirms" : " · read-only"}</span>
                       </label>
                     ))}
                   </div>
@@ -1639,17 +1861,48 @@ export default function App() {
             </p>
           </section>
 
-          <section className="card" aria-label="Activity">
+          <section className="card" id="settings" aria-label="Settings">
+            <h2>Settings</h2>
+            <p className="sub">Voice, thinking, app and account. Keys, memory, schedules and connectors keep their own pages.</p>
+            <div className="settings-list">
+              <div className="setting-row"><div><h3>Voice</h3><p>The Gemini Live voice Starfall speaks with.</p></div>
+                <select value={voice} disabled={listening} aria-label="Live voice" onChange={(e) => setVoice(e.target.value)}>{LIVE_VOICES.map((v) => <option key={v} value={v}>{v}</option>)}</select></div>
+              <div className="setting-row"><div><h3>Thinking</h3><p>Fast answers sooner. Deep thinks longer before acting.</p></div>
+                <select value={thinking} disabled={listening} aria-label="Thinking level" onChange={(e) => setThinking(e.target.value as ThinkingLevel)}><option value="MINIMAL">Fast</option><option value="LOW">Deep</option></select></div>
+              <div className="setting-row"><div><h3>Gemini key</h3><p>{keyReady ? `Saved as ${keyMask}.` : "No key saved. Demo mode is active."}</p></div>
+                <button className="btn ghost small" onClick={() => setView("key")}>Manage keys</button></div>
+              <div className="setting-row"><div><h3>Connectors</h3><p>{connectedCount ? `${connectedCount} connected · ${toolCount} tools available.` : "No phone, computer or MCP connector paired yet."}</p></div>
+                <button className="btn ghost small" onClick={() => setView("hands")}>Manage connectors</button></div>
+              <div className="setting-row"><div><h3>Memory</h3><p>{memory?.settings.enabled ? "On" : "Off"}{memory?.settings.cloudEnabled ? " · encrypted cloud sync" : " · this device"} · {memRecords.length} remembered.</p></div>
+                <button className="btn ghost small" onClick={() => setView("memory")}>Manage memory</button></div>
+              <div className="setting-row"><div><h3>GitHub</h3><p>{github?.user ? `Signed in as ${github.user.login}.` : github?.configured ? "Not signed in." : "OAuth is not configured on this deployment yet."}</p></div>
+                {github?.user ? <span className="pill"><strong>Connected</strong></span> : github?.configured ? <a className="btn small" href="/api/auth/github">Sign in</a> : <span className="pill">Not configured</span>}</div>
+              <div className="setting-row"><div><h3>Install app</h3><p>{installed ? "Starfall is installed on this device." : "Install Starfall for a full-screen voice app."}</p></div>
+                {installed ? <span className="pill"><strong>Installed</strong></span> : installEvent ? <button className="btn small" onClick={() => { void installEvent.prompt(); void installEvent.userChoice.then(() => setInstallEvent(null)); }}>Install</button> : <span className="pill">Browser menu</span>}</div>
+            </div>
+          </section>
+
+          <section className="card" id="activity" aria-label="Activity">
             <h2>Activity</h2>
             <p className="sub">Everything Starfall did, and which brain decided it.</p>
             <ul className="feed">
               {feed.map((f) => (
-                <li key={f.id}>{f.text} <span className="src">· {f.source} · {f.at}</span></li>
+                <motion.li key={f.id} layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={spring}>{f.text} <span className="src">· {f.source} · {f.at}</span></motion.li>
               ))}
             </ul>
           </section>
         </div>
+      </motion.div>
+      <nav className="mobile-nav" aria-label="Sections">
+        {([["talk", Mic, "Talk"], ["memory", Brain, "Memory"], ["schedules", CalendarClock, "Schedules"], ["hands", Hand, "Connectors"], ["activity", History, "Activity"], ["key", KeyRound, "Keys"], ["settings", Settings, "Settings"]] as const).map(([id, Icon, label]) => (
+          <motion.button key={id} {...tap} className={view === id ? "active" : ""} onClick={() => setView(id)}>
+            {view === id && <motion.span className="mobile-pill" layoutId="mobile-nav-pill" transition={spring} aria-hidden />}
+            <span className="nav-label-col"><Icon size={20} /><span>{label}</span></span>
+          </motion.button>
+        ))}
+      </nav>
       </div>
     </div>
+    </MotionConfig></LazyMotion>
   );
 }

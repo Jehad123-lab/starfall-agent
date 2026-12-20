@@ -127,6 +127,10 @@ function localIntent(req: DecideRequest): DecideResponse {
     }
     if (/\b(yes|yeah|confirm|go ahead|do it)\b/.test(t)) bump("internal_confirm", 1.4);
     if (/\b(stop|cancel|never mind|forget it)\b/.test(t)) bump("internal_cancel", 1.4);
+    if (/\bforget everything\b/.test(t)) bump("internal_forget_everything", 1.6);
+    else if (/\bforget\b/.test(t)) bump("internal_forget", 1.4);
+    if (/\bremember\b|\bmy name is\b|\bi prefer\b/.test(t)) bump("internal_remember", 1.2);
+    if (/what do you remember|do you remember/.test(t)) bump("internal_recall", 1.4);
   }
 
   const total = Object.values(scores).reduce((a, b) => a + b, 0) || 1;
@@ -136,7 +140,7 @@ function localIntent(req: DecideRequest): DecideResponse {
     probabilities[k] = v / total;
     if (probabilities[k] > (probabilities[best] ?? 0)) best = k;
   }
-  const risky = ["cancel", "drag_start"].includes(best);
+  const risky = ["cancel", "drag_start", "ask_confirm", "internal_forget", "internal_forget_everything"].includes(best) || best.startsWith("tool_");
   return {
     action: best,
     confidence: probabilities[best] ?? 0,
@@ -149,7 +153,7 @@ function localIntent(req: DecideRequest): DecideResponse {
   };
 }
 
-export async function decide(req: DecideRequest, apiKey: string | undefined): Promise<DecideResponse> {
+export async function decide(req: DecideRequest, apiKey: string | undefined, signal?: AbortSignal): Promise<DecideResponse> {
   const candidates = [...new Set(req.candidates.length ? req.candidates : DEFAULT_CANDIDATES)].slice(0, 255);
   const clean: DecideRequest = { state: req.state, candidates, candidateDescriptions: req.candidateDescriptions, contextText: req.contextText };
   if (!apiKey) return localIntent(clean);
@@ -210,6 +214,7 @@ export async function decide(req: DecideRequest, apiKey: string | undefined): Pr
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
       body: JSON.stringify(body),
+      signal,
     });
     if (!res.ok) throw new Error(`Decisions API HTTP ${res.status}`);
     const data = (await res.json()) as {
@@ -239,6 +244,7 @@ export async function decide(req: DecideRequest, apiKey: string | undefined): Pr
       note: "Gemini Decision 2 read intent from eye + mouth + voice + screen in one call ($0 output tokens).",
     };
   } catch (err) {
+    if (signal?.aborted) throw err; // cancel is cancel — no fallback guess
     const fallback = localIntent(clean);
     fallback.note = `Decision 2 call failed (${err instanceof Error ? err.message : "unknown error"}); local fallback used. Check your key in the app.`;
     return fallback;
