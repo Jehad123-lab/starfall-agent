@@ -118,114 +118,22 @@ const argsKey = (args: Record<string, unknown>) =>
   JSON.stringify(Object.fromEntries(Object.entries(args).filter(([k]) => k !== "_starfall_confirmed").sort()));
 
 /**
- * Talk presence — a voice thread, not an orb.
- * One ink line across the paper with the amber star resting in
- * its valley. No disc, no ring, no glow, no bars: the line is
- * the voice, the star is the live point.
- *  idle      slow breathing undulation, star still
- *  listening line amplitude rises — your voice moves it
- *  working   line settles flat, star pulses — it is acting
- * State changes ease; nothing snaps. Visual only: the one action
- * is the Tap to talk button below it. Reduced motion: still line.
+ * Talk presence — Sesame/Maya spirit, translated not copied.
+ * Sesame's lesson: presence is restraint. One large pale solid
+ * circle on white, name + timer, call controls — the voice does
+ * the work, the visual only breathes with it. No face, no
+ * waveform, no decoration.
+ * Starfall's own version: warm paper, a pale amber disc (our
+ * colour, not Sesame green), nothing inside it. Idle it
+ * breathes slowly; listening it pulses with a speech-like
+ * cadence and a soft halo leaves it; working it deepens and
+ * slows. Visual only — the one action is Tap to talk below.
  */
 function Presence({ state }: { state: "idle" | "listening" | "working" }) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const stateRef = useRef(state);
-  stateRef.current = state;
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let raf = 0;
-    let energy = 0;   // eased 0 idle .. 1 listening
-    let work = 0;     // eased 0 .. 1 working
-    let phase = 0;
-    let last = performance.now();
-
-    const draw = (t: number) => {
-      const dt = Math.min(64, t - last);
-      last = t;
-      const st = stateRef.current;
-      const ease = reduced ? 1 : 1 - Math.exp(-dt / 300);
-      energy += ((st === "listening" ? 1 : 0) - energy) * ease;
-      work += ((st === "working" ? 1 : 0) - work) * ease;
-      phase += dt * (0.00045 + energy * 0.0016);
-
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const w = canvas.clientWidth;
-      const h = canvas.clientHeight;
-      if (!w || !h) { raf = requestAnimationFrame(draw); return; }
-      if (canvas.width !== Math.round(w * dpr)) {
-        canvas.width = Math.round(w * dpr);
-        canvas.height = Math.round(h * dpr);
-      }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, w, h);
-
-      const cx = w / 2;
-      const cy = h / 2;
-      // Resting shape: two low humps, a clear valley at centre
-      // where the star sits. Working flattens it; listening
-      // lets a wave travel through it.
-      const settle = 1 - work * 0.72;
-      const amp = (2.6 + energy * 15) * settle;
-      const yAt = (x: number) => {
-        const u = (x - cx) / (w / 2);               // -1 .. 1
-        const valley = 17 * Math.exp(-((u / 0.30) ** 2));
-        const humps = -13 * Math.exp(-(((Math.abs(u) - 0.46) / 0.30) ** 2));
-        const wave = amp * Math.sin(u * 5.2 - phase * 6.0) * Math.max(0, 1 - Math.abs(u)) ** 1.4;
-        const breathe = reduced ? 0 : 1.6 * Math.sin(t * 0.0009) * (1 - Math.abs(u));
-        return cy + (valley + humps) * settle + wave + breathe * settle;
-      };
-
-      // The thread: tapered at both ends, heaviest through the
-      // centre third, ink fading out at the edges of the paper.
-      const grad = ctx.createLinearGradient(0, 0, w, 0);
-      grad.addColorStop(0, "rgba(28,27,24,0)");
-      grad.addColorStop(0.22, "rgba(28,27,24,0.55)");
-      grad.addColorStop(0.5, "rgba(28,27,24,0.95)");
-      grad.addColorStop(0.78, "rgba(28,27,24,0.55)");
-      grad.addColorStop(1, "rgba(28,27,24,0)");
-      ctx.lineCap = "round";
-      ctx.strokeStyle = grad;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      for (let i = 0; i <= 160; i++) {
-        const x = 6 + (i / 160) * (w - 12);
-        if (i === 0) ctx.moveTo(x, yAt(x)); else ctx.lineTo(x, yAt(x));
-      }
-      ctx.stroke();
-
-      // The star, resting in the valley. Listening lifts it a
-      // little with the wave; working makes it pulse in place.
-      const sy = yAt(cx);
-      const pulse = reduced ? 1 : 1 + work * 0.16 * Math.sin(t * 0.006) + energy * 0.08 * Math.sin(t * 0.004);
-      const s = 36 * pulse;
-      ctx.fillStyle = "#D97706";
-      ctx.beginPath();
-      ctx.moveTo(cx, sy - s);
-      ctx.quadraticCurveTo(cx, sy, cx + s * 0.82, sy);
-      ctx.quadraticCurveTo(cx, sy, cx, sy + s);
-      ctx.quadraticCurveTo(cx, sy, cx - s * 0.82, sy);
-      ctx.quadraticCurveTo(cx, sy, cx, sy - s);
-      ctx.fill();
-
-      if (!reduced && !document.hidden) raf = requestAnimationFrame(draw);
-    };
-    raf = requestAnimationFrame(draw);
-    const onVis = () => {
-      if (!document.hidden && !reduced) { last = performance.now(); raf = requestAnimationFrame(draw); }
-    };
-    document.addEventListener("visibilitychange", onVis);
-    return () => { cancelAnimationFrame(raf); document.removeEventListener("visibilitychange", onVis); };
-  }, []);
-
   return (
     <div className={`presence is-${state}`} aria-hidden>
-      <canvas ref={canvasRef} className="presence-canvas" />
+      <span className="presence-halo" />
+      <span className="presence-disc" />
     </div>
   );
 }
