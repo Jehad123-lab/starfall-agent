@@ -53,9 +53,14 @@ export const MCP_PRESETS: { name: string; url: string; note: string }[] = [
 /** Guess a tool's risk scope from its name — user allowlist + confirm still apply. */
 export function inferScope(toolName: string): McpScope {
   const n = toolName.toLowerCase();
-  if (/delete|remove|uninstall|wipe|erase|drop|kill/.test(n)) return "delete";
-  if (/send|post|publish|submit|pay|buy|transfer|share/.test(n)) return "send";
+  if (/delete|remove|uninstall|wipe|erase|drop|kill|destroy|purge/.test(n)) return "delete";
+  // Execute/run/shell can do anything, so they confirm like send/delete.
+  // Defaulting them to "read" put them in a new server's default scopes
+  // with no spoken-yes gate at all.
+  if (/send|post|publish|submit|pay|buy|transfer|share|execute|exec|shell|command|invoke|upload/.test(n)) return "send";
+  if (/(^|_)(run|dispatch|trigger)(_|$)/.test(n)) return "send";
   if (/type|write|input|fill|paste|set_|edit|create|save/.test(n)) return "type";
+  if (/(^|_)(move|rename|update|append|insert|install|archive|modify|change)(_|$)/.test(n)) return "type";
   if (/click|tap|press|scroll|swipe|open|launch|navigate|back|home/.test(n)) return "click";
   return "read";
 }
