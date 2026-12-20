@@ -60,6 +60,7 @@ export default function App() {
   const [agentText, setAgentText] = useState("");
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [activeNav, setActiveNav] = useState("new");
+  const [panelOpen, setPanelOpen] = useState(false);
   const [typed, setTyped] = useState("");
   const [status, setStatus] = useState("Ready when you are.");
   const [busy, setBusy] = useState(false);
@@ -121,6 +122,9 @@ export default function App() {
   const msgIdRef = useRef(1);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
+  const menuBtnRef = useRef<HTMLButtonElement | null>(null);
+  const panelCloseRef = useRef<HTMLButtonElement | null>(null);
+  const returnFocusRef = useRef(false);
   const serversRef = useRef(servers);
   serversRef.current = servers;
   const pendingRef = useRef(pending);
@@ -1177,7 +1181,53 @@ export default function App() {
     } finally { setSyncBusy(false); }
   };
 
+  useEffect(() => {
+    if (!panelOpen) {
+      if (returnFocusRef.current) {
+        returnFocusRef.current = false;
+        menuBtnRef.current?.focus();
+      }
+      return;
+    }
+    const mq = window.matchMedia("(min-width: 881px)");
+    if (mq.matches) {
+      setPanelOpen(false);
+      return;
+    }
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const raf = window.requestAnimationFrame(() => panelCloseRef.current?.focus());
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        returnFocusRef.current = true;
+        setPanelOpen(false);
+      }
+    };
+    const onMediaChange = (e: MediaQueryListEvent) => {
+      if (e.matches) {
+        returnFocusRef.current = false;
+        setPanelOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    mq.addEventListener("change", onMediaChange);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("keydown", onKeyDown);
+      mq.removeEventListener("change", onMediaChange);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [panelOpen]);
+
+  const closePanel = (restoreFocus = false) => {
+    returnFocusRef.current = restoreFocus;
+    setPanelOpen(false);
+  };
+
   const startNewChat = () => {
+    returnFocusRef.current = false;
+    setPanelOpen(false);
     setMessages([]);
     setUserText("");
     setAgentText("");
@@ -1189,12 +1239,27 @@ export default function App() {
   };
 
   const openSection = (id: string, scrollId?: string) => {
+    returnFocusRef.current = false;
+    setPanelOpen(false);
     const el = document.getElementById(id);
     if (el instanceof HTMLDetailsElement) el.open = true;
     const target = scrollId ? document.getElementById(scrollId) : el;
-    target?.scrollIntoView({ behavior: "smooth", block: "start" });
+    window.requestAnimationFrame(() => {
+      target?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
     setActiveNav(scrollId === "account" ? "account" : id);
   };
+
+  // Real GitHub avatar only — no initials/fake fallback (Shifat).
+  const avatarUrl = (() => {
+    try {
+      const u = new URL(github?.user?.avatar || "");
+      if (u.protocol !== "https:" || u.hostname !== "avatars.githubusercontent.com") return "";
+      u.searchParams.set("s", "64");
+      return u.toString();
+    } catch { return ""; }
+  })();
+  const recentActivity = feed.slice(0, 5);
 
   const connectedCount = servers.filter((s) => s.status === "connected" && !s.paused).length;
   const toolCount = toolCandidates().length;
@@ -1224,13 +1289,42 @@ export default function App() {
 
   return (
     <div className="shell">
-      <aside className="rail" aria-label="Workspace navigation">
-        <button className={`rail-item ${activeNav === "new" ? "active" : ""}`} onClick={startNewChat}>
+      <div
+        className={`panel-scrim ${panelOpen ? "is-open" : ""}`}
+        aria-hidden="true"
+        onClick={() => closePanel(true)}
+      />
+
+      <aside
+        id="side-panel"
+        className={`rail ${panelOpen ? "is-open" : ""}`}
+        aria-label="Workspace panel"
+      >
+        <div className="rail-head">
+          <div className="logo">
+            <div className="logo-mark" aria-hidden><span /><span /></div>
+            <span className="brand-name">Starfall Agent</span>
+          </div>
+          <button
+            ref={panelCloseRef}
+            type="button"
+            className="panel-close"
+            onClick={() => closePanel(true)}
+            aria-label="Close panel"
+          >
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+              <path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
+
+        <button type="button" className={`rail-item ${activeNav === "new" ? "active" : ""}`} onClick={startNewChat}>
           <svg className="rail-icon" viewBox="0 0 24 24" aria-hidden>
             <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
           </svg>
           <span>New</span>
         </button>
+
         <nav className="rail-nav" aria-label="Sections">
           <a className={`rail-item ${activeNav === "hands" ? "active" : ""}`} href="#hands"
             onClick={(e) => { e.preventDefault(); openSection("hands"); }}>
@@ -1254,58 +1348,125 @@ export default function App() {
             </svg>
             <span>Schedules</span>
           </a>
-        </nav>
-        <div className="rail-bottom">
-          <a className={`rail-item ${activeNav === "account" ? "active" : ""}`} href="#account"
-            onClick={(e) => { e.preventDefault(); openSection("memory", "account"); }}>
+          <a className={`rail-item ${activeNav === "key" ? "active" : ""}`} href="#key"
+            onClick={(e) => { e.preventDefault(); openSection("key"); }}>
             <svg className="rail-icon" viewBox="0 0 24 24" aria-hidden>
-              <circle cx="12" cy="8.5" r="3.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
-              <path d="M5.5 19a6.5 6.5 0 0 1 13 0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              <circle cx="8.5" cy="15.5" r="4" fill="none" stroke="currentColor" strokeWidth="1.6" />
+              <path d="m11.5 12.5 8-8M16.5 7.5l2.5 2.5M14 10l2 2" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
-            <span>Account</span>
+            <span>Free key</span>
           </a>
+        </nav>
+
+        <section className="rail-activity" aria-label="Activity">
+          <div className="rail-section-label">Activity</div>
+          <ul className="rail-activity-list">
+            {recentActivity.map((item) => (
+              <li key={item.id} className="rail-activity-item" title={item.text}>
+                <span className="rail-activity-text">{item.text}</span>
+                <span className="rail-activity-time">{item.at}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        {!installed && installEvent && (
+          <div className="rail-install">
+            <button
+              type="button"
+              className="rail-item"
+              onClick={() => {
+                void installEvent.prompt();
+                void installEvent.userChoice.then(() => setInstallEvent(null));
+                closePanel(false);
+              }}
+            >
+              <svg className="rail-icon" viewBox="0 0 24 24" aria-hidden>
+                <path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <span>Install</span>
+            </button>
+          </div>
+        )}
+        {!installed && !installEvent && isIos() && (
+          <p className="rail-hint">iPhone: Share → Add to Home Screen</p>
+        )}
+
+        <div className="rail-bottom">
+          {github?.user && avatarUrl ? (
+            <a
+              className={`rail-item rail-account ${activeNav === "account" ? "active" : ""}`}
+              href="#account"
+              onClick={(e) => { e.preventDefault(); openSection("memory", "account"); }}
+            >
+              <span className="account-avatar">
+                <img src={avatarUrl} alt={`${github.user.login} GitHub avatar`} width={28} height={28} referrerPolicy="no-referrer" />
+              </span>
+              <span className="rail-account-label">{github.user.name || github.user.login}</span>
+            </a>
+          ) : github?.configured ? (
+            <a
+              className="rail-item"
+              href="/api/auth/github"
+              onClick={() => closePanel(false)}
+            >
+              <svg className="rail-icon" viewBox="0 0 24 24" aria-hidden>
+                <circle cx="12" cy="8.5" r="3.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
+                <path d="M5.5 19a6.5 6.5 0 0 1 13 0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              </svg>
+              <span>Sign in</span>
+            </a>
+          ) : (
+            <a
+              className={`rail-item rail-local ${activeNav === "account" ? "active" : ""}`}
+              href="#account"
+              onClick={(e) => { e.preventDefault(); openSection("memory", "account"); }}
+            >
+              <svg className="rail-icon" viewBox="0 0 24 24" aria-hidden>
+                <circle cx="12" cy="8.5" r="3.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
+                <path d="M5.5 19a6.5 6.5 0 0 1 13 0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              </svg>
+              <span>Local mode</span>
+            </a>
+          )}
         </div>
       </aside>
 
       <div className="app">
         <header className="topbar">
-          <div className="logo">
-            <div className="logo-mark" aria-hidden><span /><span /></div>
-            <h1 className="brand-name">Starfall Agent</h1>
+          <div className="topbar-left">
+            <button
+              ref={menuBtnRef}
+              type="button"
+              className="menu-btn"
+              onClick={() => setPanelOpen(true)}
+              aria-label="Open panel"
+              aria-expanded={panelOpen}
+              aria-controls="side-panel"
+            >
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                <path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+              </svg>
+            </button>
+            <div className="logo topbar-brand">
+              <div className="logo-mark" aria-hidden><span /><span /></div>
+              <h1 className="brand-name">Starfall Agent</h1>
+            </div>
           </div>
-          <div className="topbar-right">
-            {topStatusLabel && (
+          {topStatusLabel && (
+            <div className="topbar-right">
               <span className="top-status" role="status" aria-live="polite">
                 <span className={`status-dot ${listening ? "listening" : "busy"}`} aria-hidden />
                 {topStatusLabel}
               </span>
-            )}
-            {!installed && installEvent && (
-              <button className="btn ghost small" onClick={() => { void installEvent.prompt(); void installEvent.userChoice.then(() => setInstallEvent(null)); }}>
-                Install
-              </button>
-            )}
-            {github?.user ? (
-              <a className="top-avatar" href="#account"
-                aria-label={`Account: ${github.user.login}`}
-                onClick={(e) => { e.preventDefault(); openSection("memory", "account"); }}>
-                {github.user.avatar
-                  ? <img src={github.user.avatar} alt="" width={28} height={28} />
-                  : <span>{github.user.login.slice(0, 1).toUpperCase()}</span>}
-              </a>
-            ) : github?.configured ? (
-              <a className="top-link" href="/api/auth/github">Sign in</a>
-            ) : null}
-          </div>
+            </div>
+          )}
         </header>
 
         {updateReady && (
           <div className="banner" role="status">Update ready.
             <button className="btn small" onClick={() => window.location.reload()}>Refresh</button>
           </div>
-        )}
-        {!installed && !installEvent && isIos() && (
-          <div className="banner">iPhone: Share → Add to Home Screen.</div>
         )}
 
         <main className={`main-stage ${hasThread ? "has-thread" : "is-empty"}`}>
