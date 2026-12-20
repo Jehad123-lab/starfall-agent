@@ -138,7 +138,7 @@ const argsKey = (args: Record<string, unknown>) =>
  * travels and the colour deepens. Visual only — the one
  * action is Tap to talk below.
  */
-function Presence({ state }: { state: "idle" | "listening" | "working" }) {
+function Presence({ state }: { state: "idle" | "listening" | "thinking" | "speaking" | "working" }) {
   return (
     <div className={`presence is-${state}`} aria-hidden>
       <span className="presence-aura" />
@@ -160,6 +160,7 @@ export default function App() {
   const [typed, setTyped] = useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
   const [usageTokens, setUsageTokens] = useState(0);
   const [feed, setFeed] = useState<FeedItem[]>([]);
   const [keyReady, setKeyReady] = useState(false);
@@ -301,6 +302,9 @@ export default function App() {
       window.speechSynthesis?.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.rate = 1.02;
+      utterance.onstart = () => setSpeaking(true);
+      utterance.onend = () => setSpeaking(false);
+      utterance.onerror = () => setSpeaking(false);
       window.speechSynthesis?.speak(utterance);
     } catch { /* text status still shows */ }
   }, []);
@@ -730,6 +734,7 @@ export default function App() {
     liveRef.current?.close();
     liveRef.current = null;
     setLiveState("off");
+    setSpeaking(false);
     wakeLockRef.current?.release();
     wakeLockRef.current = null;
     setStatus(message);
@@ -756,10 +761,12 @@ export default function App() {
         setUserText(userTextRef.current);
       },
       onOutputTranscript: (text) => {
+        setSpeaking(true);
         agentTextRef.current += text;
         setAgentText(agentTextRef.current);
       },
       onTurnComplete: () => {
+        setSpeaking(false);
         const spoken = userTextRef.current.trim();
         if (spoken) log(`You: “${spoken}”`, "you");
         if (spoken) {
@@ -794,7 +801,7 @@ export default function App() {
         if (agentTextRef.current.trim()) log(`Starfall: “${agentTextRef.current.trim()}”`, "gemini-4-live");
         userTextRef.current = ""; agentTextRef.current = "";
       },
-      onInterrupted: () => log("You interrupted — Starfall stopped talking (barge-in).", "live"),
+      onInterrupted: () => { setSpeaking(false); log("You interrupted — Starfall stopped talking (barge-in).", "live"); },
       onToolCall: handleLiveToolCall,
       onToolCallCancelled: (ids) => log(`Live cancelled ${ids.length} tool call(s) after interruption.`, "live"),
       onUsage: (total) => setUsageTokens(total),
@@ -988,10 +995,18 @@ export default function App() {
     wakeLockRef.current?.release();
     wakeLockRef.current = null;
     window.speechSynthesis?.cancel();
+    setSpeaking(false);
     setStatus("Paused.");
   };
 
   const listening = liveState === "live" || demoListening;
+  // One honest phase for disc + label: what Starfall is doing right now.
+  const phase = liveState === "connecting" ? "connecting"
+    : speaking ? "speaking"
+    : busy && listening ? "thinking"
+    : listening ? "listening"
+    : busy ? "working" : "idle";
+  const phaseLabel = { connecting: "Connecting…", speaking: "Speaking", thinking: "Thinking…", listening: "Listening", working: "Working…", idle: "" }[phase];
   const startTalking = () => {
     if (keyRef.current) void startLive();
     else startDemoVoice();
@@ -1376,7 +1391,7 @@ export default function App() {
       <div className="main">
       <header className="topbar">
         <span className="topbar-brand"><span className="brand-mark" aria-hidden>✦</span> Starfall</span>
-        {(listening || busy) && <span className="topbar-status"><motion.span className="dot on" aria-hidden animate={{ scale: [1, 1.7, 1], opacity: [1, .55, 1] }} transition={{ duration: 1.4, repeat: Infinity }} />{listening ? "Listening" : "Working"}</span>}
+        {phase !== "idle" && <span className="topbar-status"><motion.span className="dot on" aria-hidden animate={{ scale: [1, 1.7, 1], opacity: [1, .55, 1] }} transition={{ duration: 1.4, repeat: Infinity }} />{phaseLabel}</span>}
       </header>
 
       {updateReady && (
@@ -1391,19 +1406,36 @@ export default function App() {
       <motion.section className={`hero voice-home ${hasNow ? "" : "solo"}`} id="talk" data-page="talk" aria-label="Talk to Starfall Agent" {...fadeUp} transition={{ ...spring, delay: .02 }}>
         <div className="stage">
           {/* Presence is visual state only — the one action is the button below. */}
-          <Presence state={listening ? "listening" : busy || liveState === "connecting" ? "working" : "idle"} />
+          <Presence state={phase === "connecting" ? "working" : phase} />
 
           <motion.button {...tap} whileHover={{ y: -1 }} transition={springSoft} className="orb-hint" aria-pressed={listening} onClick={listening || liveState === "connecting" ? stopTalking : startTalking}>{listening ? <><Square size={15} /> Stop listening</> : liveState === "connecting" ? "Connecting…" : <><Mic size={16} /> Tap to talk</>}</motion.button>
 
-          {listening && <p className="stage-hint">Speak naturally. Interrupt anytime.</p>}
-          {busy && !listening && <p className="stage-hint">Working on it…</p>}
+          {phaseLabel && <p className="phase-line" role="status"><span className="phase-dot" aria-hidden />{phaseLabel}{phase === "listening" ? " — speak naturally, interrupt anytime" : phase === "thinking" ? " — deciding what to do" : phase === "speaking" ? " — interrupt anytime, just speak" : ""}</p>}
+          {status && status !== agentText && <p className="status-line" role="status" aria-live="polite">{status}</p>}
+          <div className="talk-controls">
+            <label>Voice
+              <select value={voice} disabled={listening || liveState === "connecting"} aria-label="Live voice" onChange={(e) => { setVoice(e.target.value); showNotice(`Voice: ${e.target.value}`); }}>{LIVE_VOICES.map((v) => <option key={v} value={v}>{v}</option>)}</select>
+            </label>
+            <label>Thinking
+              <select value={thinking} disabled={listening || liveState === "connecting"} aria-label="Thinking level" onChange={(e) => { setThinking(e.target.value as ThinkingLevel); showNotice(e.target.value === "MINIMAL" ? "Thinking: Fast" : "Thinking: Deep"); }}><option value="MINIMAL">Fast</option><option value="LOW">Deep</option></select>
+            </label>
+          </div>
+          <p className="session-strip">
+            {liveState === "live" ? "Gemini Live" : keyReady ? "Gemini Live ready" : "Demo mode · browser voice"}
+            {" · "}{connectedCount ? `${connectedCount} connected · ${toolCount} tools` : "no connectors paired"}
+            {" · "}{memRecords.length} remembered
+            {liveState === "live" && liveAuth ? ` · auth ${liveAuth}` : ""}
+            {usageTokens > 0 ? ` · ${usageTokens.toLocaleString()} session tokens` : ""}
+            {cycles > 0 ? ` · ${cycles} decision checks` : ""}
+          </p>
+          {listening && <p className="stage-hint">Screen stays awake while listening — browsers cannot hear with the screen off.</p>}
 
           <div className="captions" aria-live="polite">
             {userText || agentText ? (<>
               {userText && <motion.p key="u" className="caption you" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}><span>You</span>{userText}</motion.p>}
               {agentText && <motion.p key="a" className="caption agent" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}><span>Starfall</span>{agentText}</motion.p>}
             </>) : (
-              <p className="say-examples">Try “Remind me tomorrow at 7pm”</p>
+              <p className="say-examples">Try {["Remind me tomorrow at 7pm", "What can you do?", "Remember that I like tea"].map((x, i) => (<span key={x}>{i > 0 ? " · " : ""}<button type="button" onClick={() => { setTyped(x); typedRef.current?.focus(); }}>“{x}”</button></span>))}</p>
             )}
           </div>
 
