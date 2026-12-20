@@ -5,9 +5,53 @@
 // confirm queue. DELETE: forget cloud automation entirely.
 import {
   resolveVault, readProfile, writeProfile, deleteProfile,
-  encryptSecret, json, type CloudProfile,
+  encryptSecret, json, type CloudProfile, type CloudSchedule,
 } from "./_cloud.js";
 import { sha256Hex } from "./_auth.js";
+
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const str = (v: unknown, cap: number) => String(v ?? "").slice(0, cap);
+const numOrNull = (v: unknown) =>
+  typeof v === "number" && Number.isFinite(v) ? v : null;
+
+/**
+ * Schedules arrive as untrusted JSON but are stored, then iterated
+ * unguarded by GET and the shared cron executor. One null/garbage entry
+ * used to poison the profile and crash cron for every user. Coerce to
+ * the CloudSchedule shape at the boundary, like servers already are.
+ */
+export function sanitizeSchedules(input: unknown): CloudSchedule[] {
+  if (!Array.isArray(input)) return [];
+  return input.filter(isRecord).slice(0, 200).map((s) => ({
+    id: str(s.id, 80),
+    title: str(s.title, 120),
+    actionText: str(s.actionText, 500),
+    kind: s.kind === "event" ? "event" : "time",
+    recurrence: (["once", "daily", "weekdays", "weekly", "monthly"] as const)
+      .includes(s.recurrence as CloudSchedule["recurrence"])
+      ? s.recurrence as CloudSchedule["recurrence"] : "once",
+    time: str(s.time, 5) || "09:00",
+    days: Array.isArray(s.days)
+      ? s.days.filter((d): d is number =>
+          typeof d === "number" && Number.isInteger(d) && d >= 0 && d <= 31)
+      : [],
+    onceAt: numOrNull(s.onceAt),
+    timezone: str(s.timezone, 60) || "Asia/Dhaka",
+    enabled: s.enabled === true,
+    trusted: s.trusted === true,
+    cloud: s.cloud === true,
+    nextRunAt: numOrNull(s.nextRunAt),
+    lastRunAt: numOrNull(s.lastRunAt),
+    eventServerId: str(s.eventServerId, 80),
+    eventTool: str(s.eventTool, 120),
+    eventCondition: str(s.eventCondition, 300),
+    pollMinutes: Math.max(5, numOrNull(s.pollMinutes) ?? 15),
+    deleted: s.deleted === true ? true : undefined,
+    updatedAt: numOrNull(s.updatedAt) ?? Date.now(),
+  }));
+}
 
 async function handler(req: Request): Promise<Response> {
   const url = new URL(req.url);
@@ -45,7 +89,7 @@ async function handler(req: Request): Promise<Response> {
     try { body = JSON.parse(raw) as Record<string, unknown>; } catch {
       return json({ error: "bad json" }, 400);
     }
-    const serversIn = Array.isArray(body.servers) ? body.servers as Record<string, unknown>[] : [];
+    const serversIn = (Array.isArray(body.servers) ? body.servers : []).filter(isRecord);
     const servers = await Promise.all(serversIn.slice(0, 20).map(async (s) => ({
       id: String(s.id ?? ""), name: String(s.name ?? "MCP server").slice(0, 80),
       url: String(s.url ?? "").slice(0, 500),
@@ -53,7 +97,7 @@ async function handler(req: Request): Promise<Response> {
       headersEnc: s.headers ? await encryptSecret(String(s.headers)) : undefined,
       scopes: Array.isArray(s.scopes) ? s.scopes.map(String) : ["read"],
       paused: Boolean(s.paused),
-      tools: (Array.isArray(s.tools) ? s.tools as Record<string, unknown>[] : []).slice(0, 200).map((t) => ({
+      tools: (Array.isArray(s.tools) ? s.tools : []).filter(isRecord).slice(0, 200).map((t) => ({
         name: String(t.name ?? ""), description: String(t.description ?? "").slice(0, 300),
         scope: String(t.scope ?? "read"), allowed: t.allowed !== false,
       })),
@@ -63,7 +107,7 @@ async function handler(req: Request): Promise<Response> {
       enabled: body.enabled !== false,
       pauseAll: Boolean(body.pauseAll),
       timezone: String(body.timezone ?? "Asia/Dhaka").slice(0, 60),
-      schedules: (Array.isArray(body.schedules) ? body.schedules : []).slice(0, 200) as CloudProfile["schedules"],
+      schedules: sanitizeSchedules(body.schedules),
       servers,
       pushSubscription: body.pushSubscription ?? existing?.pushSubscription ?? null,
       byokEnc: body.byokKey
