@@ -36,9 +36,14 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 a { color: var(--link); }
-button, input, textarea, select { font: inherit; color: inherit; }
-button { cursor: pointer; }
-:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+input, textarea, select { font: inherit; color: inherit; }
+:where(:not(.shade-btn)):focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+
+/* ---- Layout-only helpers for Shade-DS Button ---- */
+.btn-auto { width: auto; flex: none; }
+.btn-tap { min-height: 44px; height: 44px; }
+.justify-start { justify-content: flex-start; text-align: left; }
+.rail-btn { width: 100%; min-height: 44px; }
 
 /* ---- Layout shell (mobile first: rail is slide-in drawer) ---- */
 .shell {
@@ -106,17 +111,7 @@ button { cursor: pointer; }
   flex: none;
   width: 44px;
   height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-md);
-  background: transparent;
-  color: var(--text-2);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: background 120ms, color 120ms;
 }
-.panel-close:hover { background: var(--surface); color: var(--text); }
 
 .rail-nav {
   display: flex;
@@ -126,10 +121,10 @@ button { cursor: pointer; }
 .rail-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
   min-height: 44px;
-  padding: 0 12px;
+  padding: 0 16px;
   border: 0;
   border-radius: var(--r-md);
   background: transparent;
@@ -231,17 +226,7 @@ button { cursor: pointer; }
   width: 44px;
   height: 44px;
   margin-left: -8px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-md);
-  background: transparent;
-  color: var(--text-2);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: background 120ms, color 120ms;
 }
-.menu-btn:hover { background: var(--surface); color: var(--text); }
 .brand-name {
   margin: 0;
   font-size: 15px;
@@ -426,7 +411,7 @@ button { cursor: pointer; }
   padding: 6px;
   background: var(--surface);
   border: 1px solid var(--border-strong);
-  border-radius: 29px;
+  border-radius: 34px;
   box-shadow: 0 6px 28px rgba(0, 0, 0, 0.28);
   transition: border-color 140ms, background 140ms;
 }
@@ -439,17 +424,7 @@ button { cursor: pointer; }
   flex: none;
   width: 44px;
   height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--text-2);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: background 140ms, color 140ms;
 }
-.composer-add:hover { background: var(--surface-2); color: var(--text); }
 .composer textarea {
   flex: 1;
   min-width: 0;
@@ -467,20 +442,15 @@ button { cursor: pointer; }
 .composer textarea::placeholder { color: var(--text-muted); opacity: 1; }
 .composer textarea:focus-visible { outline: none; }
 
-.btn.composer-btn {
+.composer-btn {
   flex: none;
   width: 44px;
   height: 44px;
-  min-height: 44px;
-  padding: 0;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--accent-ink);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
 }
-.composer-btn:hover { opacity: 0.92; }
+.composer-btn-talk {
+  width: 56px;
+  height: 56px;
+}
 
 /* ---- Settings page ---- */
 .settings-page {
@@ -506,18 +476,8 @@ button { cursor: pointer; }
   flex: none;
   width: 44px;
   height: 44px;
-  padding: 0;
   margin-left: -8px;
-  border: 0;
-  border-radius: var(--r-md);
-  background: transparent;
-  color: var(--text-2);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: background 120ms, color 120ms;
 }
-.settings-back:hover { background: var(--surface); color: var(--text); }
 .settings-title {
   margin: 0;
   display: inline-flex;
@@ -690,46 +650,10 @@ details.more[open] > summary .disclosure-icon {
 .status .warn { color: var(--warn); }
 .status .err { color: var(--err); }
 
-.btn {
-  min-height: 44px;
-  padding: 10px 16px;
-  border: 0;
-  border-radius: var(--r-md);
-  background: var(--accent);
-  color: var(--accent-ink);
-  font-size: 14px;
-  font-weight: 600;
-  text-decoration: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  transition: opacity 120ms, background 120ms, border-color 120ms;
-}
-.btn:hover { opacity: 0.9; }
-.btn:disabled { opacity: 0.4; cursor: not-allowed; }
-.btn svg,
 .settings-tab svg,
-.settings-back svg,
-.settings-title svg,
-.panel-close svg,
-.menu-btn svg,
-.composer-add svg {
+.settings-title svg {
   flex: none;
 }
-.btn.ghost {
-  background: transparent;
-  color: var(--text);
-  border: 1px solid var(--border-strong);
-}
-.btn.ghost:hover { background: var(--surface); opacity: 1; }
-.btn.small {
-  min-height: 44px;
-  padding: 8px 14px;
-  font-size: 13px;
-  border-radius: var(--r-md);
-}
-.file-btn { display: inline-flex; align-items: center; cursor: pointer; }
 
 input[type='text'],
 input[type='password'],

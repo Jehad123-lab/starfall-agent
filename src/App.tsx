@@ -61,6 +61,8 @@ import {
   newMcpServer, isDestructive, type McpServerConfig, type McpScope,
 } from "./mcp";
 import { registerServiceWorker, acquireWakeLock, isStandalone, isIos, type InstallPromptEvent } from "./pwa";
+import { Button } from "./components/core/Button";
+import { shadeTokens } from "./theme";
 
 interface FeedItem { id: number; text: string; source: string; at: string }
 interface ChatMsg { id: number; role: "user" | "assistant"; text: string }
@@ -214,6 +216,7 @@ export default function App() {
   const feedIdRef = useRef(1);
   const msgIdRef = useRef(1);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const importFileRef = useRef<HTMLInputElement | null>(null);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
   const menuBtnRef = useRef<HTMLButtonElement | null>(null);
   const panelCloseRef = useRef<HTMLButtonElement | null>(null);
@@ -1515,27 +1518,36 @@ export default function App() {
             <div className="logo-mark" aria-hidden><span /><span /></div>
             <span className="brand-name">Starfall Agent</span>
           </div>
-          <button
+          <Button
             ref={panelCloseRef}
             type="button"
+            variant="tertiary"
+            size="M"
+            customRadius={12}
+            customColor="#b0b4bc"
             className="panel-close"
             onClick={() => closePanel(true)}
             aria-label="Close panel"
             title="Close panel"
           >
             <X size={20} weight="regular" aria-hidden="true" />
-          </button>
+          </Button>
         </div>
 
-        <button
+        <Button
           type="button"
-          className={`rail-item ${route.page === "main" ? "active" : ""}`}
+          variant="tertiary"
+          size="M"
+          customRadius={12}
+          customFill={route.page === "main" ? shadeTokens.Base.Surface[2] : undefined}
+          customColor={route.page === "main" ? shadeTokens.Base.Content[1] : "#b0b4bc"}
+          className="rail-btn justify-start"
           aria-current={route.page === "main" ? "page" : undefined}
           onClick={startNewChat}
         >
           <Plus className="rail-icon" size={20} weight="regular" aria-hidden="true" />
           <span>New</span>
-        </button>
+        </Button>
 
         <nav className="rail-nav" aria-label="Sections">
           <a
@@ -1625,9 +1637,13 @@ export default function App() {
       <div className={`app ${isSettings ? "is-settings" : ""}`}>
         <header className="topbar">
           <div className="topbar-left">
-            <button
+            <Button
               ref={menuBtnRef}
               type="button"
+              variant="tertiary"
+              size="M"
+              customRadius={12}
+              customColor="#b0b4bc"
               className="menu-btn"
               onClick={() => setPanelOpen(true)}
               aria-label="Open panel"
@@ -1636,7 +1652,7 @@ export default function App() {
               aria-controls="side-panel"
             >
               <List size={20} weight="regular" aria-hidden="true" />
-            </button>
+            </Button>
             <div className="logo topbar-brand">
               <div className="logo-mark" aria-hidden><span /><span /></div>
               <h1 className="brand-name">Starfall Agent</h1>
@@ -1654,10 +1670,10 @@ export default function App() {
 
         {updateReady && (
           <div className="banner" role="status">Update ready.
-            <button className="btn small" onClick={() => window.location.reload()}>
+            <Button variant="primary" size="S" className="btn-auto btn-tap" onClick={() => window.location.reload()}>
               <ArrowsClockwise size={16} weight="regular" aria-hidden="true" />
               <span>Refresh</span>
-            </button>
+            </Button>
           </div>
         )}
 
@@ -1697,8 +1713,8 @@ export default function App() {
                 <div className="confirm-bar" role="alert">
                   <span>Allow <strong>{pending.tool.replaceAll("_", " ")}</strong> on {pending.server.name}?</span>
                   <div className="row">
-                    <button className="btn small" onClick={() => void confirmPending()}>Allow</button>
-                    <button className="btn ghost small" onClick={cancelPending}>Cancel</button>
+                    <Button variant="primary" size="S" className="btn-auto btn-tap" onClick={() => void confirmPending()}>Allow</Button>
+                    <Button variant="outline" size="S" className="btn-auto btn-tap" onClick={cancelPending}>Cancel</Button>
                   </div>
                 </div>
               )}
@@ -1707,15 +1723,19 @@ export default function App() {
 
             <div className="composer-wrap">
               <div className="composer">
-                <button
+                <Button
                   type="button"
+                  variant="tertiary"
+                  size="M"
+                  customRadius="full"
+                  customColor="#b0b4bc"
                   className="composer-add"
                   onClick={() => navigate({ page: "settings", section: "hands" })}
                   aria-label="Pair hands"
                   title="Pair hands"
                 >
                   <Plus size={20} weight="regular" aria-hidden="true" />
-                </button>
+                </Button>
                 <textarea
                   ref={composerRef}
                   rows={1}
@@ -1731,17 +1751,17 @@ export default function App() {
                   aria-label="Tell me what to do"
                 />
                 {activeWorking ? (
-                  <button type="button" className="btn composer-btn is-stop" onClick={stopActive} aria-label="Stop" title="Stop">
+                  <Button type="button" variant="primary" size="M" customRadius="full" className="composer-btn" onClick={stopActive} aria-label="Stop" title="Stop">
                     <Stop size={20} weight="fill" aria-hidden="true" />
-                  </button>
+                  </Button>
                 ) : typed.trim() ? (
-                  <button type="button" className="btn composer-btn is-send" onClick={sendTyped} aria-label="Send" title="Send">
+                  <Button type="button" variant="primary" size="M" customRadius="full" className="composer-btn" onClick={sendTyped} aria-label="Send" title="Send">
                     <ArrowUp size={20} weight="regular" aria-hidden="true" />
-                  </button>
+                  </Button>
                 ) : (
-                  <button type="button" className="btn composer-btn is-talk" onClick={startTalking} aria-label="Talk" title="Talk">
+                  <Button type="button" variant="primary" size="L" customRadius="full" className="composer-btn composer-btn-talk" onClick={startTalking} aria-label="Talk" title="Talk">
                     <Microphone size={20} weight="fill" aria-hidden="true" />
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
@@ -1749,15 +1769,19 @@ export default function App() {
           ) : (
           <div className="settings-page" aria-labelledby="settings-title">
             <div className="settings-header">
-              <button
+              <Button
                 type="button"
+                variant="tertiary"
+                size="M"
+                customRadius={12}
+                customColor="#b0b4bc"
                 className="settings-back"
                 onClick={() => navigate({ page: "main" })}
                 aria-label="Back"
                 title="Back"
               >
                 <ArrowLeft size={20} weight="regular" aria-hidden="true" />
-              </button>
+              </Button>
               <h2 id="settings-title" ref={settingsHeadingRef} className="settings-title" tabIndex={-1}>
                 <GearSix size={20} weight="regular" aria-hidden="true" />
                 <span>Settings</span>
@@ -1822,31 +1846,31 @@ export default function App() {
                         <div className="row" style={{ marginTop: 8 }}>
                           {!isConnected ? (
                             <>
-                              <button type="button" className="btn small" disabled={isPairing} onClick={() => void testMcp(server)}>
+                              <Button type="button" variant="primary" size="S" className="btn-auto btn-tap" disabled={isPairing} onClick={() => void testMcp(server)}>
                                 {isPairing ? "Pairing…" : "Pair"}
-                              </button>
+                              </Button>
                               {showOAuth && (
-                                <button type="button" className="btn ghost small" onClick={() => {
+                                <Button type="button" variant="outline" size="S" className="btn-auto btn-tap" onClick={() => {
                                   void startOAuth(server.id, server.url).catch((err) => {
                                     const msg = err instanceof Error ? err.message : "OAuth unavailable";
                                     updateServer(server.id, { note: msg });
                                     log(msg, "mcp");
                                   });
-                                }}>Sign in with OAuth</button>
+                                }}>Sign in with OAuth</Button>
                               )}
                             </>
                           ) : (
                             <>
-                              <button type="button" className="btn ghost small" onClick={() => updateServer(server.id, { paused: !server.paused })}>
+                              <Button type="button" variant="secondary" size="S" className="btn-auto btn-tap" onClick={() => updateServer(server.id, { paused: !server.paused })}>
                                 {server.paused
                                   ? <><Play size={16} weight="regular" aria-hidden="true" /><span>Resume</span></>
                                   : <><Pause size={16} weight="regular" aria-hidden="true" /><span>Pause</span></>}
-                              </button>
-                              <button type="button" className="btn ghost small" onClick={() => {
+                              </Button>
+                              <Button type="button" variant="destructive" size="S" className="btn-auto btn-tap" onClick={() => {
                                 void disconnectMcp(server.id);
                                 setServers((list) => list.filter((x) => x.id !== server.id));
                                 log(`${server.name} unpaired.`, "mcp");
-                              }}>Unpair</button>
+                              }}>Unpair</Button>
                             </>
                           )}
                         </div>
@@ -1874,7 +1898,7 @@ export default function App() {
                             {isConnected && (
                               <div className="row" style={{ marginTop: 8 }} role="group" aria-label={`${server.name} scopes`}>
                                 {ALL_SCOPES.map((scope: McpScope) => (
-                                  <button type="button" key={scope} className={`btn small ${server.scopes.includes(scope) ? "" : "ghost"}`}
+                                  <Button type="button" key={scope} variant={server.scopes.includes(scope) ? "primary" : "outline"} size="S" className="btn-auto btn-tap"
                                     aria-pressed={server.scopes.includes(scope)}
                                     onClick={() => updateServer(server.id, {
                                       scopes: server.scopes.includes(scope)
@@ -1882,7 +1906,7 @@ export default function App() {
                                         : [...server.scopes, scope],
                                     })}>
                                     {scope}
-                                  </button>
+                                  </Button>
                                 ))}
                               </div>
                             )}
@@ -1912,10 +1936,10 @@ export default function App() {
                     );
                   })}
                   <div className="row" style={{ marginTop: 8 }}>
-                    <button type="button" className="btn ghost small" onClick={() => setServers((list) => [...list, newMcpServer()])}>
+                    <Button type="button" variant="outline" size="S" className="btn-auto btn-tap" onClick={() => setServers((list) => [...list, newMcpServer()])}>
                       <Plus size={16} weight="regular" aria-hidden="true" />
                       <span>Add hands</span>
-                    </button>
+                    </Button>
                   </div>
                   <details className="more">
                     <summary>
@@ -1941,12 +1965,12 @@ export default function App() {
                   {!memory ? <p className="mono">Loading memory…</p> : (
                     <>
                       <div className="row" role="group" aria-label="Memory switches">
-                        <button type="button" className={`btn small ${memory.settings.enabled ? "" : "ghost"}`}
+                        <Button type="button" variant={memory.settings.enabled ? "primary" : "outline"} size="S" className="btn-auto btn-tap"
                           aria-pressed={memory.settings.enabled}
                           onClick={() => void saveMemorySettings({ ...memory.settings, enabled: !memory.settings.enabled }).then(touchMemory)}>
                           Memory {memory.settings.enabled ? "on" : "off"}
-                        </button>
-                        <button type="button" className={`btn small ${memory.settings.cloudEnabled && !memory.settings.cloudMemoryExplicitOff ? "" : "ghost"}`}
+                        </Button>
+                        <Button type="button" variant={memory.settings.cloudEnabled && !memory.settings.cloudMemoryExplicitOff ? "primary" : "outline"} size="S" className="btn-auto btn-tap"
                           aria-pressed={memory.settings.cloudEnabled && !memory.settings.cloudMemoryExplicitOff}
                           onClick={() => {
                             const on = !(memory.settings.cloudEnabled && !memory.settings.cloudMemoryExplicitOff);
@@ -1955,23 +1979,23 @@ export default function App() {
                             }).then((state) => { applyMemory(state); if (on) queueCloudSync(); });
                           }}>
                           Cloud {memory.settings.cloudEnabled && !memory.settings.cloudMemoryExplicitOff ? "on" : "off"}
-                        </button>
-                        <button type="button" className={`btn small ${memory.settings.autoSave ? "" : "ghost"}`}
+                        </Button>
+                        <Button type="button" variant={memory.settings.autoSave ? "primary" : "outline"} size="S" className="btn-auto btn-tap"
                           aria-pressed={memory.settings.autoSave}
                           onClick={() => void saveMemorySettings({ ...memory.settings, autoSave: !memory.settings.autoSave }).then(touchMemory)}>
                           Auto-remember {memory.settings.autoSave ? "on" : "off"}
-                        </button>
+                        </Button>
                       </div>
                       {lastSavedId && visibleRecords(memory.records).some((r) => r.id === lastSavedId) && (
                         <div className="row" style={{ marginTop: 8 }}>
                           <span className="pill">Just remembered</span>
-                          <button type="button" className="btn ghost small" onClick={() => {
+                          <Button type="button" variant="tertiary" size="S" className="btn-auto btn-tap" onClick={() => {
                             void deleteMemory(lastSavedId).then(touchMemory);
                             setLastSavedId(null);
                           }}>
                             <ArrowCounterClockwise size={16} weight="regular" aria-hidden="true" />
                             <span>Undo</span>
-                          </button>
+                          </Button>
                         </div>
                       )}
                       <div className="row" style={{ marginTop: 10 }}>
@@ -1987,12 +2011,12 @@ export default function App() {
                               void saveFact(newMemKind, newMemText).then(() => setNewMemText(""));
                             }
                           }} />
-                        <button type="button" className="btn ghost small" onClick={() => {
+                        <Button type="button" variant="secondary" size="S" className="btn-auto btn-tap" enableSuccess={Boolean(newMemText.trim())} successLabel="Saved" onClick={() => {
                           if (newMemText.trim()) void saveFact(newMemKind, newMemText).then(() => setNewMemText(""));
                         }}>
                           <Check size={16} weight="regular" aria-hidden="true" />
                           <span>Save</span>
-                        </button>
+                        </Button>
                       </div>
                       <div className="record-list">
                         {visibleRecords(memory.records).map((r) => (
@@ -2005,27 +2029,27 @@ export default function App() {
                               <div className="row" style={{ marginTop: 6 }}>
                                 <input type="text" value={editMemText} aria-label="Edit memory"
                                   onChange={(e) => setEditMemText(e.target.value)} />
-                                <button type="button" className="btn small" onClick={() => {
+                                <Button type="button" variant="primary" size="S" className="btn-auto btn-tap" onClick={() => {
                                   void updateMemory(r.id, editMemText).then(touchMemory);
                                   setEditMemId(null);
                                 }}>
                                   <Check size={16} weight="regular" aria-hidden="true" />
                                   <span>Save</span>
-                                </button>
-                                <button type="button" className="btn ghost small" onClick={() => setEditMemId(null)}>Cancel</button>
+                                </Button>
+                                <Button type="button" variant="tertiary" size="S" className="btn-auto btn-tap" onClick={() => setEditMemId(null)}>Cancel</Button>
                               </div>
                             ) : (
                               <>
                                 <p style={{ margin: "6px 0" }}>{r.text}</p>
                                 <div className="row">
-                                  <button type="button" className="btn ghost small" onClick={() => { setEditMemId(r.id); setEditMemText(r.text); }}>
+                                  <Button type="button" variant="tertiary" size="S" className="btn-auto btn-tap" onClick={() => { setEditMemId(r.id); setEditMemText(r.text); }}>
                                     <PencilSimple size={16} weight="regular" aria-hidden="true" />
                                     <span>Edit</span>
-                                  </button>
-                                  <button type="button" className="btn ghost small" onClick={() => void deleteMemory(r.id).then(touchMemory)}>
+                                  </Button>
+                                  <Button type="button" variant="destructive" size="S" className="btn-auto btn-tap" onClick={() => void deleteMemory(r.id).then(touchMemory)}>
                                     <Trash size={16} weight="regular" aria-hidden="true" />
                                     <span>Forget</span>
-                                  </button>
+                                  </Button>
                                 </div>
                               </>
                             )}
@@ -2044,17 +2068,17 @@ export default function App() {
                           onChange={(e) => setSyncCodeInput(e.target.value)} />
                       </div>
                       <div className="row" style={{ marginTop: 8 }}>
-                        <button type="button" className="btn small" disabled={syncBusy} onClick={() => {
+                        <Button type="button" variant="primary" size="S" className="btn-auto btn-tap" disabled={syncBusy} onClick={() => {
                           const code = generateSyncCode();
                           setSyncCodeInput(code);
                           setSyncMsg(`Your sync code: ${code} — save it somewhere safe, then tap Sync now.`);
-                        }}>Generate</button>
-                        <button type="button" className="btn small" disabled={syncBusy} onClick={() => void doCloudSync()}>
+                        }}>Generate</Button>
+                        <Button type="button" variant="primary" size="S" className="btn-auto btn-tap" disabled={syncBusy} onClick={() => void doCloudSync()}>
                           <ArrowsClockwise size={16} weight="regular" aria-hidden="true" />
                           <span>{syncBusy ? "Syncing…" : hasSyncCode && !syncCodeInput ? "Sync now" : "Join + sync"}</span>
-                        </button>
+                        </Button>
                         {hasSyncCode && (
-                          <button type="button" className="btn ghost small" disabled={syncBusy} onClick={() => {
+                          <Button type="button" variant="destructive" size="S" className="btn-auto btn-tap" disabled={syncBusy} onClick={() => {
                             void (async () => {
                               const secret = await loadSyncSecret();
                               if (secret) await deleteCloudMemory(secret, { github: Boolean(github?.user) }).catch(() => {});
@@ -2064,7 +2088,7 @@ export default function App() {
                               if (cur) applyMemory(await saveMemorySettings({ ...cur.settings, pendingSync: false }));
                               setSyncMsg("Sync-code copy deleted.");
                             })();
-                          }}>Forget cloud copy</button>
+                          }}>Forget cloud copy</Button>
                         )}
                       </div>
                       {memory.settings.lastSyncAt && (
@@ -2075,17 +2099,22 @@ export default function App() {
 
                       <h3 className="subsection-title">File + MCP memory</h3>
                       <div className="row">
-                        <button type="button" className="btn ghost small" onClick={exportMemoryFile}>
+                        <Button type="button" variant="outline" size="S" className="btn-auto btn-tap" onClick={exportMemoryFile}>
                           <Export size={16} weight="regular" aria-hidden="true" />
                           <span>Export</span>
-                        </button>
-                        <label className="btn ghost small file-btn">
+                        </Button>
+                        <input
+                          ref={importFileRef}
+                          type="file"
+                          accept="application/json,.json"
+                          style={{ display: "none" }}
+                          aria-label="Import memory file"
+                          onChange={(e) => { const f = e.target.files?.[0]; if (f) void importMemoryFile(f); e.target.value = ""; }}
+                        />
+                        <Button type="button" variant="outline" size="S" className="btn-auto btn-tap" onClick={() => importFileRef.current?.click()}>
                           <UploadSimple size={16} weight="regular" aria-hidden="true" />
                           <span>Import</span>
-                          <input type="file" accept="application/json,.json" style={{ display: "none" }}
-                            aria-label="Import memory file"
-                            onChange={(e) => { const f = e.target.files?.[0]; if (f) void importMemoryFile(f); e.target.value = ""; }} />
-                        </label>
+                        </Button>
                       </div>
                       <div className="row" style={{ marginTop: 8 }}>
                         <select value={memory.settings.syncServerId} aria-label="MCP memory server"
@@ -2095,27 +2124,27 @@ export default function App() {
                             <option key={x.id} value={x.id}>{x.name}</option>
                           ))}
                         </select>
-                        <button type="button" className={`btn small ${memory.settings.syncRead ? "" : "ghost"}`} aria-pressed={memory.settings.syncRead}
-                          onClick={() => void saveMemorySettings({ ...memory.settings, syncRead: !memory.settings.syncRead }).then(touchMemory)}>MCP read</button>
-                        <button type="button" className={`btn small ${memory.settings.syncWrite ? "" : "ghost"}`} aria-pressed={memory.settings.syncWrite}
-                          onClick={() => void saveMemorySettings({ ...memory.settings, syncWrite: !memory.settings.syncWrite }).then(touchMemory)}>MCP write</button>
+                        <Button type="button" variant={memory.settings.syncRead ? "primary" : "outline"} size="S" className="btn-auto btn-tap" aria-pressed={memory.settings.syncRead}
+                          onClick={() => void saveMemorySettings({ ...memory.settings, syncRead: !memory.settings.syncRead }).then(touchMemory)}>MCP read</Button>
+                        <Button type="button" variant={memory.settings.syncWrite ? "primary" : "outline"} size="S" className="btn-auto btn-tap" aria-pressed={memory.settings.syncWrite}
+                          onClick={() => void saveMemorySettings({ ...memory.settings, syncWrite: !memory.settings.syncWrite }).then(touchMemory)}>MCP write</Button>
                       </div>
                       <div className="row" style={{ marginTop: 8 }}>
-                        <button type="button" className="btn ghost small" disabled={syncBusy} onClick={() => void syncMcpMemory("pull")}>Pull</button>
-                        <button type="button" className="btn ghost small" disabled={syncBusy} onClick={() => void syncMcpMemory("push")}>Push</button>
+                        <Button type="button" variant="secondary" size="S" className="btn-auto btn-tap" disabled={syncBusy} onClick={() => void syncMcpMemory("pull")}>Pull</Button>
+                        <Button type="button" variant="secondary" size="S" className="btn-auto btn-tap" disabled={syncBusy} onClick={() => void syncMcpMemory("push")}>Push</Button>
                       </div>
                       {syncMsg && <p className="mono" style={{ marginTop: 8 }} role="status">{syncMsg}</p>}
                       <div className="row" style={{ marginTop: 12 }}>
                         {!confirmForgetAll
-                          ? <button type="button" className="btn ghost small" onClick={() => setConfirmForgetAll(true)}>Forget everything</button>
+                          ? <Button type="button" variant="destructive" size="S" className="btn-auto btn-tap" onClick={() => setConfirmForgetAll(true)}>Forget everything</Button>
                           : (<>
                               <span className="pill">Forget all memories?</span>
-                              <button type="button" className="btn small" onClick={() => {
+                              <Button type="button" variant="destructive" size="S" className="btn-auto btn-tap" onClick={() => {
                                 void forgetEverything().then(touchMemory);
                                 setConfirmForgetAll(false);
                                 log("Forgot everything. The forget syncs to cloud too.", "memory");
-                              }}>Yes, forget all</button>
-                              <button type="button" className="btn ghost small" onClick={() => setConfirmForgetAll(false)}>Keep</button>
+                              }}>Yes, forget all</Button>
+                              <Button type="button" variant="tertiary" size="S" className="btn-auto btn-tap" onClick={() => setConfirmForgetAll(false)}>Keep</Button>
                             </>)}
                       </div>
                     </>
@@ -2134,18 +2163,18 @@ export default function App() {
                   </p>
                   {memory && (
                     <div className="row" style={{ marginTop: 8 }}>
-                      <button type="button" className={`btn small ${memory.settings.cloud24 && !memory.settings.scheduling24ExplicitOff ? "" : "ghost"}`}
+                      <Button type="button" variant={memory.settings.cloud24 && !memory.settings.scheduling24ExplicitOff ? "primary" : "outline"} size="S" className="btn-auto btn-tap"
                         aria-pressed={memory.settings.cloud24 && !memory.settings.scheduling24ExplicitOff} disabled={cloud24Busy}
                         onClick={() => void uploadAutomation(!memory.settings.cloud24)}>
                         24/7 {memory.settings.cloud24 && !memory.settings.scheduling24ExplicitOff ? "on" : "off"}
-                      </button>
-                      <button type="button" className={`btn small ${memory.settings.cloudKeyVault ? "" : "ghost"}`}
+                      </Button>
+                      <Button type="button" variant={memory.settings.cloudKeyVault ? "primary" : "outline"} size="S" className="btn-auto btn-tap"
                         aria-pressed={memory.settings.cloudKeyVault}
                         onClick={() => void saveMemorySettings({
                           ...memory.settings, cloudKeyVault: !memory.settings.cloudKeyVault,
                         }).then(touchMemory)}>
                         Cloud key {memory.settings.cloudKeyVault ? "on" : "off"}
-                      </button>
+                      </Button>
                     </div>
                   )}
                   {memory && (
@@ -2157,22 +2186,24 @@ export default function App() {
                   {!memory ? <p className="mono">Loading schedules…</p> : (
                     <>
                       <div className="row" style={{ marginTop: 8 }}>
-                        <button type="button" className={`btn small ${memory.settings.schedulesPaused ? "" : "ghost"}`}
+                        <Button type="button" variant={memory.settings.schedulesPaused ? "primary" : "outline"} size="S" className="btn-auto btn-tap"
                           aria-pressed={memory.settings.schedulesPaused}
                           onClick={() => void saveMemorySettings({ ...memory.settings, schedulesPaused: !memory.settings.schedulesPaused }).then(touchMemory)}>
                           {memory.settings.schedulesPaused
                             ? <><Play size={16} weight="regular" aria-hidden="true" /><span>Resume all</span></>
                             : <><Pause size={16} weight="regular" aria-hidden="true" /><span>Pause all</span></>}
-                        </button>
-                        <button
+                        </Button>
+                        <Button
                           type="button"
-                          className={`btn small ${notifPerm === "granted" ? "" : "ghost"}`}
+                          variant={notifPerm === "granted" ? "primary" : "outline"}
+                          size="S"
+                          className="btn-auto btn-tap"
                           aria-pressed={notifPerm === "granted"}
                           disabled={notifPerm === "unsupported"}
                           onClick={() => void requestNotifications()}
                         >
                           {notifLabel}
-                        </button>
+                        </Button>
                       </div>
                       {notifMsg && <p className="mono" style={{ marginTop: 6 }} role="status">{notifMsg}</p>}
                       <div className="row" style={{ marginTop: 10 }}>
@@ -2184,20 +2215,20 @@ export default function App() {
                               void createScheduleFromWords(schedWords).then((msg) => { log(msg, "schedule"); setSchedWords(""); });
                             }
                           }} />
-                        <button type="button" className="btn ghost small" onClick={() => {
+                        <Button type="button" variant="secondary" size="S" className="btn-auto btn-tap" onClick={() => {
                           if (schedWords.trim()) void createScheduleFromWords(schedWords).then((msg) => { log(msg, "schedule"); setSchedWords(""); });
-                        }}>Set</button>
+                        }}>Set</Button>
                       </div>
                       {pendingSchedRun && (
                         <div className="confirm-bar" role="alert" style={{ marginTop: 10 }}>
                           <span>Run <strong>{pendingSchedRun.actionText}</strong>?</span>
                           <div className="row">
-                            <button type="button" className="btn small" onClick={() => {
+                            <Button type="button" variant="primary" size="S" className="btn-auto btn-tap" onClick={() => {
                               const run = pendingSchedRun;
                               setPendingSchedRun(null);
                               void runScheduleRef.current(run, true);
-                            }}>Allow</button>
-                            <button type="button" className="btn ghost small" onClick={() => setPendingSchedRun(null)}>Cancel</button>
+                            }}>Allow</Button>
+                            <Button type="button" variant="outline" size="S" className="btn-auto btn-tap" onClick={() => setPendingSchedRun(null)}>Cancel</Button>
                           </div>
                         </div>
                       )}
@@ -2218,36 +2249,36 @@ export default function App() {
                               {schedule.lastRunAt ? ` · last ${new Date(schedule.lastRunAt).toLocaleString()}` : ""}
                             </p>
                             <div className="row" style={{ marginTop: 6 }}>
-                              <button type="button" className="btn ghost small" onClick={() => void upsertSchedule({
+                              <Button type="button" variant="secondary" size="S" className="btn-auto btn-tap" onClick={() => void upsertSchedule({
                                 ...schedule, enabled: !schedule.enabled, updatedAt: Date.now(),
                                 nextRunAt: !schedule.enabled ? computeNextRun({ ...schedule, enabled: true }) : schedule.nextRunAt,
                               })}>
                                 {schedule.enabled
                                   ? <><Pause size={16} weight="regular" aria-hidden="true" /><span>Pause</span></>
                                   : <><Play size={16} weight="regular" aria-hidden="true" /><span>Resume</span></>}
-                              </button>
-                              <button type="button" className="btn ghost small" onClick={() => void upsertSchedule({
+                              </Button>
+                              <Button type="button" variant="secondary" size="S" className="btn-auto btn-tap" onClick={() => void upsertSchedule({
                                 ...schedule, nextRunAt: Date.now() + 30 * 60_000, updatedAt: Date.now(),
-                              })}>Snooze 30m</button>
-                              <button type="button" className={`btn small ${schedule.trusted ? "" : "ghost"}`} aria-pressed={schedule.trusted}
+                              })}>Snooze 30m</Button>
+                              <Button type="button" variant={schedule.trusted ? "primary" : "outline"} size="S" className="btn-auto btn-tap" aria-pressed={schedule.trusted}
                                 onClick={() => void upsertSchedule({ ...schedule, trusted: !schedule.trusted, updatedAt: Date.now() })}>
                                 Trusted
-                              </button>
-                              <button type="button" className={`btn small ${schedule.cloud !== false ? "" : "ghost"}`} aria-pressed={schedule.cloud !== false}
+                              </Button>
+                              <Button type="button" variant={schedule.cloud !== false ? "primary" : "outline"} size="S" className="btn-auto btn-tap" aria-pressed={schedule.cloud !== false}
                                 onClick={() => void upsertSchedule({ ...schedule, cloud: schedule.cloud === false, updatedAt: Date.now() })}>
                                 Cloud{schedule.cloud !== false ? " on" : " off"}
-                              </button>
-                              <button type="button" className="btn ghost small" onClick={() => void runScheduleRef.current(schedule)}>
+                              </Button>
+                              <Button type="button" variant="secondary" size="S" className="btn-auto btn-tap" onClick={() => void runScheduleRef.current(schedule)}>
                                 <Play size={16} weight="regular" aria-hidden="true" />
                                 <span>Run now</span>
-                              </button>
-                              <button type="button" className="btn ghost small" onClick={() => {
+                              </Button>
+                              <Button type="button" variant="destructive" size="S" className="btn-auto btn-tap" onClick={() => {
                                 setLastDeletedSchedule(schedule);
                                 void upsertSchedule({ ...schedule, deleted: true, enabled: false, updatedAt: Date.now() });
                               }}>
                                 <Trash size={16} weight="regular" aria-hidden="true" />
                                 <span>Delete</span>
-                              </button>
+                              </Button>
                             </div>
                           </div>
                         ))}
@@ -2258,13 +2289,13 @@ export default function App() {
                       {lastDeletedSchedule && (
                         <div className="row" style={{ marginTop: 8 }} role="status">
                           <span className="pill">Deleted “{lastDeletedSchedule.title}”</span>
-                          <button type="button" className="btn ghost small" onClick={() => {
+                          <Button type="button" variant="tertiary" size="S" className="btn-auto btn-tap" onClick={() => {
                             void upsertSchedule({ ...lastDeletedSchedule, deleted: false, updatedAt: Date.now() });
                             setLastDeletedSchedule(null);
                           }}>
                             <ArrowCounterClockwise size={16} weight="regular" aria-hidden="true" />
                             <span>Undo</span>
-                          </button>
+                          </Button>
                         </div>
                       )}
                       <details className="more">
@@ -2297,7 +2328,7 @@ export default function App() {
                           <div className="row" style={{ marginTop: 6 }}>
                             <input type="text" value={eventAction} placeholder="Then… remind me to check it"
                               aria-label="Event action" onChange={(e) => setEventAction(e.target.value)} />
-                            <button type="button" className="btn ghost small" onClick={() => {
+                            <Button type="button" variant="secondary" size="S" className="btn-auto btn-tap" onClick={() => {
                               if (!eventServerId || !eventTool || !eventCondition.trim() || !eventAction.trim()) {
                                 log("Event schedule needs a hand, a read tool, a when, and a then.", "schedule");
                                 return;
@@ -2310,7 +2341,7 @@ export default function App() {
                                 log(`Event schedule set: when ${eventCondition.trim()} — ${eventAction.trim()}`, "schedule");
                                 setEventCondition(""); setEventAction("");
                               });
-                            }}>Set</button>
+                            }}>Set</Button>
                           </div>
                         </div>
                       </details>
@@ -2335,11 +2366,11 @@ export default function App() {
                     <div className="row" style={{ marginTop: 10, justifyContent: "space-between" }}>
                       <span className="status"><span className="ok">{keyMask}</span></span>
                       <div className="row">
-                        <a className="btn ghost small" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Get free key</a>
-                        <button type="button" className="btn ghost small" onClick={() => void removeKey()}>
+                        <Button type="button" variant="outline" size="S" className="btn-auto btn-tap" onClick={() => window.open("https://aistudio.google.com/apikey", "_blank", "noopener,noreferrer")}>Get free key</Button>
+                        <Button type="button" variant="destructive" size="S" className="btn-auto btn-tap" onClick={() => void removeKey()}>
                           <Trash size={16} weight="regular" aria-hidden="true" />
                           <span>Remove</span>
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   ) : (
@@ -2349,10 +2380,10 @@ export default function App() {
                           onChange={(e) => setKeyInput(e.target.value)}
                           onKeyDown={(e) => { if (e.key === "Enter") void saveKey(); }}
                           aria-label="Gemini API key" autoComplete="off" />
-                        <button type="button" className="btn small" disabled={keyBusy} onClick={() => void saveKey()}>{keyBusy ? "Checking…" : "Save"}</button>
+                        <Button type="button" variant="primary" size="S" className="btn-auto btn-tap" disabled={keyBusy} onClick={() => void saveKey()}>{keyBusy ? "Checking…" : "Save"}</Button>
                       </div>
                       <div className="row" style={{ marginTop: 8 }}>
-                        <a className="btn ghost small" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Get free key</a>
+                        <Button type="button" variant="outline" size="S" className="btn-auto btn-tap" onClick={() => window.open("https://aistudio.google.com/apikey", "_blank", "noopener,noreferrer")}>Get free key</Button>
                       </div>
                     </>
                   )}
@@ -2396,11 +2427,11 @@ export default function App() {
                   <div className="row">
                     {github?.user ? (
                       <>
-                        <button type="button" className="btn ghost small" onClick={() => void fetch("/api/auth/logout", { method: "POST" }).then(() => setGithub({ configured: true, user: null }))}>
+                        <Button type="button" variant="outline" size="S" className="btn-auto btn-tap" onClick={() => void fetch("/api/auth/logout", { method: "POST" }).then(() => setGithub({ configured: true, user: null }))}>
                           <SignOut size={16} weight="regular" aria-hidden="true" />
                           <span>Sign out</span>
-                        </button>
-                        <button type="button" className="btn ghost small" disabled={syncBusy} onClick={() => {
+                        </Button>
+                        <Button type="button" variant="secondary" size="S" className="btn-auto btn-tap" disabled={syncBusy} onClick={() => {
                           setSyncBusy(true);
                           void syncAccountMemory()
                             .then((r) => { applyMemory(r.state); setSyncMsg(r.message); })
@@ -2409,12 +2440,12 @@ export default function App() {
                         }}>
                           <ArrowsClockwise size={16} weight="regular" aria-hidden="true" />
                           <span>Sync now</span>
-                        </button>
+                        </Button>
                         {!confirmDeleteAccount
-                          ? <button type="button" className="btn ghost small" onClick={() => setConfirmDeleteAccount(true)}>Delete account data</button>
+                          ? <Button type="button" variant="destructive" size="S" className="btn-auto btn-tap" onClick={() => setConfirmDeleteAccount(true)}>Delete account data</Button>
                           : (<>
                               <span className="pill">Delete cloud data?</span>
-                              <button type="button" className="btn small" onClick={() => {
+                              <Button type="button" variant="destructive" size="S" className="btn-auto btn-tap" onClick={() => {
                                 void deleteAccountData()
                                   .then(async () => {
                                     setConfirmDeleteAccount(false);
@@ -2427,12 +2458,12 @@ export default function App() {
                                     log("Account cloud data deleted by you.", "account");
                                   })
                                   .catch((err) => setSyncMsg(err instanceof Error ? err.message : "Delete failed."));
-                              }}>Yes, delete</button>
-                              <button type="button" className="btn ghost small" onClick={() => setConfirmDeleteAccount(false)}>Keep</button>
+                              }}>Yes, delete</Button>
+                              <Button type="button" variant="tertiary" size="S" className="btn-auto btn-tap" onClick={() => setConfirmDeleteAccount(false)}>Keep</Button>
                             </>)}
                       </>
                     ) : github?.configured ? (
-                      <a className="btn small" href="/api/auth/github">Sign in with GitHub</a>
+                      <Button type="button" variant="primary" size="S" className="btn-auto btn-tap" onClick={() => { window.location.assign("/api/auth/github"); }}>Sign in with GitHub</Button>
                     ) : null}
                   </div>
                   {syncMsg && <p className="mono" style={{ marginTop: 8 }} role="status">{syncMsg}</p>}
@@ -2472,9 +2503,11 @@ export default function App() {
                     <>
                       <p className="sub">Add Starfall to your home screen for quick access.</p>
                       <div className="row">
-                        <button
+                        <Button
                           type="button"
-                          className="btn small"
+                          variant="primary"
+                          size="S"
+                          className="btn-auto btn-tap"
                           onClick={() => {
                             void installEvent.prompt();
                             void installEvent.userChoice.then(() => setInstallEvent(null));
@@ -2482,7 +2515,7 @@ export default function App() {
                         >
                           <DownloadSimple size={16} weight="regular" aria-hidden="true" />
                           <span>Install</span>
-                        </button>
+                        </Button>
                       </div>
                     </>
                   ) : !installed && isIos() ? (
@@ -2493,10 +2526,10 @@ export default function App() {
                     <>
                       <p className="sub">Install isn&apos;t offered automatically here. Open your browser menu and choose Install app or Add to Home Screen.</p>
                       <div className="row">
-                        <button type="button" className="btn ghost small" onClick={() => navigate({ page: "main" })}>
+                        <Button type="button" variant="tertiary" size="S" className="btn-auto btn-tap" onClick={() => navigate({ page: "main" })}>
                           <ArrowLeft size={16} weight="regular" aria-hidden="true" />
                           <span>Back</span>
-                        </button>
+                        </Button>
                       </div>
                     </>
                   )}
