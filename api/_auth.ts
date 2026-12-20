@@ -52,3 +52,27 @@ export async function sha256Hex(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
+
+/**
+ * GitHub-mode vault identity. The vault id is only a locator, but `auth`
+ * is the credential checked against the stored authHash — it must be
+ * bound to the server secret. Deriving it from the public GitHub numeric
+ * id alone let anyone who knows an id compute vault+auth and read,
+ * overwrite or delete that user's cloud memory/automation profile with
+ * no session at all.
+ */
+export async function githubIdentity(
+  sub: string,
+): Promise<{ vault: string; auth: string } | null> {
+  if (!secret()) return null;
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(secret() ?? ""),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+  );
+  const sig = await crypto.subtle.sign(
+    "HMAC", key, new TextEncoder().encode(`starfall-auth:github:${sub}`));
+  const auth = [...new Uint8Array(sig)]
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+  const vault = (await sha256Hex(`starfall-vault:github:${sub}`)).slice(0, 40);
+  return { vault, auth };
+}

@@ -234,8 +234,6 @@ export class LiveSession {
     this.setupDone = false;
     this.callbacks.onStatus("Connecting to Gemini Live…");
     const token = await mintEphemeralToken(apiKey);
-    // close() during connect is final: no attempt, no fallback, no mic.
-    if (this.closed) throw new Error("Live connect cancelled");
     if (token) {
       try {
         this.authRoute = "ephemeral token";
@@ -244,8 +242,7 @@ export class LiveSession {
           opts,
         );
         return;
-      } catch (err) {
-        if (this.closed) throw err;
+      } catch {
         this.setupDone = false;
         this.callbacks.onStatus("Ephemeral token route failed — trying your key directly…");
       }
@@ -337,14 +334,9 @@ export class LiveSession {
 
   /** Mic → 16kHz PCM chunks → realtimeInput. Echo/noise suppression on. */
   async startMic(): Promise<void> {
-    const stream = await navigator.mediaDevices.getUserMedia({
+    this.micStream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
-    if (this.closed) {
-      stream.getTracks().forEach((t) => t.stop());
-      throw new Error("Live connect cancelled");
-    }
-    this.micStream = stream;
     this.audioCtx ??= new AudioContext();
     await this.audioCtx.resume();
     const source = this.audioCtx.createMediaStreamSource(this.micStream);
