@@ -118,17 +118,15 @@ const argsKey = (args: Record<string, unknown>) =>
   JSON.stringify(Object.fromEntries(Object.entries(args).filter(([k]) => k !== "_starfall_confirmed").sort()));
 
 /**
- * Talk presence — a living light, not a disc with bars.
- * One soft organic form drawn on canvas: warm core, amber edge,
- * a small star spark that belongs to it. No hard container, no
- * orbit ring, no waveform bars (those read as a caterpillar).
- *  idle      slow breathing, near-still, star twinkles faintly
- *  listening form swells and stirs, soft ripples leave it,
- *            amber deepens — it is taking your voice in
- *  working   a highlight travels around the form, star circles
- *            close — it is doing something for you
+ * Talk presence — a voice thread, not an orb.
+ * One ink line across the paper with the amber star resting in
+ * its valley. No disc, no ring, no glow, no bars: the line is
+ * the voice, the star is the live point.
+ *  idle      slow breathing undulation, star still
+ *  listening line amplitude rises — your voice moves it
+ *  working   line settles flat, star pulses — it is acting
  * State changes ease; nothing snaps. Visual only: the one action
- * is the Tap to talk button below it. Reduced motion: still form.
+ * is the Tap to talk button below it. Reduced motion: still line.
  */
 function Presence({ state }: { state: "idle" | "listening" | "working" }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -147,164 +145,72 @@ function Presence({ state }: { state: "idle" | "listening" | "working" }) {
     let phase = 0;
     let last = performance.now();
 
-    // One organic closed form. Radius breathes with a few slow,
-    // incommensurate sines so it never visibly loops and never
-    // grows spikes — a held breath, not a blob monster.
-    const form = (cx: number, cy: number, base: number, stir: number, t: number) => {
-      ctx.beginPath();
-      const pts = 72;
-      for (let i = 0; i <= pts; i++) {
-        const a = (i / pts) * Math.PI * 2;
-        const r = base * (1
-          + stir * 0.030 * Math.sin(a * 3 + t * 0.00042)
-          + stir * 0.021 * Math.sin(a * 5 - t * 0.00031 + 1.7)
-          + stir * 0.013 * Math.sin(a * 2 + t * 0.00023 + 4.1));
-        const x = cx + Math.cos(a) * r;
-        const y = cy + Math.sin(a) * r;
-        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      }
-      ctx.closePath();
-    };
-
     const draw = (t: number) => {
       const dt = Math.min(64, t - last);
       last = t;
       const st = stateRef.current;
-      const ease = reduced ? 1 : 1 - Math.exp(-dt / 320);
+      const ease = reduced ? 1 : 1 - Math.exp(-dt / 300);
       energy += ((st === "listening" ? 1 : 0) - energy) * ease;
       work += ((st === "working" ? 1 : 0) - work) * ease;
-      phase += dt * (0.00016 + energy * 0.00055 + work * 0.0004);
+      phase += dt * (0.00045 + energy * 0.0016);
 
       const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const size = canvas.clientWidth;
-      if (!size) { raf = requestAnimationFrame(draw); return; }
-      if (canvas.width !== Math.round(size * dpr)) {
-        canvas.width = Math.round(size * dpr);
-        canvas.height = Math.round(size * dpr);
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      if (!w || !h) { raf = requestAnimationFrame(draw); return; }
+      if (canvas.width !== Math.round(w * dpr)) {
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, size, size);
+      ctx.clearRect(0, 0, w, h);
 
-      const cx = size / 2, cy = size / 2;
-      const breathe = reduced ? 1 : 1 + 0.016 * Math.sin(t * 0.00105);
-      const base = size * 0.295 * breathe * (1 + energy * 0.10 + work * 0.03);
-      const stir = 0.16 + energy * 0.34 + work * 0.26;
+      const cx = w / 2;
+      const cy = h / 2;
+      // Resting shape: two low humps, a clear valley at centre
+      // where the star sits. Working flattens it; listening
+      // lets a wave travel through it.
+      const settle = 1 - work * 0.72;
+      const amp = (2.6 + energy * 15) * settle;
+      const yAt = (x: number) => {
+        const u = (x - cx) / (w / 2);               // -1 .. 1
+        const valley = 17 * Math.exp(-((u / 0.30) ** 2));
+        const humps = -13 * Math.exp(-(((Math.abs(u) - 0.46) / 0.30) ** 2));
+        const wave = amp * Math.sin(u * 5.2 - phase * 6.0) * Math.max(0, 1 - Math.abs(u)) ** 1.4;
+        const breathe = reduced ? 0 : 1.6 * Math.sin(t * 0.0009) * (1 - Math.abs(u));
+        return cy + (valley + humps) * settle + wave + breathe * settle;
+      };
 
-      // Halo: light the form casts on the paper. Warms when live.
-      const halo = ctx.createRadialGradient(cx, cy, base * 0.4, cx, cy, size * 0.5);
-      halo.addColorStop(0, `rgba(245,197,120,${0.20 + energy * 0.22 + work * 0.10})`);
-      halo.addColorStop(0.55, `rgba(245,210,150,${0.08 + energy * 0.08})`);
-      halo.addColorStop(1, "rgba(245,210,150,0)");
-      ctx.fillStyle = halo;
-      ctx.fillRect(0, 0, size, size);
-
-      // Listening ripples: soft rings leaving the form, fading out.
-      if (energy > 0.03 && !reduced) {
-        for (let k = 0; k < 2; k++) {
-          const p = ((t * 0.00028 + k * 0.5) % 1);
-          ctx.beginPath();
-          ctx.arc(cx, cy, base * (1.06 + p * 0.55), 0, Math.PI * 2);
-          ctx.strokeStyle = `rgba(217,119,6,${energy * 0.34 * (1 - p)})`;
-          ctx.lineWidth = 2;
-          ctx.stroke();
-        }
+      // The thread: tapered at both ends, heaviest through the
+      // centre third, ink fading out at the edges of the paper.
+      const grad = ctx.createLinearGradient(0, 0, w, 0);
+      grad.addColorStop(0, "rgba(28,27,24,0)");
+      grad.addColorStop(0.22, "rgba(28,27,24,0.55)");
+      grad.addColorStop(0.5, "rgba(28,27,24,0.95)");
+      grad.addColorStop(0.78, "rgba(28,27,24,0.55)");
+      grad.addColorStop(1, "rgba(28,27,24,0)");
+      ctx.lineCap = "round";
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (let i = 0; i <= 160; i++) {
+        const x = 6 + (i / 160) * (w - 12);
+        if (i === 0) ctx.moveTo(x, yAt(x)); else ctx.lineTo(x, yAt(x));
       }
-
-      // Ground shadow: the form floats just above the paper.
-      ctx.save();
-      ctx.translate(cx, cy + base * 1.18);
-      ctx.scale(1, 0.16);
-      const sh = ctx.createRadialGradient(0, 0, 0, 0, 0, base * 0.92);
-      sh.addColorStop(0, "rgba(90,64,30,0.16)");
-      sh.addColorStop(1, "rgba(90,64,30,0)");
-      ctx.fillStyle = sh;
-      ctx.beginPath(); ctx.arc(0, 0, base * 0.92, 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
-
-      // Body: one form, deep warm gradient — a small held sun,
-      // not a pale egg. White-hot heart, gold body, amber rim.
-      const g = ctx.createRadialGradient(cx - base * 0.30, cy - base * 0.36, base * 0.08, cx, cy, base * 1.08);
-      g.addColorStop(0, "#FFFDF6");
-      g.addColorStop(0.30, "#FFF1D6");
-      g.addColorStop(0.62, "rgba(251,205,130,0.98)");
-      g.addColorStop(0.88, `rgba(238,158,52,${0.88 + energy * 0.12})`);
-      g.addColorStop(1, `rgba(196,102,4,${0.72 + energy * 0.24})`);
-      form(cx, cy, base, stir, t);
-      ctx.fillStyle = g;
-      ctx.fill();
-      // Inner heart glow, breathing with state.
-      const heart = ctx.createRadialGradient(cx, cy, 0, cx, cy, base * (0.62 + energy * 0.14));
-      heart.addColorStop(0, `rgba(255,214,140,${0.34 + energy * 0.30})`);
-      heart.addColorStop(1, "rgba(255,214,140,0)");
-      form(cx, cy, base, stir, t);
-      ctx.fillStyle = heart;
-      ctx.fill();
-      // Inner light, slowly turning — depth inside the form.
-      // Listening stirs it faster; working turns it steadily.
-      ctx.save();
-      form(cx, cy, base, stir, t);
-      ctx.clip();
-      const turn = phase * (2.2 + energy * 2.4);
-      for (let k = 0; k < 3; k++) {
-        const a = turn + k * 2.1;
-        const ix = cx + Math.cos(a) * base * 0.34;
-        const iy = cy + Math.sin(a) * base * 0.30;
-        const ig = ctx.createRadialGradient(ix, iy, 0, ix, iy, base * 0.66);
-        ig.addColorStop(0, k === 0
-          ? `rgba(255,255,255,${0.34 + energy * 0.18})`
-          : `rgba(217,119,6,${0.16 + energy * 0.16})`);
-        ig.addColorStop(1, "rgba(217,119,6,0)");
-        ctx.fillStyle = ig;
-        ctx.beginPath(); ctx.arc(ix, iy, base * 0.66, 0, Math.PI * 2); ctx.fill();
-      }
-      ctx.restore();
-      // Rim definition: one fine amber hairline, stronger live.
-      form(cx, cy, base, stir, t);
-      ctx.strokeStyle = `rgba(190,120,40,${0.28 + energy * 0.22})`;
-      ctx.lineWidth = 1;
       ctx.stroke();
-      // Specular kiss, upper left — light source, not decoration.
-      const spec = ctx.createRadialGradient(cx - base * 0.38, cy - base * 0.46, 0, cx - base * 0.38, cy - base * 0.46, base * 0.42);
-      spec.addColorStop(0, "rgba(255,255,255,0.9)");
-      spec.addColorStop(1, "rgba(255,255,255,0)");
-      form(cx, cy, base, stir, t);
-      ctx.fillStyle = spec;
-      ctx.fill();
 
-      // Working: a highlight travelling around the rim.
-      if (work > 0.03) {
-        const a = phase * 6.0;
-        const hx = cx + Math.cos(a) * base * 0.97;
-        const hy = cy + Math.sin(a) * base * 0.955;
-        const hg = ctx.createRadialGradient(hx, hy, 0, hx, hy, base * 0.42);
-        hg.addColorStop(0, `rgba(217,119,6,${0.34 * work})`);
-        hg.addColorStop(1, "rgba(217,119,6,0)");
-        ctx.fillStyle = hg;
-        ctx.beginPath(); ctx.arc(hx, hy, base * 0.42, 0, Math.PI * 2); ctx.fill();
-      }
-
-      // The star: Starfall's mark, part of the form. Idle it rests
-      // at the shoulder and twinkles faintly; working it circles
-      // close; listening it brightens where it rests.
-      const orbitA = -0.72 + work * phase * 6.0;
-      const orbitR = base * (1.16 - work * 0.04);
-      const sx = cx + Math.cos(orbitA) * orbitR;
-      const sy = cy + Math.sin(orbitA) * orbitR * 0.985;
-      const tw = reduced ? 0.8 : 0.72 + 0.28 * Math.sin(t * 0.0021);
-      const s = size * 0.042 * (1 + energy * 0.35) * tw + 2;
-      const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, s * 3.2);
-      sg.addColorStop(0, `rgba(217,119,6,${0.30 + energy * 0.3})`);
-      sg.addColorStop(1, "rgba(217,119,6,0)");
-      ctx.fillStyle = sg;
-      ctx.beginPath(); ctx.arc(sx, sy, s * 3.2, 0, Math.PI * 2); ctx.fill();
+      // The star, resting in the valley. Listening lifts it a
+      // little with the wave; working makes it pulse in place.
+      const sy = yAt(cx);
+      const pulse = reduced ? 1 : 1 + work * 0.16 * Math.sin(t * 0.006) + energy * 0.08 * Math.sin(t * 0.004);
+      const s = 36 * pulse;
       ctx.fillStyle = "#D97706";
       ctx.beginPath();
-      // Four-point spark, concave sides — a star, not a dot.
-      ctx.moveTo(sx, sy - s);
-      ctx.quadraticCurveTo(sx, sy, sx + s, sy);
-      ctx.quadraticCurveTo(sx, sy, sx, sy + s);
-      ctx.quadraticCurveTo(sx, sy, sx - s, sy);
-      ctx.quadraticCurveTo(sx, sy, sx, sy - s);
+      ctx.moveTo(cx, sy - s);
+      ctx.quadraticCurveTo(cx, sy, cx + s * 0.82, sy);
+      ctx.quadraticCurveTo(cx, sy, cx, sy + s);
+      ctx.quadraticCurveTo(cx, sy, cx - s * 0.82, sy);
+      ctx.quadraticCurveTo(cx, sy, cx, sy - s);
       ctx.fill();
 
       if (!reduced && !document.hidden) raf = requestAnimationFrame(draw);
