@@ -844,3 +844,68 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   .orb-hint { margin-top: 22px; }
   .captions { padding-top: 22px; }
 }
+
+/* ---------- v22: presence + Now (research-led, not a chat tool) ----------
+   Talk answers: listening? what can it reach? what next? what just
+   happened? Sidebar grouped by job. Warm paper, Inter, amber = live. */
+:root { --bg:#faf9f6; --side:#f3f1ea; --line:#e7e3d8; --hover:#ebe7db; }
+body { background:var(--bg); }
+.sidebar { width:248px; gap:6px; }
+.brand-sub { font-size:11.5px; font-weight:500; color:var(--faint); margin-left:2px; }
+.side-label { margin:16px 10px 5px; }
+.side-foot { margin-top:auto; border-top:1px solid var(--line); background:transparent; border-left:0;border-right:0;border-bottom:0; border-radius:0; padding:14px 8px 4px; box-shadow:none; }
+.foot-dot { width:8px;height:8px;border-radius:50%;background:#c9c4b4;flex:none; }
+.foot-dot.on { background:var(--ok); }
+.hero.voice-home { grid-template-columns:minmax(0,1fr) 324px; gap:28px; max-width:1180px; margin:0 auto; padding:28px 32px; align-items:start; }
+.stage { width:100%; min-height:calc(100dvh - 56px); padding:10px 8px 0; }
+.stage-eyebrow { visibility:hidden; }
+.presence { width:252px;height:252px;margin-top:4vh; }
+.presence-core { width:172px;height:172px; }
+.now-panel { display:flex;flex-direction:column;gap:0;padding-top:6vh; }
+.now-block { padding:18px 2px;border-top:1px solid var(--line); }
+.now-block:first-child { border-top:0;padding-top:0; }
+.now-block h3 { font-size:11px;font-weight:650;letter-spacing:.11em;text-transform:uppercase;color:var(--faint);margin:0 0 10px; }
+.now-row { display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:9px 10px;border-radius:12px;font-size:14px;font-weight:550;color:#2e2c27;min-height:44px; }
+.now-row:hover:not(:disabled) { background:var(--hover); }
+.now-row:disabled { cursor:default;color:var(--muted); }
+.now-row.muted { color:var(--muted);font-weight:500;line-height:1.45; }
+.now-row svg { margin-left:auto;color:var(--faint);flex:none; }
+.now-meta { margin-left:auto;color:var(--faint);font-size:12.5px;font-weight:500; }
+.now-meta + svg { margin-left:0; }
+.now-check { width:22px;height:22px;flex:none;border-radius:50%;border:1.5px solid #cfc9b8;display:grid;place-items:center;font-size:11.5px;font-weight:650;color:var(--muted);background:#fff; }
+.now-check.done { background:var(--ink);border-color:var(--ink);color:#f0b84a; }
+.now-feed { font-size:13.5px;color:var(--muted);line-height:1.5;margin:0 0 8px;padding:0 10px; }
+.caption span { display:block; }
+.grid { max-width:760px; }
+@media (max-width:1100px){ .hero.voice-home{grid-template-columns:minmax(0,1fr) 288px;gap:18px;padding:20px;} }
+@media (max-width:860px){
+  .hero.voice-home{grid-template-columns:1fr;padding:8px 16px calc(96px + env(safe-area-inset-bottom));gap:8px;}
+  .stage{min-height:auto;padding-top:4px;}
+  .stage-eyebrow{visibility:visible;}
+  .presence{width:196px;height:196px;margin-top:2vh;}
+  .presence-core{width:138px;height:138px;}
+  .now-panel{padding-top:10px;}
+  .now-block{padding:14px 0;}
+  .captions{padding-top:20px;}
+}
+.brand-sub{display:none}
+.side-foot{padding-left:10px}
+@media(max-width:860px){.stage-meta{display:none}}
+.stage-headline{text-align:center;margin-top:2vh}
+.stage-headline h1{font-size:clamp(30px,3.6vw,42px);font-weight:650;letter-spacing:-.035em;margin:0 0 8px}
+.stage-headline p{color:var(--muted);font-size:15px;margin:0 auto;max-width:440px;line-height:1.55;text-wrap:balance}
+.stage .presence{margin-top:3vh}
+.demo-voice{display:flex;align-items:center;gap:7px;margin:14px auto 0;font-size:13.5px;font-weight:550;color:var(--muted);padding:8px 12px;border-radius:999px}
+.demo-voice:hover{color:var(--ink);background:var(--hover)}
+@media(max-width:860px){
+  .stage-headline{margin-top:6px}
+  .stage-headline h1{font-size:28px}
+  .stage-headline p{font-size:13.5px;max-width:320px}
+  .presence{width:168px;height:168px;margin-top:14px}
+  .presence-core{width:120px;height:120px}
+  .say-examples{flex-direction:row;flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;padding-bottom:4px;scrollbar-width:none}
+  .say-examples::-webkit-scrollbar{display:none}
+  .say-examples p{display:none}
+  .say-examples button{flex:none}
+  .captions{padding-top:14px}
+}
