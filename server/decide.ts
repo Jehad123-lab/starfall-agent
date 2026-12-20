@@ -127,11 +127,6 @@ function localIntent(req: DecideRequest): DecideResponse {
     }
     if (/\b(yes|yeah|confirm|go ahead|do it)\b/.test(t)) bump("internal_confirm", 1.4);
     if (/\b(stop|cancel|never mind|forget it)\b/.test(t)) bump("internal_cancel", 1.4);
-    // "forget everything" tied on word overlap with internal_forget (one
-    // hit each) and lost to candidate order, bypassing the confirm gate.
-    if (/\bforget (everything|all)\b/.test(t) && !/\b(don't|do not|never) forget\b/.test(t)) {
-      bump("internal_forget_everything", 1.4);
-    }
   }
 
   const total = Object.values(scores).reduce((a, b) => a + b, 0) || 1;
