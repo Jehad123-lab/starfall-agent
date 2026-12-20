@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Starfall Agent \u2014 humane voice agent: Gemini Decision 2 decides & executes via MCP in parallel to Gemini 4 Live voice, with scheduling, GitHub OAuth and cloud memory on Vercel.",
+  "description": "Starfall Agent — humane voice agent: Gemini Decision 2 decides & executes via MCP in parallel to Gemini 4 Live voice, with scheduling, GitHub OAuth and cloud memory on Vercel.",
   "scripts": {
     "dev": "vite",
     "build": "node scripts/check-private.mjs && node scripts/generate-icons.mjs && node scripts/generate-empty.mjs && tsc -b && vite build",
@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
+    "@phosphor-icons/react": "^2.1.10",
     "@vercel/blob": "^3.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
