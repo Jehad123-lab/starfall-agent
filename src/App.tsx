@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, AudioLines, Brain, CalendarClock, Compass, Hand, History, KeyRound, Mic, Plus, Settings, ShieldCheck, Smartphone, Square, Zap } from "lucide-react";
+import { ArrowUpRight, AudioLines, Brain, CalendarClock, Compass, Eye, EyeOff, Hand, History, KeyRound, Mic, Plus, Settings, ShieldCheck, Smartphone, Square, UserRound, Zap } from "lucide-react";
 import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from "framer-motion";
 const motion = m;
 
@@ -11,6 +11,12 @@ const spring = { type: "spring", stiffness: 380, damping: 32, mass: 0.9 } as con
 const springSoft = { type: "spring", stiffness: 240, damping: 26, mass: 1 } as const;
 const fadeUp = { initial: { opacity: 0, y: 14, scale: .995 }, animate: { opacity: 1, y: 0, scale: 1 }, exit: { opacity: 0, y: -8 } };
 const tap = { whileTap: { scale: 0.96 }, transition: spring };
+// Lucide dropped brand icons; the GitHub mark is one inline path.
+const GithubMark = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+    <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55v-2.17c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.72-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 1.28.41.36.78 1.06.78 2.14v3.17c0 .3.2.67.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/>
+  </svg>
+);
 // Starfall lite — humane voice agent.
 // Gemini 4 Live is ears + mouth only: it listens, talks back, and emits
 // propose_action intents. Decision 2 is the brain + hands dispatcher,
@@ -174,6 +180,26 @@ export default function App() {
   const [memory, setMemory] = useState<MemoryState | null>(null);
   const [syncCodeInput, setSyncCodeInput] = useState("");
   const [github, setGithub] = useState<{ configured: boolean; user: { login: string; name: string; avatar: string } | null } | null>(null);
+  // Account screen: log in / create account. GitHub is the real sign-in
+  // today; email accounts have no backend yet, so the form says so
+  // plainly instead of pretending to create one.
+  const [authMode, setAuthMode] = useState<"login" | "signup">("login");
+  const [authName, setAuthName] = useState("");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authShow, setAuthShow] = useState(false);
+  const [authMsg, setAuthMsg] = useState("");
+  const openAuth = useCallback((mode: "login" | "signup") => { setAuthMode(mode); setAuthMsg(""); }, []);
+  const submitAuth = useCallback(() => {
+    if (authMode === "signup" && !authName.trim()) { setAuthMsg("Add your name first."); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(authEmail.trim())) { setAuthMsg("That email does not look right."); return; }
+    if (authPassword.length < 8) { setAuthMsg("Password needs at least 8 characters."); return; }
+    setAuthMsg("Email accounts are not switched on yet, so nothing was created or sent. Continue with GitHub, or keep using Starfall without an account — everything works on this device.");
+  }, [authMode, authName, authEmail, authPassword]);
+  const signOut = useCallback(async () => {
+    try { await fetch("/api/auth/logout", { method: "POST" }); } catch { /* cookie may already be gone */ }
+    setGithub((g) => g ? { ...g, user: null } : g);
+  }, []);
 
   const githubRef = useRef<typeof github>(null);
   useEffect(() => { githubRef.current = github; }, [github]);
@@ -1330,6 +1356,12 @@ export default function App() {
         </nav>
         <div className="side-foot">
           <p className="foot-state"><span className={`foot-dot ${keyReady ? "on" : ""}`} aria-hidden /><span><strong>{keyReady ? "Gemini voice" : "Demo mode"}</strong><small>{connectedCount ? `${connectedCount} device${connectedCount === 1 ? "" : "s"} connected` : keyReady ? "Real voice on" : "Browser voice"}</small></span></p>
+          <button className="foot-account" onClick={() => { openAuth(github?.user ? "login" : "login"); go("account"); }}>
+            {github?.user?.avatar
+              ? <img className="foot-avatar" src={github.user.avatar} alt="" />
+              : <span className="foot-avatar foot-avatar-empty"><UserRound size={15} /></span>}
+            <span><strong>{github?.user ? github.user.login : "Log in"}</strong><small>{github?.user ? "Account" : "or create an account"}</small></span>
+          </button>
           {!installed && installEvent && (
             <button className="btn ghost small" onClick={() => { void installEvent.prompt(); void installEvent.userChoice.then(() => setInstallEvent(null)); }}>
               Install
@@ -1955,11 +1987,75 @@ export default function App() {
                 <button className="btn ghost small" onClick={() => go("schedules")}>Manage schedules</button></div>
               <div className="setting-row"><div><h3>Activity</h3><p>What Starfall did for you, newest first.</p></div>
                 <button className="btn ghost small" onClick={() => go("activity")}>View activity</button></div>
-              <div className="setting-row"><div><h3>GitHub</h3><p>{github?.user ? `Signed in as ${github.user.login}.` : github?.configured ? "Not signed in." : "OAuth is not configured on this deployment yet."}</p></div>
-                {github?.user ? <span className="pill"><strong>Connected</strong></span> : github?.configured ? <a className="btn small" href="/api/auth/github">Sign in</a> : <span className="pill">Not configured</span>}</div>
+              <div className="setting-row"><div><h3>Account</h3><p>{github?.user ? `Signed in as ${github.user.login}.` : "Log in or create an account so memory and schedules follow you."}</p></div>
+                <button className="btn ghost small" onClick={() => { openAuth("login"); go("account"); }}>{github?.user ? "Manage account" : "Log in"}</button></div>
               <div className="setting-row"><div><h3>Install app</h3><p>{installed ? "Starfall is installed on this device." : "Install Starfall for a full-screen voice app."}</p></div>
                 {installed ? <span className="pill"><strong>Installed</strong></span> : installEvent ? <button className="btn small" onClick={() => { void installEvent.prompt(); void installEvent.userChoice.then(() => setInstallEvent(null)); }}>Install</button> : <span className="pill">Browser menu</span>}</div>
             </div>
+          </section>
+
+
+          <section className="card auth-page" id="account" data-page="account" aria-label="Account">
+            {github?.user ? (<>
+              <h2 tabIndex={-1}>Account</h2>
+              <p className="sub">Signed in with GitHub. Memory and schedules follow this account.</p>
+              <div className="auth-user">
+                {github.user.avatar && <img className="auth-avatar" src={github.user.avatar} alt="" />}
+                <span><strong>{github.user.name || github.user.login}</strong><small>@{github.user.login}</small></span>
+              </div>
+              <div className="row auth-actions">
+                <button className="btn" onClick={() => go("talk")}>Back to Talk</button>
+                <button className="btn ghost" onClick={() => void signOut()}>Log out</button>
+              </div>
+            </>) : (<>
+              <p className="auth-mark" aria-hidden>✦</p>
+              <h2 tabIndex={-1}>{authMode === "login" ? "Welcome back" : "Create your account"}</h2>
+              <p className="sub">{authMode === "login"
+                ? "Log in so your memory and reminders follow you across devices."
+                : "One account, and Starfall remembers you on every device."}</p>
+
+              {github?.configured ? (
+                <a className="btn auth-github" href="/api/auth/github"><GithubMark /> Continue with GitHub</a>
+              ) : (
+                <>
+                  <button className="btn auth-github" disabled><GithubMark /> Continue with GitHub</button>
+                  <p className="auth-note">GitHub sign-in is not set up on this deployment yet.</p>
+                </>
+              )}
+
+              <p className="auth-divider"><span>or with email</span></p>
+
+              <form className="auth-form" onSubmit={(e) => { e.preventDefault(); submitAuth(); }} noValidate>
+                {authMode === "signup" && (<>
+                  <label className="field-label" htmlFor="auth-name">Name</label>
+                  <input id="auth-name" type="text" value={authName} placeholder="Your name"
+                    onChange={(e) => setAuthName(e.target.value)} autoComplete="name" />
+                </>)}
+                <label className="field-label" htmlFor="auth-email">Email</label>
+                <input id="auth-email" type="email" value={authEmail} placeholder="you@example.com"
+                  onChange={(e) => setAuthEmail(e.target.value)} autoComplete="email" inputMode="email" />
+                <label className="field-label" htmlFor="auth-password">Password</label>
+                <div className="auth-password">
+                  <input id="auth-password" type={authShow ? "text" : "password"} value={authPassword}
+                    placeholder={authMode === "signup" ? "At least 8 characters" : "Your password"}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    autoComplete={authMode === "signup" ? "new-password" : "current-password"} />
+                  <button type="button" className="auth-eye" onClick={() => setAuthShow((v) => !v)}
+                    aria-label={authShow ? "Hide password" : "Show password"} aria-pressed={authShow}>
+                    {authShow ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
+                {authMsg && <p className="auth-msg" role="status">{authMsg}</p>}
+                <button type="submit" className="btn auth-submit">{authMode === "login" ? "Log in" : "Create account"}</button>
+              </form>
+
+              <p className="auth-switch">
+                {authMode === "login" ? <>New to Starfall? <button onClick={() => openAuth("signup")}>Create an account</button></>
+                  : <>Already have an account? <button onClick={() => openAuth("login")}>Log in</button></>}
+              </p>
+              <button className="auth-skip" onClick={() => go("talk")}>Continue without an account</button>
+              <p className="auth-fine">No account needed to talk. Your key, memory and reminders stay on this device until you choose to sync.</p>
+            </>)}
           </section>
 
           <section className="card" id="activity" data-page="activity" aria-label="Activity">
@@ -1983,8 +2079,8 @@ export default function App() {
       </motion.div>
       <nav className="mobile-nav" aria-label="Sections">
         {([["talk", Mic, "Talk"], ["memory", Brain, "Memory"], ["schedules", CalendarClock, "Schedules"], ["hands", Hand, "Connectors"], ["settings", Settings, "Settings"]] as const).map(([id, Icon, label]) => (
-          <motion.button key={id} {...tap} className={(view === id || (id === "settings" && ["key","activity"].includes(view))) ? "active" : ""} aria-current={view === id ? "page" : undefined} onClick={() => go(id)}>
-            {(view === id || (id === "settings" && ["key","activity"].includes(view))) && <motion.span className="mobile-pill" layoutId="mobile-nav-pill" transition={spring} aria-hidden />}
+          <motion.button key={id} {...tap} className={(view === id || (id === "settings" && ["key","activity","account"].includes(view))) ? "active" : ""} aria-current={view === id ? "page" : undefined} onClick={() => go(id)}>
+            {(view === id || (id === "settings" && ["key","activity","account"].includes(view))) && <motion.span className="mobile-pill" layoutId="mobile-nav-pill" transition={spring} aria-hidden />}
             <span className="nav-label-col"><Icon size={20} /><span>{label}</span></span>
           </motion.button>
         ))}
