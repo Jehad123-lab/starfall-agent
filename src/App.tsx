@@ -1145,12 +1145,10 @@ export default function App() {
           <div className="logo-mark" aria-hidden><span /><span /></div>
           <div>
             <h1>STARFALL AGENT</h1>
-            <p className="tagline">Talk, and it helps.</p>
           </div>
         </div>
         <div className="row">
           <span className="pill"><strong>{liveState === "live" ? "Listening" : keyReady ? "Ready to talk" : "Demo — tap Talk"}</strong></span>
-          {github?.user && <span className="pill">Memory + 24/7 <strong>on</strong></span>}
           {connectedCount > 0 && <span className="pill">Hands <strong>{connectedCount} ready</strong></span>}
           {!installed && installEvent && (
             <button className="btn small" onClick={() => { void installEvent.prompt(); void installEvent.userChoice.then(() => setInstallEvent(null)); }}>
@@ -1171,8 +1169,10 @@ export default function App() {
       )}
 
       <section className="card hero" aria-label="Talk to Starfall Agent">
-        <div className={`orb ${listening ? "listening" : ""} ${busy || liveState === "connecting" ? "busy" : ""}`} aria-hidden />
-        <p className="status-line" role="status" aria-live="polite">{status}</p>
+        <p className="status-line" role="status" aria-live="polite">
+          <span className={`status-dot ${listening ? "listening" : ""} ${busy || liveState === "connecting" ? "busy" : ""}`} aria-hidden />
+          {status}
+        </p>
         {!userText && (
           <div className="example-row" role="group" aria-label="Try saying">
             {["Open WhatsApp on my phone", "Tomorrow 7pm remind me to call home", "What can you do?"].map((phrase) => (
@@ -1196,8 +1196,48 @@ export default function App() {
             : <button className="btn big ghost" onClick={stopTalking}>{liveState === "connecting" ? "Cancel" : "Stop"}</button>}
           {busy && <span className="pill">working… interrupt anytime, just speak</span>}
         </div>
-        <details className="more">
-          <summary>Voice settings</summary>
+
+        <div className="row" style={{ marginTop: 10 }}>
+          <input type="text" value={typed} placeholder="Or type it…"
+            onChange={(e) => setTyped(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") sendTyped(); }}
+            aria-label="Type a command" />
+          <button className="btn ghost" onClick={sendTyped}>Send</button>
+        </div>
+        {pending && (
+          <div className="row" style={{ marginTop: 12, justifyContent: "center" }}>
+            <span className="pill">confirm <strong>{pending.tool.replaceAll("_", " ")}</strong> on {pending.server.name}?</span>
+            <button className="btn small" onClick={() => void confirmPending()}>Yes, go ahead</button>
+            <button className="btn ghost small" onClick={cancelPending}>Cancel</button>
+          </div>
+        )}
+      </section>
+
+      {(!github?.user || !keyReady || connectedCount === 0) && (
+        <nav className="setup-strip" aria-label="Quick setup">
+          {!github?.user && github?.configured && (
+            <a className="setup-step" href="/api/auth/github">
+              <strong>1 · Sign in</strong><span>Memory + 24/7 on</span>
+            </a>
+          )}
+          {!keyReady && (
+            <a className="setup-step" href="#key" onClick={() => { const el = document.getElementById("key") as HTMLDetailsElement | null; if (el) el.open = true; }}>
+              <strong>{github?.user ? "1" : "2"} · Free voice key</strong><span>Paste once</span>
+            </a>
+          )}
+          {connectedCount === 0 && (
+            <a className="setup-step" href="#hands" onClick={() => { const el = document.getElementById("hands") as HTMLDetailsElement | null; if (el) el.open = true; }}>
+              <strong>Pair phone hands</strong><span>Paste address, done</span>
+            </a>
+          )}
+        </nav>
+      )}
+
+
+      <div className="grid">
+        <div className="more-divider" aria-hidden>More</div>
+        <details className="card section more-area" aria-label="Voice settings">
+          <summary><span>Voice settings</span></summary>
         <div className="row" style={{ justifyContent: "center", marginTop: 12 }}>
           <label className="mono">Voice
             <select value={voice} disabled={listening} aria-label="Live voice"
@@ -1223,49 +1263,8 @@ export default function App() {
           Fast brain checks: {cycles}
         </p>
         </details>
-        <div className="row" style={{ marginTop: 10 }}>
-          <input type="text" value={typed} placeholder="Or type it…"
-            onChange={(e) => setTyped(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") sendTyped(); }}
-            aria-label="Type a command" />
-          <button className="btn ghost" onClick={sendTyped}>Send</button>
-        </div>
-        {pending && (
-          <div className="row" style={{ marginTop: 12, justifyContent: "center" }}>
-            <span className="pill">confirm <strong>{pending.tool.replaceAll("_", " ")}</strong> on {pending.server.name}?</span>
-            <button className="btn small" onClick={() => void confirmPending()}>Yes, go ahead</button>
-            <button className="btn ghost small" onClick={cancelPending}>Cancel</button>
-          </div>
-        )}
-      </section>
-
-      {(!github?.user || !keyReady || connectedCount === 0) && (
-        <nav className="setup-strip" aria-label="Quick setup">
-          {!github?.user && github?.configured && (
-            <a className="setup-step" href="/api/auth/github">
-              <strong>1 · Sign in</strong><span>Memory + 24/7 on</span>
-            </a>
-          )}
-          {!keyReady && (
-            <a className="setup-step" href="#key">
-              <strong>{github?.user ? "1" : "2"} · Free voice key</strong><span>Paste once</span>
-            </a>
-          )}
-          {connectedCount === 0 && (
-            <a className="setup-step" href="#hands">
-              <strong>Pair phone hands</strong><span>Paste address, done</span>
-            </a>
-          )}
-        </nav>
-      )}
-      <nav className="section-nav" aria-label="Sections">
-        <a href="#hands">Hands</a><a href="#memory">Memory</a>
-        <a href="#schedules">Schedules</a><a href="#key">Key</a><a href="#recent">Recent</a>
-      </nav>
-
-      <div className="grid">
         <div className="stack">
-          <details className="card section" id="key" aria-label="Free voice key" open={!keyReady}>
+          <details className="card section" id="key" aria-label="Free voice key">
             <summary><span>Free voice key</span><span className="pill">{keyReady ? "saved" : "paste once"}</span></summary>
             <p className="sub">
               One free key powers the real voice and the fast brain.
@@ -1535,7 +1534,7 @@ export default function App() {
               </>
             )}
           </details>
-          <details className="card section" aria-label="How it works">
+          <details className="card section" id="how" aria-label="How it works">
             <summary><span>How it works</span><span className="pill">fast brain</span></summary>
             <p className="sub">
               You speak. The voice listens and talks back — interrupt anytime.
@@ -1739,7 +1738,7 @@ export default function App() {
               </>
             )}
           </details>
-          <details className="card section" id="hands" aria-label="Hands" open={connectedCount === 0}>
+          <details className="card section" id="hands" aria-label="Hands">
             <summary><span>Hands</span><span className="pill">{connectedCount ? `${connectedCount} ready` : "pair phone"}</span></summary>
             <p className="sub">
               Hands do the tapping and typing: your phone (DroidPod), PC

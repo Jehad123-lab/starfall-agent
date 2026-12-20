@@ -171,3 +171,26 @@ input[type='text'], input[type='password'], select { min-height: 48px; font-size
   .example-row { flex-direction: row; max-width: none; justify-content: center; }
   .example-chip { flex: 0 1 auto; }
 }
+
+/* ROI-first hierarchy: Talk > status > hands > memory/schedules > More.
+   Decorative orb/tagline/nav removed; generous spacing, Shade-DS clean. */
+.grid { display: flex; flex-direction: column; gap: 12px; }
+.stack { display: contents; }
+#hands { order: 1; } #memory { order: 2; } #schedules { order: 3; }
+.more-divider {
+  order: 4; color: #777; font-size: 12px; font-weight: 700;
+  letter-spacing: 1px; text-transform: uppercase; margin-top: 8px;
+}
+.more-area { order: 5; } #key { order: 6; } #how { order: 7; } #recent { order: 8; }
+.hero { padding: 20px 14px 16px; margin-top: 12px; }
+.status-line { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.status-dot {
+  width: 10px; height: 10px; border-radius: 50%; flex: none;
+  background: #a78bfa;
+}
+.status-dot.listening { background: #4ade80; animation: pulse 900ms ease-in-out infinite alternate; }
+.status-dot.busy { background: #fbbf24; }
+.setup-strip { margin-top: 10px; }
+.setup-step { min-height: 52px; }
+
+details.section { width: 100%; }

@@ -79,6 +79,12 @@ address and pairing starts. Voice creates memories/schedules; undo
 replaces confirm dialogs where safe; confirm is only for risky
 send/delete/pay. Choices (voice, thinking) are remembered.
 
+First-screen elements (390×844): ~24 visible blocks/controls before
+(all cards open, orb, pills, voice/thinking, jargon) → 11 after
+(name, status, 3 examples, Talk, type, Send, 2 setup steps; sections
+collapsed below). Hierarchy: Talk → status → Hands → Memory/Schedules
+→ one More area (voice settings, key, how it works, recent, builder
+formula). Decorative orb/tagline/nav removed.
 Tap counts (before → after): first talk 1 → 1 (but no setup wall or
 jargon to read first); pair pod ~6 decisions (address, token, headers,
 proxy, scopes, tools, pair) → paste + 1 tap; create schedule form
