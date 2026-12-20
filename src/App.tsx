@@ -63,7 +63,7 @@ export default function App() {
   const [userText, setUserText] = useState("");
   const [agentText, setAgentText] = useState("");
   const [typed, setTyped] = useState("");
-  const [status, setStatus] = useState("Ready when you are.");
+  const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [usageTokens, setUsageTokens] = useState(0);
   const [feed, setFeed] = useState<FeedItem[]>([
@@ -600,7 +600,7 @@ export default function App() {
 
   executeInternalRef.current = executeInternal;
 
-  const stopLive = useCallback((message = "Paused. Tap talk whenever you are ready.") => {
+  const stopLive = useCallback((message = "Paused.") => {
     liveRef.current?.close();
     liveRef.current = null;
     setLiveState("off");
@@ -689,7 +689,7 @@ export default function App() {
       setLiveState("live");
       void acquireWakeLock().then((lock) => { wakeLockRef.current = lock; });
       setStatus(handCount
-        ? `Listening — Decision 2 has ${handCount} hand tools ready. Just tell me.`
+        ? `Listening — ${handCount} hand tools connected. Just tell me.`
         : "Listening. Pair a hand below and Decision 2 can act, too.");
       log(`Live session open (ears+mouth, voice ${voice}, auth: ${session.authRoute}, propose_action only; Decision 2 dispatcher parallel, ${handCount} MCP tools).`, "live");
     } catch (err) {
@@ -861,7 +861,7 @@ export default function App() {
     wakeLockRef.current?.release();
     wakeLockRef.current = null;
     window.speechSynthesis?.cancel();
-    setStatus("Paused. Tap talk whenever you are ready.");
+    setStatus("Paused.");
   };
 
   const listening = liveState === "live" || demoListening;
@@ -1001,7 +1001,7 @@ export default function App() {
     setKeyInput("");
     setKeyMsg(test.message);
     setKeyBusy(false);
-    setStatus("Got it. Tap talk — Gemini Live is ready.");
+    setStatus("Key saved. Tap talk to start.");
   };
 
   const removeKey = async () => {
@@ -1027,7 +1027,7 @@ export default function App() {
       }));
       updateServer(server.id, {
         status: "connected", tools: merged,
-        route: server.route, note: tools.length ? `${tools.length} tools ready (${server.route ?? "direct"}). Live can call them after your scope + Decision 2 check.` : "Connected, but no tools listed.",
+        route: server.route, note: tools.length ? `${tools.length} tools (${server.route ?? "direct"}).` : "Connected, but no tools listed.",
       });
       log(`${server.name}: connected, ${tools.length} tools (${tools.slice(0, 6).map((t) => t.name).join(", ")}${tools.length > 6 ? "…" : ""})`, "mcp");
       setStatus("Hands connected.");
@@ -1218,7 +1218,7 @@ export default function App() {
           <span className="foot-avatar" aria-hidden>✦</span>
           <span className="foot-text">
           <p>{keyReady ? <>Key <strong>{keyMask}</strong></> : <strong>Starfall</strong>}</p>
-          <p>{liveState === "live" ? "Gemini Live" : keyReady ? "Live ready" : "Browser voice"}</p>
+          <p>{keyReady ? "Gemini Live" : "Browser voice"}</p>
           </span>
           {!installed && installEvent && (
             <button className="btn ghost small" onClick={() => { void installEvent.prompt(); void installEvent.userChoice.then(() => setInstallEvent(null)); }}>
@@ -1231,11 +1231,11 @@ export default function App() {
       <div className="main">
       <header className="topbar">
         <span className="topbar-brand"><span className="brand-mark" aria-hidden>✦</span> Starfall</span>
-        <span className="topbar-status"><motion.span className={`dot ${listening ? "on" : ""}`} aria-hidden animate={listening ? { scale: [1, 1.7, 1], opacity: [1, .55, 1] } : { scale: 1, opacity: 1 }} transition={listening ? { duration: 1.4, repeat: Infinity } : spring} /><AnimatePresence mode="wait" initial={false}><motion.span key={listening ? "Listening" : busy ? "Working" : "Ready"} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: .16 }}>{listening ? "Listening" : busy ? "Working" : "Ready"}</motion.span></AnimatePresence></span>
+        {(listening || busy) && <span className="topbar-status"><motion.span className="dot on" aria-hidden animate={{ scale: [1, 1.7, 1], opacity: [1, .55, 1] }} transition={{ duration: 1.4, repeat: Infinity }} />{listening ? "Listening" : "Working"}</span>}
       </header>
 
       {updateReady && (
-        <div className="banner" role="status">A fresh Starfall Agent is ready.
+        <div className="banner" role="status">A new version is available.
           <button className="btn small" onClick={() => window.location.reload()}>Refresh</button>
         </div>
       )}
@@ -1264,16 +1264,17 @@ export default function App() {
           </div>
 
           <AnimatePresence mode="wait" initial={false}>
-            <motion.p key={listening ? "listening" : busy ? "working" : "ready"} className={`stage-state ${userText || agentText ? "compact" : ""}`}
-              initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: .2 }}>
-              {listening ? "Listening…" : busy ? "Working on it…" : "Ready when you are"}
-            </motion.p>
+            {(listening || busy) && (
+              <motion.p key={listening ? "listening" : "working"} className="stage-state"
+                initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: .2 }}>
+                {listening ? "Listening…" : "Working on it…"}
+              </motion.p>
+            )}
           </AnimatePresence>
-          <p className="stage-hint">{listening ? "Speak naturally. Interrupt anytime, just talk over me." : "Bangla or English. I ask before anything risky."}</p>
 
           <button className="orb-hint" aria-pressed={listening} onClick={listening || liveState === "connecting" ? stopTalking : startTalking}>{listening ? <><Square size={15} /> Stop listening</> : liveState === "connecting" ? "Connecting…" : <><Mic size={16} /> Tap to talk</>}</button>
 
-          <p className="status-line">{[keyReady ? "Voice ready" : "Browser voice", memory?.settings.enabled ? "Memory on" : "Memory off", connectedCount ? `${connectedCount} device${connectedCount>1?"s":""} paired` : null, activeSchedules.length ? `${activeSchedules.length} schedule${activeSchedules.length>1?"s":""} active` : null].filter(Boolean).join(" · ")}</p>
+          <p className="stage-hint">{listening ? "Speak naturally. Interrupt anytime, just talk over me." : "Bangla or English. I ask before anything risky."}</p>
 
           <div className="captions" aria-live="polite">
             {userText || agentText ? (<>
@@ -1328,7 +1329,7 @@ export default function App() {
             <p className="sub">One free Gemini key powers voice and decisions. It stays encrypted on this device.</p>
             {keyReady ? (
               <>
-                <p className="status">key saved · <span className="ok">{keyMask}</span> · Live ready</p>
+                <p className="status">Key saved · <span className="ok">{keyMask}</span></p>
                 <div className="row" style={{ marginTop: 8 }}>
                   <button className="btn ghost small danger" onClick={() => armOrRun("remove-key", "remove your key", () => { void removeKey(); showNotice("Key removed. Demo mode is on."); })}>{confirmAction === "remove-key" ? "Tap again to remove" : "Remove key"}</button>
                 </div>
