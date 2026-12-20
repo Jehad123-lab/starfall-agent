@@ -27,9 +27,7 @@ export interface CloudServer {
   id: string; name: string; url: string;
   tokenEnc?: string; headersEnc?: string;
   scopes: string[]; paused: boolean;
-  tools: { name: string; description: string; scope: string; allowed: boolean;
-    inputSchema?: Record<string, unknown>;
-    annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }[];
+  tools: { name: string; description: string; scope: string; allowed: boolean }[];
 }
 export interface CloudProfile {
   authHash: string;

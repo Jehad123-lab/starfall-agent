@@ -15,7 +15,6 @@ import {
   type CloudProfile, type CloudSchedule, type CloudServer,
 } from "../_cloud.js";
 import { decide } from "../../server/decide.js";
-import { classifyTool, fillToolArgs, schemaSummary, CONFIDENCE_MIN } from "../../src/intent-core.js";
 
 /* ---- auth: Vercel cron secret OR GitHub Actions OIDC ---- */
 async function verifyGithubOidc(token: string): Promise<boolean> {
@@ -135,19 +134,14 @@ async function runSchedule(
     return sent ? "reminder-pushed" : "reminder-no-push-subscription";
   }
   // Candidate MCP tools (allowlisted, scoped, unpaused).
-  const candidates: { id: string; server: CloudServer; tool: string; scope: string;
-    desc: string; inputSchema: Record<string, unknown>; requiresConfirm: boolean }[] = [];
+  const candidates: { id: string; server: CloudServer; tool: string; scope: string; desc: string }[] = [];
   for (const server of profile.servers) {
     if (server.paused || !server.url.startsWith("https://")) continue;
     for (const tool of server.tools) {
-      // Re-classify: stored scope may predate the scope-safety fix
-      // (execute/run/shell/write were once labelled "read").
-      const cls = classifyTool(tool.name, tool.annotations);
-      if (!tool.allowed || !server.scopes.includes(cls.scope)) continue;
+      if (!tool.allowed || !server.scopes.includes(tool.scope)) continue;
       candidates.push({
-        id: `tool_${candidates.length}`, server, tool: tool.name, scope: cls.scope,
-        inputSchema: tool.inputSchema ?? {}, requiresConfirm: cls.requiresConfirm,
-        desc: `[${server.name}] ${tool.name.replaceAll("_", " ")} — ${tool.description}; ${schemaSummary(tool.inputSchema ?? {})}`,
+        id: `tool_${candidates.length}`, server, tool: tool.name, scope: tool.scope,
+        desc: `[${server.name}] ${tool.name.replaceAll("_", " ")} — ${tool.description}`,
       });
     }
   }
@@ -179,7 +173,7 @@ async function runSchedule(
     if (verdict.source === "gemini-decision-2") {
       decidedBy = "gemini-decision-2";
       if (verdict.action === "do_nothing" || verdict.action === "ask_confirm"
-        || verdict.safeToProceed < 0.6 || verdict.confidence < CONFIDENCE_MIN) {
+        || verdict.safeToProceed < 0.6) {
         profile.confirmQueue.push({
           id: `cf_${Date.now().toString(36)}`, scheduleId: schedule.id,
           actionText: action, at: Date.now(),
@@ -201,7 +195,7 @@ async function runSchedule(
     }
     chosen = scored[0].c;
   }
-  const destructive = chosen.requiresConfirm || RISKY.test(action);
+  const destructive = chosen.scope === "send" || chosen.scope === "delete" || RISKY.test(action);
   if (destructive && !schedule.trusted) {
     profile.confirmQueue.push({
       id: `cf_${Date.now().toString(36)}`, scheduleId: schedule.id,
@@ -210,19 +204,7 @@ async function runSchedule(
     await push(profile, "Starfall needs your yes", `${action} — open Starfall to confirm. Risky steps never run silently.`);
     return "queued-confirm-risky";
   }
-  // Fill + validate args from the schedule words; missing required args
-  // queue a confirm instead of executing as {} in the cloud.
-  const filled = fillToolArgs(chosen.inputSchema, {}, action);
-  if (!filled.ok) {
-    profile.confirmQueue.push({
-      id: `cf_${Date.now().toString(36)}`, scheduleId: schedule.id,
-      actionText: action, at: Date.now(),
-    });
-    await push(profile, "Starfall needs detail",
-      `${action} — ${chosen.tool} needs ${filled.missing.join(", ") || filled.errors.join("; ")}. Open Starfall and tell me; I will not guess.`);
-    return "queued-needs-input";
-  }
-  const result = await mcpCall(chosen.server, chosen.tool, filled.args);
+  const result = await mcpCall(chosen.server, chosen.tool, {});
   await push(profile, "Starfall done", `${action} — ${result.slice(0, 140)}`);
   return `ran:${chosen.server.name}/${chosen.tool} via ${decidedBy}`;
 }
@@ -252,14 +234,9 @@ async function handler(req: Request): Promise<Response> {
         let status: string;
         if (schedule.kind === "event") {
           const server = profile.servers.find((s) => s.id === schedule.eventServerId);
-          const eventTool = server?.tools.find((t) => t.name === schedule.eventTool);
-          if (!server || !schedule.eventTool || !eventTool) status = "event-no-server";
-          else if (!classifyTool(eventTool.name, eventTool.annotations).readOnly) status = "event-tool-not-readonly";
+          if (!server || !schedule.eventTool) status = "event-no-server";
           else {
-            const filled = fillToolArgs(eventTool.inputSchema ?? {}, {}, schedule.eventCondition);
-            if (!filled.ok) status = "event-needs-input";
-            else {
-            const seen = await mcpCall(server, schedule.eventTool, filled.args);
+            const seen = await mcpCall(server, schedule.eventTool, {});
             const conditionWords = (schedule.eventCondition || "").toLowerCase()
               .split(/[^a-z0-9]+/).filter((w) => w.length > 3);
             const matched = !conditionWords.length
@@ -267,7 +244,6 @@ async function handler(req: Request): Promise<Response> {
             status = matched
               ? await runSchedule(profile, schedule, byokKey)
               : "event-not-matched";
-            }
           }
         } else {
           status = await runSchedule(profile, schedule, byokKey);
