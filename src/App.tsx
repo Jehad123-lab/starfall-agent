@@ -47,13 +47,185 @@ import {
 import { fillToolArgs, planForgetWithRecent } from "./intent-core";
 import { registerServiceWorker, acquireWakeLock, isStandalone, isIos, type InstallPromptEvent } from "./pwa";
 
-interface FeedItem { id: number; text: string; source: string; at: string }
+interface FeedItem { id: number; label: string; text: string; at: string }
 interface PendingCall {
   server: McpServerConfig; tool: string; args: Record<string, unknown>; why: string;
 }
-const now = () => new Date().toLocaleTimeString([], { hour12: false });
+const now = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+
+/**
+ * Activity is a human timeline, not a debug log. Only things a person
+ * would recognise as "Starfall did something for me" get an entry:
+ * you asked, a reminder was set or ran, a memory was saved or
+ * forgotten, a device acted, or Starfall stopped to ask first.
+ * Session chatter, dispatcher stages, sync and gate internals are
+ * dropped here, at the source, so no page ever shows them.
+ */
+function activityFor(text: string, source: string): { label: string; text: string } | null {
+  const clean = (t: string) => t.replace(/\s+/g, " ").trim().replace(/\.$/, "");
+  if (source === "you") {
+    const asked = clean(text.replace(/^You( \(typed\))?:\s*/, "").replace(/^[“"]|[”"]$/g, ""));
+    return asked ? { label: "You asked", text: asked } : null;
+  }
+  if (source === "schedule") {
+    if (/^Schedule set:/.test(text)) return { label: "Reminder set", text: clean(text.replace(/^Schedule set:\s*/, "")) };
+    if (/^Event schedule set:/.test(text)) return { label: "Reminder set", text: clean(text.replace(/^Event schedule set:\s*/, "")) };
+    if (/^Schedule ran:/.test(text)) return { label: "Reminder", text: clean(text.replace(/^Schedule ran:\s*/, "")) };
+    if (/^Schedule time:/.test(text)) return { label: "Needs your yes", text: clean(text.replace(/^Schedule time:\s*/, "").replace(/\. It can send or delete, so I need your yes first$/, "")) };
+    if (/^Event matched/.test(text)) return { label: "Reminder", text: clean(text.replace(/^Event matched \([^)]*\):\s*/, "")) };
+    if (/^Quiet hours/.test(text)) return { label: "Reminder held", text: clean(text.replace(/^Quiet hours — holding /, "").replace(/ until morning$/, " until morning")) };
+    return null; // event-check polls and other schedule internals
+  }
+  if (source === "memory") {
+    if (/^I will remember that:/.test(text)) return { label: "Memory saved", text: clean(text.replace(/^I will remember that:\s*/, "").replace(/ \(undo in Memory below\)$/, "")) };
+    if (/^Forgot \d+ memories/.test(text) || /^Forgot:/.test(text) || /^Forgot everything/.test(text))
+      return { label: "Memory forgotten", text: clean(text.replace(/ \(confirmed\)$/, "").replace(/\. The forget syncs.*$/, "").replace(/ \(tombstones.*$/, "")) };
+    if (/^Forget needs/.test(text)) return { label: "Needs your yes", text: clean(text.replace(/^Forget needs (confirm \([^)]*\)|your yes first):\s*/, "Forget ")) };
+    if (/^Memory (exported|import)/.test(text)) return { label: "Memory", text: clean(text) };
+    return null; // "Memory ready", sync, gates: internal state, not activity
+  }
+  if (source === "trust-gate") {
+    if (/^Confirm needed/.test(text)) {
+      const tool = text.replace(/^Confirm needed \(mutating\):\s*/, "").replace(/_/g, " ");
+      return { label: "Needs your yes", text: `Before running ${tool}` };
+    }
+    if (/^Blocked by scope/.test(text)) return { label: "Safety check", text: "Stopped a tool that is not in your allowed permissions" };
+    if (/^Blocked, missing/.test(text)) return { label: "Needs more detail", text: clean(text.replace(/^Blocked, missing\/invalid args:\s*/, "").replace(/_/g, " ")) };
+    return null;
+  }
+  if (source === "mcp") {
+    if (/^OAuth sign-in done/.test(text)) return { label: "Device connected", text: "Sign-in done. Tap Pair & list tools to finish" };
+    if (/unpaired \(revoked\)/.test(text)) return { label: "Device removed", text: clean(text.replace(/ \(revoked\)$/, "")) };
+    if (/: connected, \d+ tools/.test(text)) return { label: "Device connected", text: clean(text.replace(/: connected, (\d+) tools.*$/, " — $1 tools ready")) };
+    const failed = text.match(/^(.+?) · ([\w-]+) failed: (.+)$/);
+    if (failed) return { label: "Device action failed", text: `${failed[1]} · ${failed[2].replace(/_/g, " ")} — ${clean(failed[3]).slice(0, 120)}` };
+    const ran = text.match(/^(.+?) · ([\w-]+): /);
+    if (ran) return { label: "Device action", text: `${ran[1]} · ${ran[2].replace(/_/g, " ")}` };
+    if (/is paused\. Unpause/.test(text)) return { label: "Device paused", text: clean(text) };
+    return null;
+  }
+  if (source === "cloud") {
+    if (/automation off/.test(text)) return { label: "Schedules", text: "24/7 cloud automation off" };
+    if (/profile uploaded/.test(text)) return { label: "Schedules", text: "24/7 cloud automation on" };
+    return null;
+  }
+  // live / gemini-4-live / decision-2-dispatcher / demo-fallback /
+  // starfall greeting / gate verdicts: conversation and internals,
+  // never activity.
+  return null;
+}
 const argsKey = (args: Record<string, unknown>) =>
   JSON.stringify(Object.fromEntries(Object.entries(args).filter(([k]) => k !== "_starfall_confirmed").sort()));
+
+/**
+ * Talk presence. One warm disc, a fine waveform drawn on canvas
+ * (many thin lines, never a row of identical bars), and one small
+ * amber star travelling its orbit — the star is the identity, the
+ * waveform is the state:
+ *  idle      slow breathing, low smooth swell
+ *  listening taller, livelier, amber through the middle
+ *  working   a wave packet travelling left to right
+ * Amplitude and colour ease between states so nothing snaps.
+ * Visual only: the one action is the Tap to talk button below it.
+ * prefers-reduced-motion gets one still frame and a parked star.
+ */
+function Presence({ state }: { state: "idle" | "listening" | "working" }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let raf = 0;
+    let amp = 0.55;   // eased amplitude, 0..1
+    let live = 0;     // eased amber mix, 0..1
+    let phase = 0;    // waveform travel
+    let last = performance.now();
+
+    const draw = (t: number) => {
+      const dt = Math.min(64, t - last);
+      last = t;
+      const st = stateRef.current;
+      const targetAmp = st === "listening" ? 1 : st === "working" ? 0.72 : 0.55;
+      const targetLive = st === "idle" ? 0 : 1;
+      const ease = reduced ? 1 : 1 - Math.exp(-dt / 260);
+      amp += (targetAmp - amp) * ease;
+      live += (targetLive - live) * ease;
+      const speed = st === "listening" ? 0.011 : st === "working" ? 0.0075 : 0.0022;
+      phase += dt * speed;
+
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const size = canvas.clientWidth;
+      if (!size) { raf = requestAnimationFrame(draw); return; }
+      if (canvas.width !== Math.round(size * dpr)) {
+        canvas.width = Math.round(size * dpr);
+        canvas.height = Math.round(size * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, size, size);
+
+      const cy = size / 2;
+      const lines = 53;
+      const span = size * 0.80;
+      const x0 = (size - span) / 2;
+      const maxH = size * 0.44;
+      // Voice-like swell: a few incommensurate sines, so listening
+      // never loops visibly. Idle keeps only the slowest of them.
+      const swell = st === "listening"
+        ? 0.62 + 0.38 * Math.sin(t * 0.0041) * Math.sin(t * 0.00173 + 1.3)
+        : 0.86 + 0.14 * Math.sin(t * 0.0014);
+      const packet = st === "working" ? ((phase * 0.55) % 1.6) - 0.3 : -1;
+
+      ctx.lineCap = "round";
+      for (let i = 0; i < lines; i++) {
+        const u = i / (lines - 1);              // 0..1 across
+        const window_ = Math.pow(Math.sin(Math.PI * u), 0.60); // soft edges
+        let wave = Math.sin(phase * 2.4 - u * 9.5) * 0.55
+          + Math.sin(phase * 1.35 - u * 5.2 + 1.7) * 0.45;
+        if (st === "listening") wave += Math.sin(phase * 4.6 - u * 17) * 0.28;
+        let h = maxH * amp * swell * window_ * (0.34 + 0.66 * Math.abs(wave));
+        if (packet >= 0) {
+          const d = (u - packet) / 0.20;
+          h = maxH * window_ * (0.10 + 0.72 * Math.exp(-d * d));
+        }
+        h = Math.max(1.6, h);
+        // Warm grey at rest; amber gathers through the middle live.
+        const amber = live * Math.pow(window_, 1.6);
+        const r = Math.round(104 + (205 - 104) * amber);
+        const g = Math.round(96 + (108 - 96) * amber);
+        const b = Math.round(84 + (16 - 84) * amber);
+        ctx.strokeStyle = `rgba(${r},${g},${b},${0.45 + 0.55 * window_})`;
+        ctx.lineWidth = 2;
+        const x = x0 + u * span;
+        ctx.beginPath();
+        ctx.moveTo(x, cy - h / 2);
+        ctx.lineTo(x, cy + h / 2);
+        ctx.stroke();
+      }
+      if (!reduced && !document.hidden) raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    const onVis = () => {
+      if (!document.hidden && !reduced) { last = performance.now(); raf = requestAnimationFrame(draw); }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { cancelAnimationFrame(raf); document.removeEventListener("visibilitychange", onVis); };
+  }, []);
+
+  return (
+    <div className={`presence is-${state}`} aria-hidden>
+      <span className="presence-orbit" />
+      <span className="presence-star-track"><span className="presence-star">✦</span></span>
+      <div className="presence-core">
+        <canvas ref={canvasRef} className="presence-wave" />
+      </div>
+    </div>
+  );
+}
 
 export default function App() {
   const [view, setView] = useState("talk");
@@ -68,9 +240,7 @@ export default function App() {
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [usageTokens, setUsageTokens] = useState(0);
-  const [feed, setFeed] = useState<FeedItem[]>([
-    { id: 0, text: "Hi, I’m Starfall. Tap talk and tell me what you need.", source: "starfall", at: now() },
-  ]);
+  const [feed, setFeed] = useState<FeedItem[]>([]);
   const [keyReady, setKeyReady] = useState(false);
   const [keyMask, setKeyMask] = useState("");
   const [keyInput, setKeyInput] = useState("");
@@ -104,6 +274,7 @@ export default function App() {
   const [editMemId, setEditMemId] = useState<string | null>(null);
   const [editMemText, setEditMemText] = useState("");
   const [confirmForgetAll, setConfirmForgetAll] = useState(false);
+  const [openServerId, setOpenServerId] = useState<string | null>(null);
   const [schedWords, setSchedWords] = useState("");
   const [eventAction, setEventAction] = useState("");
   const [eventCondition, setEventCondition] = useState("");
@@ -116,6 +287,7 @@ export default function App() {
   const [confirmAction, setConfirmAction] = useState<string | null>(null);
   const noticeTimer = useRef<number | null>(null);
   const typedRef = useRef<HTMLInputElement | null>(null);
+  const schedInputRef = useRef<HTMLInputElement | null>(null);
   const showNotice = useCallback((msg: string) => {
     setNotice(msg);
     if (noticeTimer.current) window.clearTimeout(noticeTimer.current);
@@ -166,7 +338,14 @@ export default function App() {
   const runningSchedRef = useRef(new Set<string>());
 
   const log = useCallback((text: string, source: string) => {
-    setFeed((f) => [{ id: feedIdRef.current++, text, source, at: now() }, ...f].slice(0, 50));
+    const entry = activityFor(text, source);
+    if (!entry) return;
+    setFeed((f) => {
+      // The same action can be reported twice in one breath (a form
+      // submit plus the engine). One human entry is enough.
+      if (f[0] && f[0].label === entry.label && f[0].text === entry.text) return f;
+      return [{ id: feedIdRef.current++, ...entry, at: now() }, ...f].slice(0, 50);
+    });
   }, []);
 
   /** Demo-mode voice only (no key). With a key, Gemini Live speaks. */
@@ -708,6 +887,7 @@ export default function App() {
   const handleDemoGoal = useCallback(async (spoken: string) => {
     const text = spoken.trim();
     if (!text || busyRef.current) return;
+    log(`You: “${text}”`, "you");
     if (/^(stop|cancel|quiet)\b/i.test(text)) {
       setPending(null);
       setPendingForget(null);
@@ -1199,27 +1379,40 @@ export default function App() {
   const memRecords = memory ? visibleRecords(memory.records) : [];
   const activeSchedules = memory ? memory.schedules.filter((x) => !x.deleted && x.enabled) : [];
   const nextSchedule = [...activeSchedules].sort((a, b) => (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity))[0];
-  const latestFeed = feed.find((f) => f.id !== 0 && !f.text.startsWith("Memory ready:"));
+  const latestFeed = feed[0];
   const hasNow = Boolean(nextSchedule || memRecords.length || latestFeed);
+  const scopeLabel: Record<McpScope, string> = {
+    read: "Read", click: "Tap and click", type: "Type", send: "Send",
+    delete: "Delete", execute: "Run commands",
+  };
+  const scheduleExamples = [
+    "Tomorrow 7pm remind me to call home",
+    "Every weekday 9am open WhatsApp",
+    "Every day 10pm remind me to take medicine",
+  ];
+  const submitScheduleWords = () => {
+    const words = schedWords.trim();
+    if (!words) return;
+    void createScheduleFromWords(words).then((msg) => {
+      showNotice(msg);
+      // Only clear on success; a missing time keeps the words to fix.
+      if (msg.startsWith("Done.")) setSchedWords("");
+    });
+  };
 
   return (
     <LazyMotion features={domAnimation} strict><MotionConfig reducedMotion="user" transition={spring}>
     <div className="app" data-view={view}>
       <aside className="sidebar">
         <div className="side-brand"><motion.span className="brand-mark" aria-hidden animate={listening ? { scale: [1, 1.18, 1] } : { scale: 1 }} transition={listening ? { duration: 1.6, repeat: Infinity, ease: "easeInOut" } : spring}>✦</motion.span><span className="brand-word">Starfall</span></div>
-        {([["", [["talk", Mic, "Talk"], ["activity", History, "Activity"]]], ["What it can use", [["hands", Hand, "Connectors"], ["memory", Brain, "Memory"], ["schedules", CalendarClock, "Schedules"]]], ["Setup", [["key", KeyRound, "Keys"], ["settings", Settings, "Settings"]]]] as const).map(([group, items]) => (
-          <div key={group || "main"}>
-            {group && <p className="side-label">{group}</p>}
-            <nav className="side-nav" aria-label={group || "Main"}>
-              {items.map(([id, Icon, label]) => (
-                <motion.button key={id} {...tap} className={view === id ? "active" : ""} onClick={() => go(id)} aria-current={view === id ? "page" : undefined}>
-                  {view === id && <motion.span className="nav-pill" layoutId="side-nav-pill" transition={spring} aria-hidden />}
-                  <span className="nav-label"><Icon size={16} /> {label}</span>
-                </motion.button>
-              ))}
-            </nav>
-          </div>
-        ))}
+        <nav className="side-nav" aria-label="Main">
+          {([["talk", Mic, "Talk"], ["activity", History, "Activity"], ["memory", Brain, "Memory"], ["schedules", CalendarClock, "Schedules"], ["hands", Hand, "Connectors"], ["key", KeyRound, "Keys"], ["settings", Settings, "Settings"]] as const).map(([id, Icon, label]) => (
+            <motion.button key={id} {...tap} className={view === id ? "active" : ""} onClick={() => go(id)} aria-current={view === id ? "page" : undefined}>
+              {view === id && <motion.span className="nav-pill" layoutId="side-nav-pill" transition={spring} aria-hidden />}
+              <span className="nav-label"><Icon size={16} /> {label}</span>
+            </motion.button>
+          ))}
+        </nav>
         <div className="side-foot">
           <p className="foot-state"><span className={`foot-dot ${keyReady ? "on" : ""}`} aria-hidden /><span><strong>{keyReady ? "Gemini voice" : "Demo mode"}</strong><small>{connectedCount ? `${connectedCount} device${connectedCount === 1 ? "" : "s"} connected` : keyReady ? "Real voice on" : "Browser voice"}</small></span></p>
           {!installed && installEvent && (
@@ -1246,20 +1439,8 @@ export default function App() {
 
       <motion.section className={`hero voice-home ${hasNow ? "" : "solo"}`} id="talk" data-page="talk" aria-label="Talk to Starfall Agent" {...fadeUp} transition={{ ...spring, delay: .02 }}>
         <div className="stage">
-          {/* Orb is visual state only — the one action is the button below. */}
-          <div className="presence" aria-hidden>
-            <motion.span className="presence-ring r1" animate={listening ? { scale: [1, 1.12, 1], opacity: [.5, .15, .5] } : { scale: 1, opacity: .35 }} transition={listening ? { duration: 2.2, repeat: Infinity, ease: "easeInOut" } : spring} />
-            <motion.span className="presence-ring r2" animate={listening ? { scale: [1, 1.2, 1], opacity: [.3, .06, .3] } : { scale: 1, opacity: .2 }} transition={listening ? { duration: 2.2, repeat: Infinity, ease: "easeInOut", delay: .35 } : spring} />
-            <div className={`presence-core ${listening ? "live" : ""}`}>
-              <div className="voice-wave">
-                {[14, 26, 40, 58, 40, 26, 14].map((h, i) => (
-                  <motion.span key={i} style={{ height: h }}
-                    animate={listening ? { scaleY: [1, 1.6, .55, 1.35, 1] } : busy ? { scaleY: [1, 1.3, .8, 1] } : { scaleY: [1, 1.18, 1] }}
-                    transition={{ duration: listening ? .85 : busy ? 1.2 : 3, repeat: Infinity, delay: i * .09, ease: "easeInOut" }} />
-                ))}
-              </div>
-            </div>
-          </div>
+          {/* Presence is visual state only — the one action is the button below. */}
+          <Presence state={listening ? "listening" : busy || liveState === "connecting" ? "working" : "idle"} />
 
           <motion.button {...tap} whileHover={{ y: -1 }} transition={springSoft} className="orb-hint" aria-pressed={listening} onClick={listening || liveState === "connecting" ? stopTalking : startTalking}>{listening ? <><Square size={15} /> Stop listening</> : liveState === "connecting" ? "Connecting…" : <><Mic size={16} /> Tap to talk</>}</motion.button>
 
@@ -1317,7 +1498,7 @@ export default function App() {
           {latestFeed && (
             <button className="now-row" onClick={() => go("activity")}>
               <History size={18} className="now-icon" aria-hidden />
-              <span className="now-text"><strong className="now-latest">{latestFeed.text}</strong><small>Latest activity</small></span>
+              <span className="now-text"><strong className="now-latest">{latestFeed.text}</strong><small>{latestFeed.label} · {latestFeed.at}</small></span>
             </button>
           )}
         </aside>
@@ -1357,22 +1538,24 @@ export default function App() {
 
           <section className="card" id="memory" data-page="memory" aria-label="Memory">
             <h2 tabIndex={-1}>Memory</h2>
-            <p className="sub">What Starfall remembers about you. Stored on this device; cloud sync is optional and encrypted.</p>
+            <p className="sub">What Starfall remembers about you, on this device.</p>
             {!memory ? <p className="mono">Loading memory…</p> : (
               <>
-                <div className="row" role="group" aria-label="Memory switches">
-                  <button className={`btn small ${memory.settings.enabled ? "" : "ghost"}`}
-                    aria-pressed={memory.settings.enabled}
-                    onClick={() => void saveMemorySettings({ ...memory.settings, enabled: !memory.settings.enabled }).then(touchMemory)}>
-                    Memory {memory.settings.enabled ? "on" : "off"}
-                  </button>
-                  <button className={`btn small ${memory.settings.autoSave ? "" : "ghost"}`}
-                    aria-pressed={memory.settings.autoSave}
-                    onClick={() => void saveMemorySettings({ ...memory.settings, autoSave: !memory.settings.autoSave }).then(touchMemory)}>
-                    Auto-remember {memory.settings.autoSave ? "on" : "off"}
-                  </button>
-                  <span className="pill"><strong>{visibleRecords(memory.records).length}</strong> {visibleRecords(memory.records).length === 1 ? "memory" : "memories"}</span>
-                  {memory.settings.pendingSync && <span className="pill">cloud sync pending</span>}
+                <div className="settings-list mem-switches">
+                  <div className="setting-row">
+                    <div><h3>Memory</h3><p>{memory.settings.enabled ? `${visibleRecords(memory.records).length} ${visibleRecords(memory.records).length === 1 ? "thing" : "things"} remembered${memory.settings.pendingSync ? " · cloud sync pending" : ""}.` : "Starfall is not remembering anything new."}</p></div>
+                    <button className="switch" role="switch" aria-checked={memory.settings.enabled} aria-label={`Memory ${memory.settings.enabled ? "on" : "off"}`}
+                      onClick={() => void saveMemorySettings({ ...memory.settings, enabled: !memory.settings.enabled }).then(touchMemory)}>
+                      <span className="switch-track"><span className="switch-dot" /></span>{memory.settings.enabled ? "On" : "Off"}
+                    </button>
+                  </div>
+                  <div className="setting-row">
+                    <div><h3>Auto-remember</h3><p>Save durable facts from what you say, without asking each time.</p></div>
+                    <button className="switch" role="switch" aria-checked={memory.settings.autoSave} aria-label={`Auto-remember ${memory.settings.autoSave ? "on" : "off"}`}
+                      onClick={() => void saveMemorySettings({ ...memory.settings, autoSave: !memory.settings.autoSave }).then(touchMemory)}>
+                      <span className="switch-track"><span className="switch-dot" /></span>{memory.settings.autoSave ? "On" : "Off"}
+                    </button>
+                  </div>
                 </div>
                 <details className="section-details"><summary>What is never saved</summary><p>Secrets are never saved: no keys, codes or passwords. Transcripts are not stored, only durable facts you can edit or forget below.</p></details>
                 {lastSavedId && visibleRecords(memory.records).some((r) => r.id === lastSavedId) && (
@@ -1384,12 +1567,8 @@ export default function App() {
                     }}>Undo</button>
                   </div>
                 )}
-                <label className="field-label" htmlFor="new-memory">Add a memory</label>
+                <label className="field-label" htmlFor="new-memory">Add something to remember</label>
                 <div className="row">
-                  <select value={newMemKind} aria-label="Memory kind"
-                    onChange={(e) => setNewMemKind(e.target.value as MemoryKind)}>
-                    {MEMORY_KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
-                  </select>
                   <input id="new-memory" type="text" value={newMemText} placeholder="e.g. I like short answers"
                     aria-label="New memory"
                     onChange={(e) => setNewMemText(e.target.value)}
@@ -1398,17 +1577,21 @@ export default function App() {
                         void saveFact(newMemKind, newMemText).then(() => setNewMemText(""));
                       }
                     }} />
-                  <button className="btn small" disabled={!newMemText.trim()} onClick={() => {
+                  <button className="btn" disabled={!newMemText.trim()} onClick={() => {
                     if (newMemText.trim()) void saveFact(newMemKind, newMemText).then(() => { setNewMemText(""); showNotice("Remembered."); });
                   }}>Remember</button>
                 </div>
-                <div className="tool-list" style={{ maxHeight: 260 }}>
+                <div className="row mem-kind-row">
+                  <span className="src">Kind</span>
+                  <select value={newMemKind} aria-label="Memory kind"
+                    onChange={(e) => setNewMemKind(e.target.value as MemoryKind)}>
+                    {MEMORY_KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
+                  </select>
+                </div>
+                <div className="mem-list">
                   {visibleRecords(memory.records).map((r) => (
-                    <div className="mcp-server" key={r.id} style={{ marginBottom: 6, padding: 10 }}>
-                      <div className="row" style={{ justifyContent: "space-between" }}>
-                        <span className="pill">{MEMORY_KINDS.find((k) => k.id === r.kind)?.label ?? r.kind}</span>
-                        <span className="mono">{r.source}</span>
-                      </div>
+                    <div className="mem-row" key={r.id}>
+                      <p className="mem-meta">{MEMORY_KINDS.find((k) => k.id === r.kind)?.label ?? r.kind} · {r.source === "you said" ? "You told Starfall" : r.source === "starfall" ? "Starfall noticed" : r.source === "imported" ? "Imported" : "Synced"}</p>
                       {editMemId === r.id ? (
                         <div className="row" style={{ marginTop: 6 }}>
                           <input type="text" value={editMemText} aria-label="Edit memory"
@@ -1421,7 +1604,7 @@ export default function App() {
                         </div>
                       ) : (
                         <>
-                          <p style={{ margin: "6px 0" }}>{r.text}</p>
+                          <p className="mem-text">{r.text}</p>
                           <div className="row">
                             <button className="btn ghost small" onClick={() => { setEditMemId(r.id); setEditMemText(r.text); }}>Edit</button>
                             <button className="btn ghost small danger" onClick={() => armOrRun(`forget-${r.id}`, "forget this memory", () => { void deleteMemory(r.id).then(touchMemory); showNotice("Forgotten."); })}>{confirmAction === `forget-${r.id}` ? "Tap again to forget" : "Forget"}</button>
@@ -1431,7 +1614,7 @@ export default function App() {
                     </div>
                   ))}
                   {visibleRecords(memory.records).length === 0 && (
-                    <p className="mono">Nothing remembered yet. Say “remember that…” or add one above.</p>
+                    <div className="empty-state mem-empty"><Brain size={22} aria-hidden /><strong>Nothing remembered yet</strong><span>Say “remember that…” while talking, or add one above.</span></div>
                   )}
                 </div>
                 <details className="section-details"><summary>Sync across devices</summary><h3 className="subhead">GitHub sign-in</h3>
@@ -1488,7 +1671,7 @@ export default function App() {
                     Last cloud sync: {new Date(memory.settings.lastSyncAt).toLocaleString()}
                   </p>
                 )}
-                </details><details className="section-details"><summary>Export, import and MCP memory</summary>
+                </details><details className="section-details"><summary>Backup and MCP memory</summary>
                 <div className="row">
                   <button className="btn ghost small" onClick={exportMemoryFile}>Export memory file</button>
                   <label className="btn ghost small" style={{ display: "inline-flex", alignItems: "center" }}>
@@ -1539,247 +1722,303 @@ export default function App() {
 
           <section className="card" id="schedules" data-page="schedules" aria-label="Schedules">
             <h2 tabIndex={-1}>Schedules</h2>
-            <p className="sub">Reminders and routines, in plain words. Risky actions always ask first.</p>
-            <details className="section-details"><summary>Run while the app is closed (24/7 cloud)</summary>
-            {memory && (
-              <div className="row" style={{ marginTop: 8 }}>
-                <button className={`btn small ${memory.settings.cloud24 ? "" : "ghost"}`}
-                  aria-pressed={memory.settings.cloud24} disabled={cloud24Busy}
-                  onClick={() => void uploadAutomation(!memory.settings.cloud24)}>
-                  24/7 cloud automation {memory.settings.cloud24 ? "on" : "off"}
-                </button>
-                <button className={`btn small ${memory.settings.cloudKeyVault ? "" : "ghost"}`}
-                  aria-pressed={memory.settings.cloudKeyVault}
-                  onClick={() => void saveMemorySettings({
-                    ...memory.settings, cloudKeyVault: !memory.settings.cloudKeyVault,
-                  }).then(touchMemory)}>
-                  Cloud key vault for Decision 2 {memory.settings.cloudKeyVault ? "on" : "off"}
-                </button>
-              </div>
-            )}
-            {memory && (
-              <p className="mono" style={{ marginTop: 6 }}>
-                Cloud key vault: your free Gemini key, encrypted in your Vercel
-                cloud, lets Decision 2 decide server-side at 3am. Off = safe
-                actions only in cloud. Mark each schedule “24/7 cloud” below.
-              </p>
-            )}
-            {cloud24Msg && <p className="mono" style={{ marginTop: 6 }} role="status">{cloud24Msg}</p>}
-            <p>With 24/7 on, cloud schedules run every ~5 minutes even when this app or phone is closed, with a push notification. Risky steps push a confirm, never run silently. Quiet hours 9:30 PM to 6:30 AM hold reminders.</p>
-            </details>
+            <p className="sub">Reminders and routines, in plain words.</p>
             {!memory ? <p className="mono">Loading schedules…</p> : (
               <>
-                <div className="row" style={{ marginTop: 8 }}>
-                  <button className={`btn small ${memory.settings.schedulesPaused ? "" : "ghost"}`}
-                    aria-pressed={memory.settings.schedulesPaused}
-                    onClick={() => void saveMemorySettings({ ...memory.settings, schedulesPaused: !memory.settings.schedulesPaused }).then(touchMemory)}>
-                    {memory.settings.schedulesPaused ? "All schedules paused — tap to resume" : "Pause all schedules"}
-                  </button>
-                  <button className="btn ghost small" onClick={() => {
-                    if ("Notification" in window) void Notification.requestPermission();
-                  }}>Allow notifications</button>
+                {/* Human order: make one first, see yours, settings last. */}
+                <div className="create-schedule">
+                  <label className="field-label" htmlFor="new-schedule">New reminder</label>
+                  <div className="row">
+                    <input ref={schedInputRef} id="new-schedule" type="text" value={schedWords} placeholder="Tomorrow 7pm, remind me…"
+                      aria-label="New reminder in plain words"
+                      onChange={(e) => setSchedWords(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") submitScheduleWords(); }} />
+                    <button className="btn" disabled={!schedWords.trim()} onClick={submitScheduleWords}>Add</button>
+                  </div>
+                  <div className="example-chips" aria-label="Examples">
+                    {scheduleExamples.map((example) => (
+                      <button key={example} type="button" className="example-chip"
+                        onClick={() => { setSchedWords(example); schedInputRef.current?.focus(); }}>
+                        {example}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <label className="field-label" htmlFor="new-schedule">New schedule</label>
-                <div className="row">
-                  <input id="new-schedule" type="text" value={schedWords} placeholder="Every weekday 9am open WhatsApp…"
-                    aria-label="New schedule in plain words"
-                    onChange={(e) => setSchedWords(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && schedWords.trim()) {
-                        void createScheduleFromWords(schedWords).then((msg) => { log(msg, "schedule"); setSchedWords(""); });
-                      }
-                    }} />
-                  <button className="btn small" disabled={!schedWords.trim()} onClick={() => {
-                    if (schedWords.trim()) void createScheduleFromWords(schedWords).then((msg) => { log(msg, "schedule"); setSchedWords(""); showNotice(msg); });
-                  }}>Set schedule</button>
-                </div>
+
                 {pendingSchedRun && (
-                  <div className="row" style={{ marginTop: 10 }}>
-                    <span className="pill">run now: <strong>{pendingSchedRun.actionText}</strong>?</span>
-                    <button className="btn small" onClick={() => {
-                      const run = pendingSchedRun;
-                      setPendingSchedRun(null);
-                      void runScheduleRef.current(run, true);
-                    }}>Yes, go ahead</button>
-                    <button className="btn ghost small" onClick={() => setPendingSchedRun(null)}>Not now</button>
+                  <div className="confirm-bar" role="alert" style={{ marginTop: 16 }}>
+                    <span>Run now: <strong>{pendingSchedRun.actionText}</strong>?</span>
+                    <span className="row">
+                      <button className="btn small" onClick={() => {
+                        const run = pendingSchedRun;
+                        setPendingSchedRun(null);
+                        void runScheduleRef.current(run, true);
+                      }}>Yes, go ahead</button>
+                      <button className="btn ghost small" onClick={() => setPendingSchedRun(null)}>Not now</button>
+                    </span>
                   </div>
                 )}
-                <div className="tool-list" style={{ maxHeight: 300, marginTop: 10 }}>
-                  {memory.schedules.filter((x) => !x.deleted).map((schedule) => (
-                    <div className="mcp-server" key={schedule.id} style={{ marginBottom: 6, padding: 10 }}>
-                      <div className="row" style={{ justifyContent: "space-between" }}>
-                        <strong>{schedule.title}</strong>
-                        <span className="pill">{schedule.kind === "event" ? "event" : schedule.recurrence}{schedule.enabled ? "" : " · paused"}</span>
-                      </div>
-                      <p style={{ margin: "6px 0" }}>{describeSchedule(schedule)}</p>
-                      <p className="mono">
-                        {schedule.kind === "time" && schedule.nextRunAt
-                          ? `Next: ${new Date(schedule.nextRunAt).toLocaleString()} (${schedule.timezone})`
-                          : schedule.kind === "event"
-                            ? `Checks every ${schedule.pollMinutes} min while Starfall is open`
-                            : "No next run"}
-                        {schedule.lastRunAt ? ` · last ran ${new Date(schedule.lastRunAt).toLocaleString()}` : ""}
-                      </p>
-                      <div className="row" style={{ marginTop: 6 }}>
-                        <button className="btn ghost small" onClick={() => void upsertSchedule({
-                          ...schedule, enabled: !schedule.enabled, updatedAt: Date.now(),
-                          nextRunAt: !schedule.enabled ? computeNextRun({ ...schedule, enabled: true }) : schedule.nextRunAt,
-                        })}>{schedule.enabled ? "Pause" : "Resume"}</button>
-                        <button className="btn ghost small" onClick={() => void upsertSchedule({
-                          ...schedule, nextRunAt: Date.now() + 30 * 60_000, updatedAt: Date.now(),
-                        })}>Snooze 30 min</button>
-                        <button className={`btn small ${schedule.trusted ? "" : "ghost"}`} aria-pressed={schedule.trusted}
-                          onClick={() => void upsertSchedule({ ...schedule, trusted: !schedule.trusted, updatedAt: Date.now() })}>
-                          Trusted routine {schedule.trusted ? "on" : "off"}
-                        </button>
-                        <button className={`btn small ${schedule.cloud ? "" : "ghost"}`} aria-pressed={Boolean(schedule.cloud)}
-                          onClick={() => void upsertSchedule({ ...schedule, cloud: !schedule.cloud, updatedAt: Date.now() })}>
-                          24/7 cloud {schedule.cloud ? "on" : "off"}
-                        </button>
-                        <button className="btn ghost small" onClick={() => void runScheduleRef.current(schedule)}>Run now</button>
-                        <button className="btn ghost small danger" onClick={() => armOrRun(`del-sched-${schedule.id}`, "delete this schedule", () => { void upsertSchedule({ ...schedule, deleted: true, enabled: false, updatedAt: Date.now() }); showNotice("Schedule deleted."); })}>{confirmAction === `del-sched-${schedule.id}` ? "Tap again to delete" : "Delete"}</button>
-                      </div>
-                    </div>
-                  ))}
-                  {memory.schedules.filter((x) => !x.deleted).length === 0 && (
-                    <p className="mono">No schedules yet. Try “tomorrow 7pm remind me to call home”.</p>
-                  )}
+
+                {memory.schedules.filter((x) => !x.deleted).length === 0 ? (
+                  <div className="empty-state sched-empty">
+                    <CalendarClock size={22} aria-hidden />
+                    <strong>No reminders yet</strong>
+                    <span>Add one above, or just tell Starfall by voice.</span>
+                  </div>
+                ) : (
+                  <div className="sched-list">
+                    {[...memory.schedules].filter((x) => !x.deleted)
+                      .sort((a, b) => (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity))
+                      .map((schedule) => {
+                        const when = describeSchedule(schedule).split(" — ")[0];
+                        const action = schedule.actionText.charAt(0).toUpperCase() + schedule.actionText.slice(1);
+                        return (
+                          <div className="sched-row" key={schedule.id}>
+                            <div className="sched-when">
+                              <strong>{when}</strong>
+                              {!schedule.enabled && <span className="pill">Paused</span>}
+                              {schedule.cloud && <span className="pill">24/7</span>}
+                            </div>
+                            <p className="sched-action">{action}</p>
+                            {(schedule.recurrence !== "once" || schedule.kind === "event" || schedule.lastRunAt) && (
+                            <p className="sched-next">
+                              {schedule.kind === "time" && schedule.nextRunAt && schedule.recurrence !== "once"
+                                ? `Next ${new Date(schedule.nextRunAt).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`
+                                : schedule.kind === "event"
+                                  ? `Checks every ${schedule.pollMinutes} min while Starfall is open`
+                                  : "No next run"}
+                              {schedule.lastRunAt ? `${schedule.recurrence !== "once" || schedule.kind === "event" ? " · " : ""}last ran ${new Date(schedule.lastRunAt).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : ""}
+                            </p>
+                            )}
+                            <div className="row sched-actions">
+                              <button className="btn ghost small" onClick={() => void runScheduleRef.current(schedule)}>Run now</button>
+                              <button className="btn ghost small" onClick={() => void upsertSchedule({
+                                ...schedule, enabled: !schedule.enabled, updatedAt: Date.now(),
+                                nextRunAt: !schedule.enabled ? computeNextRun({ ...schedule, enabled: true }) : schedule.nextRunAt,
+                              })}>{schedule.enabled ? "Pause" : "Resume"}</button>
+                              <button className="btn ghost small" onClick={() => void upsertSchedule({
+                                ...schedule, nextRunAt: Date.now() + 30 * 60_000, updatedAt: Date.now(),
+                              })}>Snooze 30 min</button>
+                              <button className="btn ghost small danger" onClick={() => armOrRun(`del-sched-${schedule.id}`, "delete this schedule", () => { void upsertSchedule({ ...schedule, deleted: true, enabled: false, updatedAt: Date.now() }); showNotice("Schedule deleted."); })}>{confirmAction === `del-sched-${schedule.id}` ? "Tap again to delete" : "Delete"}</button>
+                            </div>
+                            <div className="row sched-toggles">
+                              <button className="quiet-toggle" aria-pressed={schedule.trusted}
+                                onClick={() => void upsertSchedule({ ...schedule, trusted: !schedule.trusted, updatedAt: Date.now() })}>
+                                Trusted routine {schedule.trusted ? "on" : "off"}
+                              </button>
+                              <span aria-hidden>·</span>
+                              <button className="quiet-toggle" aria-pressed={Boolean(schedule.cloud)}
+                                onClick={() => void upsertSchedule({ ...schedule, cloud: !schedule.cloud, updatedAt: Date.now() })}>
+                                24/7 cloud {schedule.cloud ? "on" : "off"}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                )}
+
+                {/* Quiet secondary: pause, notifications, cloud, events. */}
+                <h3 className="quiet-head">Settings</h3>
+                <div className="settings-list">
+                  <div className="setting-row">
+                    <div><h3>Pause everything</h3><p>{memory.settings.schedulesPaused ? "All schedules are paused right now." : "Stop every reminder and routine for a while."}</p></div>
+                    <button className={`btn small ${memory.settings.schedulesPaused ? "" : "ghost"}`}
+                      aria-pressed={memory.settings.schedulesPaused}
+                      onClick={() => void saveMemorySettings({ ...memory.settings, schedulesPaused: !memory.settings.schedulesPaused }).then(touchMemory)}>
+                      {memory.settings.schedulesPaused ? "Resume all" : "Pause all"}
+                    </button>
+                  </div>
+                  <div className="setting-row">
+                    <div><h3>Notifications</h3><p>Get reminded even when Starfall is in the background.</p></div>
+                    <button className="btn ghost small" onClick={() => {
+                      if ("Notification" in window) void Notification.requestPermission();
+                    }}>Allow</button>
+                  </div>
                 </div>
+                <details className="section-details"><summary>Run while the app is closed (24/7 cloud)</summary>
+                  <div className="row" style={{ marginTop: 8 }}>
+                    <button className={`btn small ${memory.settings.cloud24 ? "" : "ghost"}`}
+                      aria-pressed={memory.settings.cloud24} disabled={cloud24Busy}
+                      onClick={() => void uploadAutomation(!memory.settings.cloud24)}>
+                      24/7 cloud automation {memory.settings.cloud24 ? "on" : "off"}
+                    </button>
+                    <button className={`btn small ${memory.settings.cloudKeyVault ? "" : "ghost"}`}
+                      aria-pressed={memory.settings.cloudKeyVault}
+                      onClick={() => void saveMemorySettings({
+                        ...memory.settings, cloudKeyVault: !memory.settings.cloudKeyVault,
+                      }).then(touchMemory)}>
+                      Cloud key vault for Decision 2 {memory.settings.cloudKeyVault ? "on" : "off"}
+                    </button>
+                  </div>
+                  <p className="mono" style={{ marginTop: 6 }}>
+                    Cloud key vault: your free Gemini key, encrypted in your Vercel
+                    cloud, lets Decision 2 decide server-side at 3am. Off = safe
+                    actions only in cloud. Mark each schedule “24/7 cloud” above.
+                  </p>
+                  {cloud24Msg && <p className="mono" style={{ marginTop: 6 }} role="status">{cloud24Msg}</p>}
+                  <p>With 24/7 on, cloud schedules run every ~5 minutes even when this app or phone is closed, with a push notification. Risky steps push a confirm, never run silently. Quiet hours 9:30 PM to 6:30 AM hold reminders.</p>
+                </details>
                 <details className="section-details"><summary>When something happens (event schedules)</summary>
-                <p className="sub">
-                  Pick a paired read tool — new mail, a notification, a calendar check.
-                  Starfall polls gently while open, Decision 2 checks if it truly
-                  matches, then acts. Risky actions still ask your voice.
-                </p>
-                <div className="row">
-                  <select value={eventServerId} aria-label="Event server"
-                    onChange={(e) => { setEventServerId(e.target.value); setEventTool(""); }}>
-                    <option value="">Choose paired hand…</option>
-                    {servers.filter((x) => x.status === "connected").map((x) => (
-                      <option key={x.id} value={x.id}>{x.name}</option>
-                    ))}
-                  </select>
-                  <select value={eventTool} aria-label="Event tool"
-                    onChange={(e) => setEventTool(e.target.value)}>
-                    <option value="">Choose read tool…</option>
-                    {(servers.find((x) => x.id === eventServerId)?.tools ?? [])
-                      .filter((t) => classifyTool(t.name, t.annotations).readOnly && t.allowed)
-                      .map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
-                  </select>
-                </div>
-                <div className="row" style={{ marginTop: 6 }}>
-                  <input type="text" value={eventCondition} placeholder="When… new mail from my bank"
-                    aria-label="Event condition" onChange={(e) => setEventCondition(e.target.value)} />
-                </div>
-                <div className="row" style={{ marginTop: 6 }}>
-                  <input type="text" value={eventAction} placeholder="Then… remind me to check it"
-                    aria-label="Event action" onChange={(e) => setEventAction(e.target.value)} />
-                  <button className="btn small" disabled={!eventServerId || !eventTool || !eventCondition.trim() || !eventAction.trim()} onClick={() => {
-                    if (!eventServerId || !eventTool || !eventCondition.trim() || !eventAction.trim()) {
-                      log("Event schedule needs a hand, a read tool, a when, and a then.", "schedule");
-                      return;
-                    }
-                    void upsertSchedule(makeEventSchedule({
-                      title: eventAction.trim(), actionText: eventAction.trim(),
-                      serverId: eventServerId, tool: eventTool,
-                      condition: eventCondition.trim(), pollMinutes: 15,
-                    })).then(() => {
-                      log(`Event schedule set: when ${eventCondition.trim()} — ${eventAction.trim()}`, "schedule");
-                      setEventCondition(""); setEventAction("");
-                    });
-                  }}>Set event schedule</button>
-                </div>
-                <p>Timezone follows this device. Send, delete and pay schedules ask every run unless marked Trusted routine.</p>
+                  <p className="sub">
+                    Pick a paired read tool — new mail, a notification, a calendar check.
+                    Starfall polls gently while open, Decision 2 checks if it truly
+                    matches, then acts. Risky actions still ask your voice.
+                  </p>
+                  <div className="row">
+                    <select value={eventServerId} aria-label="Event server"
+                      onChange={(e) => { setEventServerId(e.target.value); setEventTool(""); }}>
+                      <option value="">Choose paired hand…</option>
+                      {servers.filter((x) => x.status === "connected").map((x) => (
+                        <option key={x.id} value={x.id}>{x.name}</option>
+                      ))}
+                    </select>
+                    <select value={eventTool} aria-label="Event tool"
+                      onChange={(e) => setEventTool(e.target.value)}>
+                      <option value="">Choose read tool…</option>
+                      {(servers.find((x) => x.id === eventServerId)?.tools ?? [])
+                        .filter((t) => classifyTool(t.name, t.annotations).readOnly && t.allowed)
+                        .map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
+                    </select>
+                  </div>
+                  <div className="row" style={{ marginTop: 6 }}>
+                    <input type="text" value={eventCondition} placeholder="When… new mail from my bank"
+                      aria-label="Event condition" onChange={(e) => setEventCondition(e.target.value)} />
+                  </div>
+                  <div className="row" style={{ marginTop: 6 }}>
+                    <input type="text" value={eventAction} placeholder="Then… remind me to check it"
+                      aria-label="Event action" onChange={(e) => setEventAction(e.target.value)} />
+                    <button className="btn small" disabled={!eventServerId || !eventTool || !eventCondition.trim() || !eventAction.trim()} onClick={() => {
+                      if (!eventServerId || !eventTool || !eventCondition.trim() || !eventAction.trim()) {
+                        log("Event schedule needs a hand, a read tool, a when, and a then.", "schedule");
+                        return;
+                      }
+                      void upsertSchedule(makeEventSchedule({
+                        title: eventAction.trim(), actionText: eventAction.trim(),
+                        serverId: eventServerId, tool: eventTool,
+                        condition: eventCondition.trim(), pollMinutes: 15,
+                      })).then(() => {
+                        log(`Event schedule set: when ${eventCondition.trim()} — ${eventAction.trim()}`, "schedule");
+                        setEventCondition(""); setEventAction("");
+                      });
+                    }}>Set event schedule</button>
+                  </div>
+                  <p>Timezone follows this device. Send, delete and pay schedules ask every run unless marked Trusted routine.</p>
                 </details>
               </>
             )}
           </section>
-          <section className="card" id="hands" data-page="hands" aria-label="Hands MCP servers">
+          <section className="card" id="hands" data-page="hands" aria-label="Connectors">
             <h2 tabIndex={-1}>Connectors</h2>
-            <p className="sub">Pair your phone, computer or any MCP server. Starfall only uses the tools and permissions you allow here.</p>
-            {servers.map((server) => (
-              <div className="mcp-server" key={server.id}>
-                <div className="row" style={{ justifyContent: "space-between" }}>
-                  <strong>{server.name}</strong>
-                  <span className="pill">{server.paused ? "Paused" : server.status === "connected" ? "Connected" : server.status === "connecting" ? "Connecting…" : server.status === "not-tested" ? "Not paired" : "Unreachable"}{server.route && server.status === "connected" ? ` · ${server.route}` : ""}</span>
-                </div>
-                <p className="mono">{server.note}</p>
-                <label className="field-label">MCP address</label>
-                <div className="row">
-                  <input type="text" value={server.url} placeholder="https://…/mcp"
+            <p className="sub">Your phone, computer and apps Starfall can use. Tap one to set it up.</p>
+            <div className="connector-list">
+            {servers.map((server) => {
+              const open = openServerId === server.id;
+              const status = server.paused ? "Paused" : server.status === "connected" ? "Connected" : server.status === "connecting" ? "Connecting…" : server.status === "not-tested" ? "Not paired" : "Unreachable";
+              const allowedTools = server.tools.filter((t) => t.allowed).length;
+              return (
+              <div className={`connector ${open ? "open" : ""}`} key={server.id}>
+                <button className="connector-head" aria-expanded={open}
+                  onClick={() => setOpenServerId(open ? null : server.id)}>
+                  <span className={`status-dot ${server.status === "connected" && !server.paused ? "on" : ""}`} aria-hidden />
+                  <span className="connector-title">
+                    <strong>{server.name.replace(/ — .*$/, "")}</strong>
+                    <small>{server.name.includes(" — ") ? server.name.split(" — ")[1] : "MCP server"}{server.tools.length ? ` · ${allowedTools} of ${server.tools.length} tools allowed` : ""}</small>
+                  </span>
+                  <span className={`connector-status ${server.status === "connected" && !server.paused ? "ok" : ""}`}>{status}</span>
+                </button>
+                {open && (
+                <div className="connector-body">
+                  <p className="connector-note">{server.note}</p>
+                  <label className="field-label" htmlFor={`addr-${server.id}`}>Address</label>
+                  <input id={`addr-${server.id}`} type="text" value={server.url} placeholder="https://…/mcp"
                     aria-label={`${server.name} MCP address`}
                     onChange={(e) => updateServer(server.id, { url: e.target.value })} />
-                </div>
-                <label className="field-label">Pairing token</label>
-                <div className="row">
-                  <input type="password" value={server.token} placeholder="Pairing token (encrypted on device)"
+                  <label className="field-label" htmlFor={`tok-${server.id}`}>Pairing token</label>
+                  <input id={`tok-${server.id}`} type="password" value={server.token} placeholder="Encrypted on this device"
                     aria-label={`${server.name} pairing token`} autoComplete="off"
                     onChange={(e) => updateServer(server.id, { token: e.target.value })} />
-                </div>
-                <details className="advanced"><summary>Advanced</summary>
-                <label className="field-label">Custom headers</label>
-                <div className="row">
-                  <input type="text" value={server.headers} placeholder="Custom headers (optional, Name: value)"
-                    aria-label={`${server.name} custom headers`} autoComplete="off"
-                    onChange={(e) => updateServer(server.id, { headers: e.target.value })} />
-                </div>
-                <label className="field-label">Proxy</label>
-                <div className="row">
-                  <input type="text" value={server.proxyUrl} placeholder="Your proxy (optional, only if CORS blocks)"
-                    aria-label={`${server.name} proxy`} autoComplete="off"
-                    onChange={(e) => updateServer(server.id, { proxyUrl: e.target.value })} />
-                </div>
-                </details>
-                <label className="field-label">What Starfall may do</label><div className="row" role="group" aria-label={`${server.name} permissions`}>
-                  {ALL_SCOPES.map((scope: McpScope) => (
-                    <button key={scope} className={`btn small ${server.scopes.includes(scope) ? "" : "ghost"}`}
-                      aria-pressed={server.scopes.includes(scope)}
-                      onClick={() => updateServer(server.id, {
-                        scopes: server.scopes.includes(scope)
-                          ? server.scopes.filter((x) => x !== scope)
-                          : [...server.scopes, scope],
-                      })}>
-                      {scope}
-                    </button>
-                  ))}
-                </div>
-                <div className="row" style={{ marginTop: 8 }}>
-                  <button className="btn small" disabled={!server.url.trim()} onClick={() => void testMcp(server)}>Pair & list tools</button>
-                  <button className="btn ghost small" onClick={() => {
-                    void startOAuth(server.id, server.url).catch((err) =>
-                      log(err instanceof Error ? err.message : "OAuth unavailable", "mcp"));
-                  }}>OAuth sign-in</button>
-                  <button className="btn ghost small" onClick={() => updateServer(server.id, { paused: !server.paused })}>
-                    {server.paused ? "Unpause" : "Pause"}
-                  </button>
-<button className="btn ghost small danger" onClick={() => armOrRun(`revoke-${server.id}`, `unpair ${server.name}`, () => {
-                    void disconnectMcp(server.id);
-                    setServers((list) => list.filter((x) => x.id !== server.id));
-                    log(`${server.name} unpaired (revoked).`, "mcp");
-                    showNotice(`${server.name} unpaired.`);
-                  })}>{confirmAction === `revoke-${server.id}` ? "Tap again to unpair" : "Unpair"}</button>
-                </div>
-                {server.tools.length > 0 && (
-                  <div className="tool-list">
-                    {server.tools.map((tool) => (
-                      <label key={tool.name} className="tool-row">
-                        <input type="checkbox" checked={tool.allowed}
-                          onChange={(e) => updateServer(server.id, {
-                            tools: server.tools.map((t) => t.name === tool.name ? { ...t, allowed: e.target.checked } : t),
-                          })} />
-                        <span className="mono">{tool.name}</span>
-                        <span className="pill">{classifyTool(tool.name, tool.annotations).scope}{classifyTool(tool.name, tool.annotations).requiresConfirm ? " · confirms" : " · read-only"}</span>
-                      </label>
+                  <div className="row connector-actions">
+                    <button className="btn" disabled={!server.url.trim()} onClick={() => void testMcp(server)}>Pair & list tools</button>
+                    <button className="btn ghost" onClick={() => {
+                      void startOAuth(server.id, server.url).catch((err) =>
+                        log(err instanceof Error ? err.message : "OAuth unavailable", "mcp"));
+                    }}>OAuth sign-in</button>
+                  </div>
+                  <h3 className="quiet-head">What Starfall may do</h3>
+                  <p className="src">Anything beyond reading asks you first, every time.</p>
+                  <div className="scope-list" role="group" aria-label={`${server.name} permissions`}>
+                    {ALL_SCOPES.map((scope: McpScope) => (
+                      <button key={scope} className="switch scope-switch" role="switch"
+                        aria-checked={server.scopes.includes(scope)}
+                        aria-label={`${scopeLabel[scope]} ${server.scopes.includes(scope) ? "on" : "off"}`}
+                        onClick={() => updateServer(server.id, {
+                          scopes: server.scopes.includes(scope)
+                            ? server.scopes.filter((x) => x !== scope)
+                            : [...server.scopes, scope],
+                        })}>
+                        <span className="scope-name">{scopeLabel[scope]}</span>
+                        <span className="switch-track"><span className="switch-dot" /></span>
+                      </button>
                     ))}
                   </div>
+                  {server.tools.length > 0 && (
+                    <>
+                      <h3 className="quiet-head">Tools</h3>
+                      <div className="tool-list">
+                        {server.tools.map((tool) => {
+                          const c = classifyTool(tool.name, tool.annotations);
+                          return (
+                          <label key={tool.name} className="tool-row">
+                            <input type="checkbox" checked={tool.allowed}
+                              onChange={(e) => updateServer(server.id, {
+                                tools: server.tools.map((t) => t.name === tool.name ? { ...t, allowed: e.target.checked } : t),
+                              })} />
+                            <span className="tool-name">{tool.name.replaceAll("_", " ")}</span>
+                            <span className="src">{scopeLabel[c.scope]}{c.requiresConfirm ? " · asks first" : ""}</span>
+                          </label>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
+                  <details className="advanced"><summary>Advanced</summary>
+                    <label className="field-label">Custom headers</label>
+                    <input type="text" value={server.headers} placeholder="Name: value"
+                      aria-label={`${server.name} custom headers`} autoComplete="off"
+                      onChange={(e) => updateServer(server.id, { headers: e.target.value })} />
+                    <label className="field-label">Proxy</label>
+                    <input type="text" value={server.proxyUrl} placeholder="Only if CORS blocks direct calls"
+                      aria-label={`${server.name} proxy`} autoComplete="off"
+                      onChange={(e) => updateServer(server.id, { proxyUrl: e.target.value })} />
+                  </details>
+                  <div className="row connector-danger">
+                    <button className="quiet-toggle" onClick={() => updateServer(server.id, { paused: !server.paused })}>
+                      {server.paused ? "Unpause" : "Pause"}
+                    </button>
+                    <button className="quiet-toggle danger-text" onClick={() => armOrRun(`revoke-${server.id}`, `unpair ${server.name}`, () => {
+                      void disconnectMcp(server.id);
+                      setServers((list) => list.filter((x) => x.id !== server.id));
+                      log(`${server.name} unpaired (revoked).`, "mcp");
+                      showNotice(`${server.name} unpaired.`);
+                    })}>{confirmAction === `revoke-${server.id}` ? "Tap again to unpair" : "Unpair"}</button>
+                  </div>
+                </div>
                 )}
               </div>
-            ))}
-            <button className="btn ghost small" onClick={() => { setServers((list) => [...list, newMcpServer()]); showNotice("New connector added below. Paste its MCP address, then Pair."); }}>
+              );
+            })}
+            </div>
+            <button className="btn ghost add-connector" onClick={() => {
+              const next = newMcpServer();
+              setServers((list) => [...list, next]);
+              setOpenServerId(next.id);
+              showNotice("New connector added. Paste its address, then Pair.");
+            }}>
               + Add any MCP server
             </button>
             <details className="section-details"><summary>How connectors work</summary>
-              <p>Official MCP SDK client (Streamable HTTP). Paste any HTTPS MCP address. Known no-CORS servers go through the Starfall relay automatically. Tokens are encrypted on this device, and only with 24/7 opt-in encrypted in your Vercel cloud. Destructive tools ask your voice first. Other agents can use Starfall memory and schedules at /api/mcp-server. DroidPod pairing is untested-live until you pair it.</p>
+              <p>Paste any HTTPS MCP address. Tokens stay encrypted on this device. Starfall only uses tools you allow, and anything beyond reading asks you first. DroidPod pairing is untested-live until you pair it.</p>
             </details>
           </section>
 
@@ -1799,7 +2038,7 @@ export default function App() {
                 <button className="btn ghost small" onClick={() => go("memory")}>Manage memory</button></div>
               <div className="setting-row"><div><h3>Schedules</h3><p>{activeSchedules.length ? `${activeSchedules.length} active.` : "No schedules yet."}</p></div>
                 <button className="btn ghost small" onClick={() => go("schedules")}>Manage schedules</button></div>
-              <div className="setting-row"><div><h3>Activity</h3><p>Everything Starfall did, newest first.</p></div>
+              <div className="setting-row"><div><h3>Activity</h3><p>What Starfall did for you, newest first.</p></div>
                 <button className="btn ghost small" onClick={() => go("activity")}>View activity</button></div>
               <div className="setting-row"><div><h3>GitHub</h3><p>{github?.user ? `Signed in as ${github.user.login}.` : github?.configured ? "Not signed in." : "OAuth is not configured on this deployment yet."}</p></div>
                 {github?.user ? <span className="pill"><strong>Connected</strong></span> : github?.configured ? <a className="btn small" href="/api/auth/github">Sign in</a> : <span className="pill">Not configured</span>}</div>
@@ -1810,12 +2049,20 @@ export default function App() {
 
           <section className="card" id="activity" data-page="activity" aria-label="Activity">
             <h2 tabIndex={-1}>Activity</h2>
-            <p className="sub">Everything Starfall did, newest first.</p>
-            <ul className="feed">
-              {feed.map((f) => (
-                <motion.li key={f.id} layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={spring}>{f.text} <span className="src">· {f.source} · {f.at}</span></motion.li>
-              ))}
-            </ul>
+            <p className="sub">What Starfall did for you.</p>
+            {feed.length === 0 ? (
+              <p className="empty-state">Nothing yet. When Starfall does something for you, it will show here.</p>
+            ) : (
+              <ul className="feed">
+                {feed.map((f) => (
+                  <motion.li key={f.id} layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={spring}>
+                    <time>{f.at}</time>
+                    <span className="feed-dot" aria-hidden />
+                    <span className="feed-body"><strong>{f.label}</strong><span>{f.text}</span></span>
+                  </motion.li>
+                ))}
+              </ul>
+            )}
           </section>
         </div>
       </motion.div>
