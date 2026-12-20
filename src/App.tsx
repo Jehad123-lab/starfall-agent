@@ -1197,19 +1197,20 @@ export default function App() {
   const memRecords = memory ? visibleRecords(memory.records) : [];
   const activeSchedules = memory ? memory.schedules.filter((x) => !x.deleted && x.enabled) : [];
   const nextSchedule = [...activeSchedules].sort((a, b) => (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity))[0];
+  const latestFeed = feed.find((f) => f.id !== 0 && !f.text.startsWith("Memory ready:"));
 
   return (
     <LazyMotion features={domAnimation} strict><MotionConfig reducedMotion="user" transition={spring}>
     <div className="app" data-view={view}>
       <aside className="sidebar">
         <div className="side-brand"><motion.span className="brand-mark" aria-hidden animate={listening ? { scale: [1, 1.18, 1] } : { scale: 1 }} transition={listening ? { duration: 1.6, repeat: Infinity, ease: "easeInOut" } : spring}>✦</motion.span><span className="brand-word">Starfall</span><span className="brand-sub">voice agent with hands</span></div>
-        {([["", [["talk", Mic, "Talk"], ["schedules", CalendarClock, "Reminders"], ["memory", Brain, "Memory"], ["settings", Settings, "Settings"]]]] as const).map(([group, items]) => (
+        {([["", [["talk", Mic, "Talk"], ["activity", History, "Activity"]]], ["What it can use", [["hands", Hand, "Connectors"], ["memory", Brain, "Memory"], ["schedules", CalendarClock, "Schedules"]]], ["Setup", [["key", KeyRound, "Keys"], ["settings", Settings, "Settings"]]]] as const).map(([group, items]) => (
           <div key={group || "main"}>
             {group && <p className="side-label">{group}</p>}
             <nav className="side-nav" aria-label={group || "Main"}>
               {items.map(([id, Icon, label]) => (
-                <motion.button key={id} {...tap} className={(view === id || (id === "settings" && ["key","hands","activity"].includes(view))) ? "active" : ""} onClick={() => go(id)} aria-current={view === id ? "page" : undefined}>
-                  {(view === id || (id === "settings" && ["key","hands","activity"].includes(view))) && <motion.span className="nav-pill" layoutId="side-nav-pill" transition={spring} aria-hidden />}
+                <motion.button key={id} {...tap} className={view === id ? "active" : ""} onClick={() => go(id)} aria-current={view === id ? "page" : undefined}>
+                  {view === id && <motion.span className="nav-pill" layoutId="side-nav-pill" transition={spring} aria-hidden />}
                   <span className="nav-label"><Icon size={16} /> {label}</span>
                 </motion.button>
               ))}
@@ -1217,6 +1218,7 @@ export default function App() {
           </div>
         ))}
         <div className="side-foot">
+          <p className="foot-state"><span className={`foot-dot ${keyReady ? "on" : ""}`} aria-hidden /><span><strong>{keyReady ? "Gemini voice" : "Demo mode"}</strong><small>{connectedCount ? `${connectedCount} device${connectedCount === 1 ? "" : "s"} connected` : keyReady ? "Real voice on" : "Browser voice"}</small></span></p>
           {!installed && installEvent && (
             <button className="btn ghost small" onClick={() => { void installEvent.prompt(); void installEvent.userChoice.then(() => setInstallEvent(null)); }}>
               Install
@@ -1247,11 +1249,11 @@ export default function App() {
 
           {!userText && !agentText && !listening && !busy && (
             <div className="stage-headline">
-              <h1>What do you need?</h1>
-              <p>Say it in Bangla or English. I’ll do it — and ask first if it’s risky.</p>
+              <h1>Talk. Starfall does it.</h1>
+              <p>Say what you need, in Bangla or English. It acts, remembers, and asks before anything risky.</p>
             </div>
           )}
-          <div className="presence" aria-hidden>
+          <div className="presence" role="button" tabIndex={0} aria-label={listening ? "Stop listening" : "Tap to talk"} onClick={listening || liveState === "connecting" ? stopTalking : startTalking} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); (listening ? stopTalking : startTalking)(); } }} style={{ cursor: "pointer" }}>
             <motion.span className="presence-ring r1" animate={listening ? { scale: [1, 1.12, 1], opacity: [.5, .15, .5] } : { scale: 1, opacity: .35 }} transition={listening ? { duration: 2.2, repeat: Infinity, ease: "easeInOut" } : spring} />
             <motion.span className="presence-ring r2" animate={listening ? { scale: [1, 1.2, 1], opacity: [.3, .06, .3] } : { scale: 1, opacity: .2 }} transition={listening ? { duration: 2.2, repeat: Infinity, ease: "easeInOut", delay: .35 } : spring} />
             <div className={`presence-core ${listening ? "live" : ""}`}>
@@ -1275,7 +1277,7 @@ export default function App() {
           </AnimatePresence>
 
                       <button className="orb-hint" aria-pressed={listening} onClick={listening || liveState === "connecting" ? stopTalking : startTalking}>{listening ? <><Square size={15} /> Stop listening</> : liveState === "connecting" ? "Connecting…" : <><Mic size={16} /> Tap to talk</>}</button>
-          {!keyReady && !listening && <button className="demo-voice" onClick={() => go("key")}>Demo voice · Add a free Gemini key for real voice</button>}
+          {!keyReady && !listening && <button className="demo-voice" onClick={() => go("key")}>Demo voice</button>}
 
           {listening && <p className="stage-hint">Speak naturally. Interrupt anytime.</p>}
 
@@ -1284,7 +1286,7 @@ export default function App() {
               {userText && <motion.p key="u" className="caption you" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}><span>You</span>{userText}</motion.p>}
               {agentText && <motion.p key="a" className="caption agent" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}><span>Starfall</span>{agentText}</motion.p>}
             </>) : (
-              <div className="say-examples"><button onClick={() => { setTyped("Remind me tomorrow at 7pm"); typedRef.current?.focus(); }}>Try: “Remind me tomorrow at 7pm”</button></div>
+              <div className="say-examples"><p>Try saying</p>{["Open WhatsApp on my phone", "Remind me tomorrow at 7pm"].map((x) => <button key={x} onClick={() => { setTyped(x); typedRef.current?.focus(); }}>“{x}”</button>)}</div>
             )}
           </div>
 
@@ -1313,7 +1315,34 @@ export default function App() {
           </div>
         </div>
 
-
+        <aside className="now-panel" aria-label="Now">
+          <h2 className="now-title">Now</h2>
+          {(!keyReady || !connectedCount) && (
+            <button className="now-row" onClick={() => go(!keyReady ? "key" : "hands")}>
+              <span className="now-check wide" aria-hidden>{(keyReady ? 1 : 0) + (connectedCount ? 1 : 0)}/2</span>
+              <span className="now-text"><strong>Finish setup</strong><small>{[!keyReady && "Add free Gemini key", !connectedCount && "Pair phone or computer"].filter(Boolean).join(" · ")}</small></span>
+              <ChevronRight size={16} />
+            </button>
+          )}
+          <div className="now-divider" aria-hidden />
+          <button className="now-row" onClick={() => go("schedules")}>
+            <CalendarClock size={18} className="now-icon" aria-hidden />
+            <span className="now-text"><strong>{nextSchedule ? describeSchedule(nextSchedule) : "Nothing coming up"}</strong><small>{nextSchedule ? "Next reminder" : "Say “remind me tomorrow at 7pm”"}</small></span>
+            <ChevronRight size={16} />
+          </button>
+          <button className="now-row" onClick={() => go("memory")}>
+            <Brain size={18} className="now-icon" aria-hidden />
+            <span className="now-text"><strong>{memRecords.length ? `${memRecords.length} remembered` : "Nothing remembered yet"}</strong><small>Memory stays on this device</small></span>
+            <ChevronRight size={16} />
+          </button>
+          {latestFeed && (
+            <button className="now-row" onClick={() => go("activity")}>
+              <History size={18} className="now-icon" aria-hidden />
+              <span className="now-text"><strong className="now-latest">{latestFeed.text}</strong><small>Latest activity</small></span>
+              <ChevronRight size={16} />
+            </button>
+          )}
+        </aside>
       </motion.section>
 
       <motion.div key={`grid-${view}`} className="grid" {...fadeUp} transition={spring}>
@@ -1530,7 +1559,7 @@ export default function App() {
         <div className="stack">
 
           <section className="card" id="schedules" data-page="schedules" aria-label="Schedules">
-            <h2 tabIndex={-1}>Reminders</h2>
+            <h2 tabIndex={-1}>Schedules</h2>
             <p className="sub">Reminders and routines, in plain words. Risky actions always ask first.</p>
             <details className="section-details"><summary>Run while the app is closed (24/7 cloud)</summary>
             {memory && (
@@ -1812,9 +1841,9 @@ export default function App() {
         </div>
       </motion.div>
       <nav className="mobile-nav" aria-label="Sections">
-        {([["talk", Mic, "Talk"], ["schedules", CalendarClock, "Reminders"], ["memory", Brain, "Memory"], ["settings", Settings, "Settings"]] as const).map(([id, Icon, label]) => (
-          <motion.button key={id} {...tap} className={(view === id || (id === "settings" && ["key","hands","activity"].includes(view))) ? "active" : ""} aria-current={view === id ? "page" : undefined} onClick={() => go(id)}>
-            {(view === id || (id === "settings" && ["key","hands","activity"].includes(view))) && <motion.span className="mobile-pill" layoutId="mobile-nav-pill" transition={spring} aria-hidden />}
+        {([["talk", Mic, "Talk"], ["memory", Brain, "Memory"], ["schedules", CalendarClock, "Schedules"], ["hands", Hand, "Connectors"], ["settings", Settings, "Settings"]] as const).map(([id, Icon, label]) => (
+          <motion.button key={id} {...tap} className={(view === id || (id === "settings" && ["key","activity"].includes(view))) ? "active" : ""} aria-current={view === id ? "page" : undefined} onClick={() => go(id)}>
+            {(view === id || (id === "settings" && ["key","activity"].includes(view))) && <motion.span className="mobile-pill" layoutId="mobile-nav-pill" transition={spring} aria-hidden />}
             <span className="nav-label-col"><Icon size={20} /><span>{label}</span></span>
           </motion.button>
         ))}

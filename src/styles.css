@@ -939,3 +939,96 @@ body { background:var(--bg); }
 }
 .captions{min-height:0;padding-top:16px}
 .stage-foot{margin-top:auto;padding-top:28px}
+
+/* ---------- v24: v22 direction, made simple ----------
+   Jehad chose the earlier (v22) direction over v23, but cleaner:
+   presence + Now stays, grouped nav stays. What confused in v22 was
+   duplication (Add-key CTA + Next-step 1 + Devices + demo said 3x)
+   and a right panel of 4 empty blocks. v24: ONE primary action
+   (Tap to talk), Now is ONE short list of real state, each row one
+   meaning + one tap. Mobile watched first: no chip overflow, talk
+   fits the first screen, Now follows as the same single list. */
+.sidebar{width:248px;background:var(--side);border-right:1px solid var(--line)}
+.side-brand{padding:10px 12px 14px}
+.side-nav button{min-height:44px;font-size:14.5px;border-radius:10px}
+.side-label{margin:18px 10px 4px;font-size:11px;font-weight:650;letter-spacing:.1em;text-transform:uppercase;color:var(--faint)}
+.side-foot{border-top:1px solid var(--line)}
+.foot-state{display:flex;align-items:center;gap:10px;margin:2px 6px 8px;font-size:13px}
+.foot-state strong{display:block;font-weight:600}
+.foot-state small{display:block;color:var(--muted);font-size:12px;margin-top:1px}
+
+.hero.voice-home{grid-template-columns:minmax(0,1fr) 312px;gap:36px;max-width:1120px;padding:20px 36px 36px;align-items:start}
+.stage{min-height:calc(100dvh - 56px);justify-content:flex-start;padding:4vh 0 0}
+.stage-headline{margin-top:0}
+.stage-headline h1{font-size:clamp(32px,3.4vw,40px)}
+.stage-headline p{font-size:15px;max-width:420px}
+.presence{width:216px;height:216px;margin-top:26px}
+.presence-core{width:150px;height:150px}
+.orb-hint{margin-top:24px;padding:14px 34px;font-size:15.5px;min-height:52px}
+.demo-voice{margin-top:8px;text-decoration:none}
+.captions{padding-top:20px;min-height:0}
+.say-examples{flex-wrap:wrap;justify-content:center;gap:8px}
+.say-examples p{width:100%;text-align:center;font-size:11px;font-weight:650;letter-spacing:.12em;text-transform:uppercase;color:var(--faint);margin:0 0 2px}
+.say-examples button{border:1px solid var(--line);background:#fff;color:#33332f;border-radius:999px;padding:9px 16px;font-size:13.5px;min-height:40px}
+.say-examples button:hover{border-color:#c9c2ae;background:#fffdf7;color:var(--ink)}
+.stage-foot{width:100%;max-width:520px;margin-top:auto;padding-top:26px}
+
+/* Now: one list, not four blocks */
+.now-panel{padding-top:5vh}
+.now-title{font-size:11px;font-weight:650;letter-spacing:.12em;text-transform:uppercase;color:var(--faint);margin:0 10px 8px}
+.now-row{align-items:center;gap:12px;padding:12px 10px;min-height:56px;border-radius:14px}
+.now-row:hover{background:var(--hover)}
+.now-text{display:flex;flex-direction:column;gap:1px;min-width:0;text-align:left}
+.now-text strong{font-size:14.5px;font-weight:600;color:var(--ink);line-height:1.35}
+.now-text small{font-size:12.5px;color:var(--muted);line-height:1.4}
+.now-icon{color:var(--muted);flex:none;margin:0}
+.now-row>svg:last-child{margin-left:auto;color:var(--faint);flex:none}
+.now-divider{height:1px;background:var(--line);margin:10px 10px}
+.now-latest{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+
+@media(max-width:1100px){.hero.voice-home{grid-template-columns:minmax(0,1fr) 284px;gap:22px;padding:16px 22px 32px}}
+@media(max-width:860px){
+  .hero.voice-home{grid-template-columns:1fr;gap:6px;padding:6px 18px calc(96px + env(safe-area-inset-bottom))}
+  .stage{min-height:auto;padding-top:2px}
+  .stage-headline h1{font-size:29px}
+  .stage-headline p{font-size:14px;max-width:330px}
+  .presence{width:168px;height:168px;margin-top:18px}
+  .presence-core{width:118px;height:118px}
+  .orb-hint{margin-top:18px;padding:14px 32px}
+  .captions{padding-top:16px}
+  .say-examples{flex-direction:row;flex-wrap:wrap;overflow:visible;justify-content:center}
+  .say-examples button{flex:0 1 auto;text-align:center}
+  .stage-foot{margin-top:20px;padding-top:16px}
+  .now-panel{padding-top:18px;border-top:1px solid var(--line);margin-top:14px}
+  .now-title{margin-left:2px}
+  .now-row{padding:12px 6px;min-height:58px}
+  .mobile-nav button{flex:1;font-size:10.5px}
+}
+/* v24b: screenshot-loop fixes — no void, icons aligned, mobile fits */
+.stage{min-height:0}
+.stage-foot{margin-top:30px;padding-top:20px}
+.now-icon{width:22px;display:grid;place-items:center}
+@media(max-width:860px){
+  .presence{width:152px;height:152px;margin-top:14px}
+  .presence-core{width:108px;height:108px}
+  .say-examples p{display:block}
+  .say-examples button{padding:8px 14px;font-size:13px;min-height:38px}
+  .stage-foot{margin-top:18px}
+}
+.now-check.wide{width:auto;min-width:34px;padding:0 7px;border-radius:999px}
+.presence:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:50%}
+.captions{flex:none}
+.captions{margin-top:0}
+@media(max-width:860px){
+  .stage-headline h1{font-size:27px}
+  .stage-headline p{font-size:13.5px}
+  .presence{width:132px;height:132px;margin-top:10px}
+  .presence-core{width:96px;height:96px}
+  .orb-hint{margin-top:14px;padding:13px 30px;min-height:50px}
+  .demo-voice{margin-top:4px;padding:5px 10px}
+  .captions{padding-top:10px}
+  .say-examples button{padding:7px 13px;font-size:12.5px;min-height:36px}
+  .stage-foot{margin-top:14px;padding-top:12px}
+  .now-panel{padding-top:12px;margin-top:10px}
+  .now-row{min-height:54px;padding:10px 6px}
+}
