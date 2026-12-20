@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, AudioLines, Brain, CalendarClock, Compass, Eye, EyeOff, Hand, History, KeyRound, Mic, Plus, Settings, ShieldCheck, Smartphone, Square, UserRound, Zap } from "lucide-react";
+import { ArrowUpRight, AudioLines, Brain, CalendarClock, Compass, Eye, EyeOff, Hand, History, KeyRound, Mic, Plus, Settings, ShieldCheck, Moon, Sun, Smartphone, Square, UserRound, Zap } from "lucide-react";
 import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from "framer-motion";
 const motion = m;
 
@@ -150,6 +150,15 @@ function Presence({ state }: { state: "idle" | "listening" | "thinking" | "speak
 
 export default function App() {
   const [view, setView] = useState("talk");
+  const [themeMode, setThemeMode] = useState<"light"|"dark">(() => {
+    try { const t = localStorage.getItem("starfall-theme"); if (t === "light" || t === "dark") return t; } catch {}
+    return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  });
+  useEffect(() => {
+    document.documentElement.dataset.theme = themeMode;
+    document.documentElement.style.colorScheme = themeMode;
+    try { localStorage.setItem("starfall-theme", themeMode); } catch {}
+  }, [themeMode]);
   const [voice, setVoice] = useState<string>("Kore");
   const [thinking, setThinking] = useState<ThinkingLevel>("MINIMAL");
   const [liveState, setLiveState] = useState<"off" | "connecting" | "live">("off");
@@ -1362,10 +1371,10 @@ export default function App() {
 
   return (
     <LazyMotion features={domAnimation} strict><MotionConfig reducedMotion="user" transition={spring}>
-    <div className="app" data-view={view}>
+    <div className="app" data-view={view} data-theme={themeMode}>
       <aside className="sidebar">
         <div className="side-brand"><motion.span className="brand-mark" aria-hidden animate={listening ? { scale: [1, 1.18, 1] } : { scale: 1 }} transition={listening ? { duration: 1.6, repeat: Infinity, ease: "easeInOut" } : spring}>✦</motion.span><span className="brand-word">Starfall</span></div>
-        <nav className="side-nav" aria-label="Main">
+        <p className="side-section">Workspace</p><nav className="side-nav" aria-label="Main">
           {([["talk", Mic, "Talk"], ["activity", History, "Activity"], ["memory", Brain, "Memory"], ["schedules", CalendarClock, "Schedules"], ["hands", Hand, "Connectors"], ["key", KeyRound, "Keys"], ["settings", Settings, "Settings"]] as const).map(([id, Icon, label]) => (
             <motion.button key={id} {...tap} className={view === id ? "active" : ""} onClick={() => go(id)} aria-current={view === id ? "page" : undefined}>
               {view === id && <motion.span className="nav-pill" layoutId="side-nav-pill" transition={spring} aria-hidden />}
@@ -1375,6 +1384,9 @@ export default function App() {
         </nav>
         <div className="side-foot">
           <p className="foot-state"><span className={`foot-dot ${keyReady ? "on" : ""}`} aria-hidden /><span><strong>{keyReady ? "Gemini voice" : "Demo mode"}</strong><small>{connectedCount ? `${connectedCount} device${connectedCount === 1 ? "" : "s"} connected` : keyReady ? "Real voice on" : "Browser voice"}</small></span></p>
+          <button className="theme-toggle" onClick={() => setThemeMode(themeMode === "dark" ? "light" : "dark")} aria-label="Toggle light and dark mode">
+            {themeMode === "dark" ? <Sun size={15}/> : <Moon size={15}/>} {themeMode === "dark" ? "Light mode" : "Dark mode"}
+          </button>
           <button className="foot-account" onClick={() => { if (github?.user) { go("account"); } else { openAuth("login"); go("login"); } }}>
             {github?.user?.avatar
               ? <img className="foot-avatar" src={github.user.avatar} alt="" />
@@ -1390,7 +1402,8 @@ export default function App() {
       </aside>
       <div className="main">
       <header className="topbar">
-        <span className="topbar-brand"><span className="brand-mark" aria-hidden>✦</span> Starfall</span>
+        <span className="topbar-brand"><span className="brand-mark" aria-hidden>✦</span> Starfall <span className="crumb-sep">/</span> <span className="crumb-page">{({talk:"Talk",activity:"Activity",memory:"Memory",schedules:"Schedules",hands:"Connectors",key:"Keys",settings:"Settings",account:"Account",login:"Log in",signup:"Create account"} as Record<string,string>)[view] || view}</span></span>
+        <button className="theme-toggle top-theme" onClick={() => setThemeMode(themeMode === "dark" ? "light" : "dark")} aria-label="Toggle light and dark mode">{themeMode === "dark" ? <Sun size={16}/> : <Moon size={16}/>}</button>
         {phase !== "idle" && <span className="topbar-status"><motion.span className="dot on" aria-hidden animate={{ scale: [1, 1.7, 1], opacity: [1, .55, 1] }} transition={{ duration: 1.4, repeat: Infinity }} />{phaseLabel}</span>}
       </header>
 
@@ -1819,6 +1832,8 @@ export default function App() {
                 {/* Quiet secondary: pause, notifications, cloud, events. */}
                 <h3 className="quiet-head">Settings</h3>
                 <div className="settings-list">
+              <div className="setting-row"><div><h3>Appearance</h3><p>Light or dark. Saved on this device.</p></div>
+                <div className="segmented"><button type="button" aria-pressed={themeMode==="light"} onClick={() => setThemeMode("light")}>Light</button><button type="button" aria-pressed={themeMode==="dark"} onClick={() => setThemeMode("dark")}>Dark</button></div></div>
                   <div className="setting-row">
                     <div><h3>Pause everything</h3><p>{memory.settings.schedulesPaused ? "All schedules are paused right now." : "Stop every reminder and routine for a while."}</p></div>
                     <button className={`btn small ${memory.settings.schedulesPaused ? "" : "ghost"}`}
@@ -2024,6 +2039,8 @@ export default function App() {
             <h2 tabIndex={-1}>Settings</h2>
             <p className="sub">Voice, thinking, app and account. Keys, memory, schedules and connectors keep their own pages.</p>
             <div className="settings-list">
+              <div className="setting-row"><div><h3>Appearance</h3><p>Light or dark. Saved on this device.</p></div>
+                <div className="segmented"><button type="button" aria-pressed={themeMode==="light"} onClick={() => setThemeMode("light")}>Light</button><button type="button" aria-pressed={themeMode==="dark"} onClick={() => setThemeMode("dark")}>Dark</button></div></div>
               <div className="setting-row"><div><h3>Voice</h3><p>The Gemini Live voice Starfall speaks with.</p></div>
                 <select value={voice} disabled={listening} aria-label="Live voice" onChange={(e) => { setVoice(e.target.value); showNotice(`Voice: ${e.target.value}`); }}>{LIVE_VOICES.map((v) => <option key={v} value={v}>{v}</option>)}</select></div>
               <div className="setting-row"><div><h3>Thinking</h3><p>Fast answers sooner. Deep thinks longer before acting.</p></div>
