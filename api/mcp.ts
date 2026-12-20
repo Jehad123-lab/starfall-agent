@@ -13,8 +13,12 @@ function rateLimited(ip: string): boolean {
 }
 
 function isPrivateHost(host: string): boolean {
-  const h = host.toLowerCase();
-  if (h === "localhost" || h.endsWith(".local") || h.endsWith(".internal")) return true;
+  // Normalize first: "localhost." (trailing-dot FQDN) and "*.localhost"
+  // resolve to loopback just like "localhost", and the suffix checks
+  // below miss both spellings without this.
+  const h = host.toLowerCase().replace(/\.+$/, "");
+  if (h === "localhost" || h.endsWith(".localhost")) return true;
+  if (h.endsWith(".local") || h.endsWith(".internal")) return true;
   if (h === "metadata.google.internal") return true;
   const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(h);
   if (m) {

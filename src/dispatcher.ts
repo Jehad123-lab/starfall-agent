@@ -172,14 +172,6 @@ export class Dispatcher {
       return { error: "no candidate" };
     }
     const execute = async (): Promise<Record<string, unknown>> => {
-      // Re-check at dequeue time: a destructive tool queued in the write
-      // chain must not run if cancelAll() landed while it waited. The
-      // post-tool check below only discards the result — by then a queued
-      // send/delete has already happened.
-      if (gen !== this.generation) {
-        this.emit(intent, "cancelled", "Cancelled while queued — tool never ran.");
-        return { cancelled: true };
-      }
       this.emit(intent, "tool_started",
         `Executor calling MCP ${candidate.serverName} · ${candidate.tool}`,
         `Working on it — ${candidate.tool.replaceAll("_", " ")}.`);
