@@ -612,3 +612,105 @@ export async function automationIdentity(
     headers: { "x-starfall-auth": auth },
   };
 }
+
+/* ---- Memory review: duplicates, conflicts, stale, health ---- */
+
+export type MemoryIssueType = "secret" | "conflict" | "duplicate" | "stale" | "low-confidence";
+
+export interface MemoryIssue {
+  type: MemoryIssueType;
+  severity: "high" | "medium" | "low";
+  recordIds: string[];
+  /** Plain words for the person: what looks wrong, never a silent fix. */
+  reason: string;
+}
+
+const REVIEW_STOP = new Set(["the", "a", "an", "in", "on", "at", "to", "of", "is", "are", "my", "i", "me"]);
+const reviewTokens = (text: string): string[] =>
+  text.toLowerCase().split(/[^a-z0-9\u0980-\u09FF]+/).filter((w) => w.length > 1 && !REVIEW_STOP.has(w));
+const NEGATION = /\b(not|no|never|doesnt|doesn't|dont|don't|dislike|hate)\b/i;
+
+/**
+ * A review queue, not an auto-cleaner: memory is the person's, so Starfall
+ * surfaces what looks duplicated, contradictory, stale, unsure or
+ * secret-looking and lets them decide. Nothing here deletes or edits.
+ * Local and deterministic — no model call, works offline, same answer
+ * every time for the same records.
+ */
+export function reviewMemories(all: MemoryRecord[], now = Date.now()): MemoryIssue[] {
+  const records = visibleRecords(all);
+  const issues: MemoryIssue[] = [];
+  for (const r of records) {
+    if (looksSecret(r.text)) {
+      issues.push({ type: "secret", severity: "high", recordIds: [r.id],
+        reason: `"${r.text.slice(0, 60)}" looks like a secret. Secrets should never live in memory — forget it.` });
+    } else if (r.confidence < 0.5) {
+      issues.push({ type: "low-confidence", severity: "low", recordIds: [r.id],
+        reason: `"${r.text.slice(0, 60)}" was saved unsure. Keep it or forget it?` });
+    }
+    if (r.kind === "episode" && now - r.updatedAt > 180 * 86_400_000) {
+      issues.push({ type: "stale", severity: "low", recordIds: [r.id],
+        reason: `"${r.text.slice(0, 60)}" is an old episode. Still worth remembering?` });
+    }
+  }
+  for (let i = 0; i < records.length; i++) {
+    for (let j = i + 1; j < records.length; j++) {
+      const a = records[i], b = records[j];
+      if (a.kind !== b.kind) continue;
+      const ta = new Set(reviewTokens(a.text)), tb = new Set(reviewTokens(b.text));
+      if (!ta.size || !tb.size) continue;
+      const shared = [...ta].filter((w) => tb.has(w)).length;
+      const jaccard = shared / new Set([...ta, ...tb]).size;
+      const negated = NEGATION.test(a.text) !== NEGATION.test(b.text);
+      // Same statement, one negated: "likes tea" vs "does not like tea"
+      // (like/likes stemmed crudely so the pair still meets).
+      const stem = (s: Set<string>) => new Set([...s].map((w) => w.replace(/s$/, "")));
+      const sa = stem(ta), sb = stem(tb);
+      const stemShared = [...sa].filter((w) => sb.has(w)).length;
+      const stemJaccard = stemShared / new Set([...sa, ...sb]).size;
+      if (negated && stemJaccard >= 0.4) {
+        issues.push({ type: "conflict", severity: "medium", recordIds: [a.id, b.id],
+          reason: `"${a.text}" and "${b.text}" seem to disagree. Which is true now?` });
+        continue;
+      }
+      // Same opening, different value: "Lives in Dhaka" / "Lives in Khulna".
+      const raw = (t: string) => t.toLowerCase().split(/[^a-z0-9\u0980-\u09FF]+/).filter(Boolean);
+      const wa = raw(a.text), wb = raw(b.text);
+      if (wa.length >= 2 && wb.length >= 2 && wa[0] === wb[0] && wa[1] === wb[1]
+        && a.text.toLowerCase() !== b.text.toLowerCase() && jaccard < 0.8) {
+        issues.push({ type: "conflict", severity: "medium", recordIds: [a.id, b.id],
+          reason: `"${a.text}" and "${b.text}" seem to disagree. Which is true now?` });
+        continue;
+      }
+      if (jaccard >= 0.75) {
+        issues.push({ type: "duplicate", severity: "low", recordIds: [a.id, b.id],
+          reason: `"${a.text}" and "${b.text}" say almost the same thing. Keep one?` });
+      }
+    }
+  }
+  const rank = { high: 0, medium: 1, low: 2 } as const;
+  return issues.sort((x, y) => rank[x.severity] - rank[y.severity]);
+}
+
+export interface MemoryHealth {
+  total: number;
+  byKind: Record<MemoryKind, number>;
+  needsReview: number;
+  /** 100 = nothing to review; drops with the share of records flagged. */
+  score: number;
+}
+
+/** Header numbers for the Memory page: how much, of what, how clean. */
+export function memoryHealth(all: MemoryRecord[], now = Date.now()): MemoryHealth {
+  const records = visibleRecords(all);
+  const byKind = Object.fromEntries(MEMORY_KINDS.map((k) => [k.id, 0])) as Record<MemoryKind, number>;
+  for (const r of records) byKind[r.kind] += 1;
+  const issues = reviewMemories(records, now);
+  const flagged = new Set(issues.flatMap((i) => i.recordIds)).size;
+  return {
+    total: records.length,
+    byKind,
+    needsReview: issues.length,
+    score: records.length ? Math.round(100 * (1 - flagged / records.length)) : 100,
+  };
+}
