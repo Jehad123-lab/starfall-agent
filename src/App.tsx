@@ -1405,21 +1405,6 @@ export default function App() {
 
       <motion.section className={`hero voice-home ${hasNow ? "" : "solo"}`} id="talk" data-page="talk" aria-label="Talk to Starfall Agent" {...fadeUp} transition={{ ...spring, delay: .02 }}>
         <div className="stage">
-          {/* Presence is visual state only — the one action is the button below. */}
-          <Presence state={phase === "connecting" ? "working" : phase} />
-
-          <motion.button {...tap} whileHover={{ y: -1 }} transition={springSoft} className="orb-hint" aria-pressed={listening} onClick={listening || liveState === "connecting" ? stopTalking : startTalking}>{listening ? <><Square size={15} /> Stop listening</> : liveState === "connecting" ? "Connecting…" : <><Mic size={16} /> Tap to talk</>}</motion.button>
-
-          {phaseLabel && <p className="phase-line" role="status"><span className="phase-dot" aria-hidden />{phaseLabel}{phase === "listening" ? " — speak naturally, interrupt anytime" : phase === "thinking" ? " — deciding what to do" : phase === "speaking" ? " — interrupt anytime, just speak" : ""}</p>}
-          {status && status !== agentText && <p className="status-line" role="status" aria-live="polite">{status}</p>}
-          <div className="talk-controls">
-            <label>Voice
-              <select value={voice} disabled={listening || liveState === "connecting"} aria-label="Live voice" onChange={(e) => { setVoice(e.target.value); showNotice(`Voice: ${e.target.value}`); }}>{LIVE_VOICES.map((v) => <option key={v} value={v}>{v}</option>)}</select>
-            </label>
-            <label>Thinking
-              <select value={thinking} disabled={listening || liveState === "connecting"} aria-label="Thinking level" onChange={(e) => { setThinking(e.target.value as ThinkingLevel); showNotice(e.target.value === "MINIMAL" ? "Thinking: Fast" : "Thinking: Deep"); }}><option value="MINIMAL">Fast</option><option value="LOW">Deep</option></select>
-            </label>
-          </div>
           <p className="session-strip">
             {liveState === "live" ? "Gemini Live" : keyReady ? "Gemini Live ready" : "Demo mode · browser voice"}
             {" · "}{connectedCount ? `${connectedCount} connected · ${toolCount} tools` : "no connectors paired"}
@@ -1428,7 +1413,37 @@ export default function App() {
             {usageTokens > 0 ? ` · ${usageTokens.toLocaleString()} session tokens` : ""}
             {cycles > 0 ? ` · ${cycles} decision checks` : ""}
           </p>
-          {listening && <p className="stage-hint">Screen stays awake while listening — browsers cannot hear with the screen off.</p>}
+
+          <div className="talk-greet">
+            <h1>{new Date().getHours() < 12 ? "Good morning" : new Date().getHours() < 18 ? "Good afternoon" : "Good evening"}</h1>
+            <p>Talk to Starfall. It listens, thinks, then acts, and asks before anything risky.</p>
+          </div>
+
+          {/* Presence is visual state only — the one action is in the dock below. */}
+          <Presence state={phase === "connecting" ? "working" : phase} />
+
+          <div className="talk-state" aria-live="polite">
+            {phaseLabel
+              ? <p className="phase-line" role="status"><span className="phase-dot" aria-hidden />{phaseLabel}{phase === "listening" ? " — speak naturally, interrupt anytime" : phase === "thinking" ? " — deciding what to do" : phase === "speaking" ? " — interrupt anytime, just speak" : ""}</p>
+              : <p className="phase-line is-idle">{voice} voice · {thinking === "MINIMAL" ? "Fast" : "Deep"} thinking</p>}
+            {status && status !== agentText && <p className="status-line" role="status">{status}</p>}
+            {listening && <p className="stage-hint">Screen stays awake while listening — browsers cannot hear with the screen off.</p>}
+          </div>
+
+          <div className="talk-dock">
+            <motion.button {...tap} whileHover={{ y: -1 }} transition={springSoft} className="orb-hint" aria-pressed={listening} onClick={listening || liveState === "connecting" ? stopTalking : startTalking}>{listening ? <><Square size={15} /> Stop listening</> : liveState === "connecting" ? "Connecting…" : <><Mic size={16} /> Tap to talk</>}</motion.button>
+            <span className="dock-divider" aria-hidden />
+            <label className="dock-voice">Voice
+              <select value={voice} disabled={listening || liveState === "connecting"} aria-label="Live voice" onChange={(e) => { setVoice(e.target.value); showNotice(`Voice: ${e.target.value}`); }}>{LIVE_VOICES.map((v) => <option key={v} value={v}>{v}</option>)}</select>
+            </label>
+            <div className="dock-thinking" role="group" aria-label="Thinking level">
+              <span>Thinking</span>
+              <div className="segmented">
+                <button type="button" aria-pressed={thinking === "MINIMAL"} disabled={listening || liveState === "connecting"} onClick={() => { setThinking("MINIMAL"); showNotice("Thinking: Fast"); }}>Fast</button>
+                <button type="button" aria-pressed={thinking === "LOW"} disabled={listening || liveState === "connecting"} onClick={() => { setThinking("LOW"); showNotice("Thinking: Deep"); }}>Deep</button>
+              </div>
+            </div>
+          </div>
 
           <div className="captions" aria-live="polite">
             {userText || agentText ? (<>
