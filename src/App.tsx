@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import emptyArt from "./assets/starfall-empty.webp";
 // Starfall lite — humane voice agent.
 // Gemini 4 Live is ears + mouth only: it listens, talks back, and emits
 // propose_action intents. Decision 2 is the brain + hands dispatcher,
@@ -1178,17 +1177,6 @@ export default function App() {
     } finally { setSyncBusy(false); }
   };
 
-  const runExample = (phrase: string) => {
-    setUserText("");
-    pushMessage("user", phrase);
-    if (liveState === "live") {
-      liveRef.current?.sendText(phrase);
-      log(`You: “${phrase}”`, "you");
-    } else {
-      void handleDemoGoal(phrase);
-    }
-  };
-
   const startNewChat = () => {
     setMessages([]);
     setUserText("");
@@ -1320,85 +1308,92 @@ export default function App() {
           <div className="banner">iPhone: Share → Add to Home Screen.</div>
         )}
 
-        <main className="main-stage">
-          <section className={`thread-area ${hasThread ? "has-thread" : "is-empty"}`} aria-label="Conversation">
-            {!hasThread ? (
-              <div className="empty-state">
-                <img className="empty-art" src={emptyArt} alt="" width={720} height={518} decoding="async" />
-                <h2 className="empty-title">What should I do?</h2>
-                <div className="example-row" role="group" aria-label="Suggested prompts">
-                  {["Open WhatsApp on my phone", "Tomorrow 7pm remind me to call home", "What can you do?"].map((phrase) => (
-                    <button key={phrase} className="example-chip" onClick={() => runExample(phrase)}>
-                      {phrase}
-                    </button>
+        <main className={`main-stage ${hasThread ? "has-thread" : "is-empty"}`}>
+          <div className={`stage-canvas ${hasThread ? "has-thread" : "is-empty"}`}>
+            <section className={`thread-area ${hasThread ? "has-thread" : "is-empty"}`} aria-label="Conversation">
+              {!hasThread ? (
+                <div className="empty-state">
+                  <h2 className="empty-title">What should I do?</h2>
+                </div>
+              ) : (
+                <div className="thread" role="log" aria-live="polite">
+                  {messages.map((m) => (
+                    <div key={m.id} className={`msg ${m.role}`}>
+                      {m.text}
+                    </div>
                   ))}
+                  {userText.trim() && (
+                    <div className="msg user streaming">{userText}</div>
+                  )}
+                  {agentText.trim() && (
+                    <div className="msg assistant streaming">{agentText}</div>
+                  )}
                 </div>
-              </div>
-            ) : (
-              <div className="thread" role="log" aria-live="polite">
-                {messages.map((m) => (
-                  <div key={m.id} className={`msg ${m.role}`}>
-                    {m.text}
+              )}
+
+              {showInlineStatus && (
+                <p className={`inline-status ${/^Could not/i.test(status) ? "is-error" : ""}`} role="status" aria-live="polite">
+                  {status}
+                </p>
+              )}
+
+              {pending && (
+                <div className="confirm-bar" role="alert">
+                  <span>Allow <strong>{pending.tool.replaceAll("_", " ")}</strong> on {pending.server.name}?</span>
+                  <div className="row">
+                    <button className="btn small" onClick={() => void confirmPending()}>Allow</button>
+                    <button className="btn ghost small" onClick={cancelPending}>Cancel</button>
                   </div>
-                ))}
-                {userText.trim() && (
-                  <div className="msg user streaming">{userText}</div>
-                )}
-                {agentText.trim() && (
-                  <div className="msg assistant streaming">{agentText}</div>
-                )}
-              </div>
-            )}
-
-            {showInlineStatus && (
-              <p className={`inline-status ${/^Could not/i.test(status) ? "is-error" : ""}`} role="status" aria-live="polite">
-                {status}
-              </p>
-            )}
-
-            {pending && (
-              <div className="confirm-bar" role="alert">
-                <span>Allow <strong>{pending.tool.replaceAll("_", " ")}</strong> on {pending.server.name}?</span>
-                <div className="row">
-                  <button className="btn small" onClick={() => void confirmPending()}>Allow</button>
-                  <button className="btn ghost small" onClick={cancelPending}>Cancel</button>
                 </div>
-              </div>
-            )}
-            <div ref={threadEndRef} />
-          </section>
+              )}
+              <div ref={threadEndRef} />
+            </section>
 
-          <div className="composer-wrap">
-            <div className="composer">
-              <textarea
-                ref={composerRef}
-                rows={1}
-                value={typed}
-                placeholder="Message…"
-                onChange={(e) => setTyped(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    sendTyped();
-                  }
-                }}
-                aria-label="Message"
-              />
-              {activeWorking ? (
-                <button className="btn composer-btn is-stop" onClick={stopActive} aria-label="Stop">
-                  <span className="stop-square" aria-hidden />
-                </button>
-              ) : typed.trim() ? (
-                <button className="btn composer-btn is-send" onClick={sendTyped} aria-label="Send">
-                  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden>
-                    <path d="M12 19V5m0 0-6 6m6-6 6 6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+            <div className="composer-wrap">
+              <div className="composer">
+                <button
+                  type="button"
+                  className="composer-add"
+                  onClick={() => openSection("hands")}
+                  aria-label="Pair hands"
+                >
+                  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                    <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
                   </svg>
                 </button>
-              ) : (
-                <button className="btn composer-btn is-talk" onClick={startTalking}>
-                  Talk
-                </button>
-              )}
+                <textarea
+                  ref={composerRef}
+                  rows={1}
+                  value={typed}
+                  placeholder="Tell me what to do…"
+                  onChange={(e) => setTyped(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      sendTyped();
+                    }
+                  }}
+                  aria-label="Tell me what to do"
+                />
+                {activeWorking ? (
+                  <button type="button" className="btn composer-btn is-stop" onClick={stopActive} aria-label="Stop">
+                    <span className="stop-square" aria-hidden="true" />
+                  </button>
+                ) : typed.trim() ? (
+                  <button type="button" className="btn composer-btn is-send" onClick={sendTyped} aria-label="Send">
+                    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                      <path d="M12 19V5m0 0-6 6m6-6 6 6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </button>
+                ) : (
+                  <button type="button" className="btn composer-btn is-talk" onClick={startTalking} aria-label="Talk">
+                    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                      <rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" strokeWidth="2" />
+                      <path d="M5.5 10.5a6.5 6.5 0 0 0 13 0M12 17v4M8.5 21h7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -1567,7 +1562,7 @@ export default function App() {
                   </div>
                   <div className="tool-list" style={{ maxHeight: 260 }}>
                     {visibleRecords(memory.records).map((r) => (
-                      <div className="mcp-server" key={r.id} style={{ marginBottom: 6, padding: 10 }}>
+                      <div className="mcp-server" key={r.id} style={{ marginBottom: 4, padding: "10px 0" }}>
                         <div className="row" style={{ justifyContent: "space-between" }}>
                           <span className="pill">{MEMORY_KINDS.find((k) => k.id === r.kind)?.label ?? r.kind}</span>
                           <span className="mono">{r.source}</span>
@@ -1792,7 +1787,7 @@ export default function App() {
                   )}
                   <div className="tool-list" style={{ maxHeight: 300, marginTop: 10 }}>
                     {memory.schedules.filter((x) => !x.deleted).map((schedule) => (
-                      <div className="mcp-server" key={schedule.id} style={{ marginBottom: 6, padding: 10 }}>
+                      <div className="mcp-server" key={schedule.id} style={{ marginBottom: 4, padding: "10px 0" }}>
                         <div className="row" style={{ justifyContent: "space-between" }}>
                           <strong>{schedule.title}</strong>
                           <span className="pill">{schedule.kind === "event" ? "event" : schedule.recurrence}{schedule.enabled ? "" : " · paused"}</span>

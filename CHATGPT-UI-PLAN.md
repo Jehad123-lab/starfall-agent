@@ -1,38 +1,52 @@
-# Starfall Agent — ChatGPT pattern plan (round 2, 2026-12-20)
+# Starfall Agent — ChatGPT pattern plan (round 3, 2026-12-20)
 
-Screenshot attempt: headless Chromium to chatgpt.com failed in this VM
-(ERR_TUNNEL_CONNECTION_FAILED, same VM network limit as before); signed-in
-Muse-browser screenshots need parent browser task. Patterns below verified
-from current interface tours/teardowns (sidebar/history, composer with
-attach/voice/send→stop, top model bar, suggested prompts, empty state
-"Where should we begin?" + one composer). Patterns only — no ChatGPT
-branding, logo, assets or trade dress. Starfall identity: Shade-DS
-#121315, two diagonal bars.
+Verified from real ChatGPT screenshots (browser verified 2026-12-20).
+Patterns only — no ChatGPT branding, logo, assets, or trade dress.
+Starfall identity: Shade-DS dark `#121315`, two diagonal bars.
 
-## Pattern map: ChatGPT -> Starfall
-| ChatGPT pattern | Starfall adaptation | ROI |
+## Round 3 browser-verified findings
+- Empty state is a **vast plain canvas**: one calm heading sitting directly
+  above a wide rounded pill composer as a single centered group, with
+  generous whitespace above.
+- **No suggestion chips** in the empty state.
+- **No decorative illustration** competing with the canvas.
+- Composer anatomy: quiet `+` button on the left, plain placeholder,
+  and a **filled voice circle** on the right as the strongest visual
+  accent occupying the send position.
+- **No main top bar**: no background bar, no bottom border; only quiet
+  floating labels/controls.
+- **Narrow sidebar** (~200px) separated by a faint hairline divider.
+- Pills and circles throughout; hierarchy built from **whitespace**, not
+  stacked cards and heavy borders.
+
+## Pattern map: ChatGPT -> Starfall (round 3)
+| Verified pattern | Starfall adaptation | ROI |
 |---|---|---|
-| Left sidebar: new chat, search, history, projects, scheduled, apps, account | Desktop: quiet left rail (New, Hands, Memory, Schedules, Account). Mobile: rail hidden, same items as quiet rows under thread | Everything one tap, nothing competing with Talk |
-| Empty state: one question + one composer, almost nothing else | "What should I do?" + small two-bar art + 3 example chips + composer | First talk = 1 tap |
-| Bottom pill composer: + tools, text, mic/voice, send arrow | Pill composer: type field, Talk (voice) primary, send arrow when typing, stop square while working/listening | One input for everything |
-| Send turns into Stop while answering | Talk/Send -> Stop; barge-in by voice anytime | User always in control |
-| Suggested prompts / starter pills | 3 real-task chips (open app, remind, what can you do) | Teaches by example |
-| Quiet top bar: model menu left, share/account right | Top bar: two-bar mark + Starfall Agent, right: plain status + GitHub sign-in/avatar | Status at a glance |
-| User bubble right, assistant plain left, actions under reply | User bubble right; Starfall plain left, no "Starfall:" prefix; confirm Allow/Cancel inline only when risky | Thread reads like conversation |
-| Composer grows, Enter sends | Same; Shift+Enter newline desktop | Familiar |
-| History list in sidebar | Activity/recent in rail/rows, latency trail quiet mono | Proof without clutter |
-| Settings/personalization/memory in account | Memory + Schedules rows, On (default), toggles inside | Defaults on, opt-out |
-| Voice mode entry in composer | Talk button is voice mode; listening pulse dot + plain status | Voice first |
+| Vast plain empty canvas, single heading directly above composer | Centered group: `"What should I do?"` directly above pill composer, generous whitespace above, quiet rows below fold | First action obvious in <1s |
+| Wide rounded pill composer (`+` left, placeholder, filled circle right) | `+` (44px, `aria-label="Pair hands"`) opens Hands; placeholder `"Tell me what to do…"`; right 44px filled accent circle: mic (`aria-label="Talk"`) when empty, arrow-up (`aria-label="Send"`) when typing, square (`aria-label="Stop"`) when listening/working | One control, zero chrome |
+| No main top bar | Borderless, transparent frameless header: quiet two-bar mark + `Starfall Agent` left; status dot, `Install`, and GitHub sign-in/avatar right | Removes visual ceiling; canvas breathes |
+| Narrow sidebar with hairline divider | Desktop rail narrowed to `200px` with faint `rgba(255,255,255,0.06)` hairline; mobile hides rail | More room for canvas |
+| Whitespace hierarchy, fewer dividers/cards | Softened row hairlines, no top rule above rows, flattened `.mcp-server` items (hairline-separated, no boxed card fills) | Lower visual noise |
+| Conversation thread | User bubble right; Starfall plain left; inline Allow/Cancel only for risky actions | Reads like conversation |
+| Enter sends, Shift+Enter newline | Kept | Familiar |
+| Settings/memory/schedules/hands | Kept in quiet collapsible rows (default-on memory + 24/7 scheduling, BYOK key, GitHub OAuth) | All features preserved |
 
-## Rules
-ROI-first. Reduce cognitive load + interaction cost. No duplicates:
-each fact once. Cleaner humane shorter copy. Mobile M02s first,
-44px+ targets. Keep: Decision 2 parallel dispatcher, MCP hands,
-memory/scheduling default on, GitHub OAuth, BYOK free key.
+## ROI removals (round 3)
+Rule: *"If ROI is less than expected, remove that."*
 
-## ROI removal rule (Shifat 2026-12-20)
-"If ROI is less than expected, remove that — this is our ui design."
-Every element/section/copy block scored: expected ROI (helps talk /
-act / remember / schedule / trust) vs cost (space, taps, reading,
-confusion). Below threshold = REMOVE, not hide. Removed items listed
-with ROI reason in report.
+| Removed / changed | ROI reason |
+|---|---|
+| Empty-state suggestion chips (3 starter pills + `runExample`) | Added lines of reading, duplicated what the heading + placeholder already teach, and cluttered the empty canvas |
+| Empty-state art image (`starfall-empty.webp` render + unused import; asset kept untouched) | Competed with the vast plain canvas and pushed the composer lower; zero functional gain |
+| Main top bar background, blur, and bottom border | Created a heavy boxed ceiling over the empty canvas; header stays quiet and frameless in normal flow |
+| Text label `"Talk"` wide pill button | Replaced with a 44px filled accent mic circle in the exact send position — stronger affordance, less text, zero width shift between Talk / Send / Stop |
+| Boxed `.mcp-server` card fills/borders & heavy row borders | Nested boxes added visual noise without adding clarity; replaced with flat hairline separation |
+| Extra 24px desktop rail width (`224px` -> `200px`) | Trimmed dead rail margin to give the centered canvas more air |
+| `"Message…"` generic placeholder | Updated to `"Tell me what to do…"` to match the heading naturally |
+
+## Preserved constraints & defaults
+- Shade-DS `#121315` dark theme + Starfall two-bar mark.
+- Mobile 390px first, all interactive targets >= 44px.
+- All features and defaults preserved: Decision 2 parallel dispatcher,
+  MCP hands, memory & 24/7 scheduling default on, GitHub OAuth, BYOK
+  free key, install prompt, status indicator, confirmation gate.
