@@ -190,6 +190,8 @@ export default function App() {
   const [authShow, setAuthShow] = useState(false);
   const [authMsg, setAuthMsg] = useState("");
   const openAuth = useCallback((mode: "login" | "signup") => { setAuthMode(mode); setAuthMsg(""); }, []);
+  // v37: login and sign up are separate full pages (Mobbin pattern:
+  // distinct pages, clear title, obvious switch), not one toggled form.
   const submitAuth = useCallback(() => {
     if (authMode === "signup" && !authName.trim()) { setAuthMsg("Add your name first."); return; }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(authEmail.trim())) { setAuthMsg("That email does not look right."); return; }
@@ -1356,7 +1358,7 @@ export default function App() {
         </nav>
         <div className="side-foot">
           <p className="foot-state"><span className={`foot-dot ${keyReady ? "on" : ""}`} aria-hidden /><span><strong>{keyReady ? "Gemini voice" : "Demo mode"}</strong><small>{connectedCount ? `${connectedCount} device${connectedCount === 1 ? "" : "s"} connected` : keyReady ? "Real voice on" : "Browser voice"}</small></span></p>
-          <button className="foot-account" onClick={() => { openAuth(github?.user ? "login" : "login"); go("account"); }}>
+          <button className="foot-account" onClick={() => { if (github?.user) { go("account"); } else { openAuth("login"); go("login"); } }}>
             {github?.user?.avatar
               ? <img className="foot-avatar" src={github.user.avatar} alt="" />
               : <span className="foot-avatar foot-avatar-empty"><UserRound size={15} /></span>}
@@ -1988,7 +1990,7 @@ export default function App() {
               <div className="setting-row"><div><h3>Activity</h3><p>What Starfall did for you, newest first.</p></div>
                 <button className="btn ghost small" onClick={() => go("activity")}>View activity</button></div>
               <div className="setting-row"><div><h3>Account</h3><p>{github?.user ? `Signed in as ${github.user.login}.` : "Log in or create an account so memory and schedules follow you."}</p></div>
-                <button className="btn ghost small" onClick={() => { openAuth("login"); go("account"); }}>{github?.user ? "Manage account" : "Log in"}</button></div>
+                <button className="btn ghost small" onClick={() => { if (github?.user) { go("account"); } else { openAuth("login"); go("login"); } }}>{github?.user ? "Manage account" : "Log in"}</button></div>
               <div className="setting-row"><div><h3>Install app</h3><p>{installed ? "Starfall is installed on this device." : "Install Starfall for a full-screen voice app."}</p></div>
                 {installed ? <span className="pill"><strong>Installed</strong></span> : installEvent ? <button className="btn small" onClick={() => { void installEvent.prompt(); void installEvent.userChoice.then(() => setInstallEvent(null)); }}>Install</button> : <span className="pill">Browser menu</span>}</div>
             </div>
@@ -1996,7 +1998,7 @@ export default function App() {
 
 
           <section className="card auth-page" id="account" data-page="account" aria-label="Account">
-            {github?.user ? (<>
+            {github?.user && (<>
               <h2 tabIndex={-1}>Account</h2>
               <p className="sub">Signed in with GitHub. Memory and schedules follow this account.</p>
               <div className="auth-user">
@@ -2007,13 +2009,23 @@ export default function App() {
                 <button className="btn" onClick={() => go("talk")}>Back to Talk</button>
                 <button className="btn ghost" onClick={() => void signOut()}>Log out</button>
               </div>
-            </>) : (<>
-              <p className="auth-mark" aria-hidden>✦</p>
-              <h2 tabIndex={-1}>{authMode === "login" ? "Welcome back" : "Create your account"}</h2>
-              <p className="sub">{authMode === "login"
+            </>)}
+          </section>
+
+          {/* v37: separate login and sign-up pages. Split screen on
+              desktop (form + presence panel, Mobbin split pattern),
+              single column on mobile. Each page has one job and one
+              primary action; the switch is a plain link to the
+              other page, never a toggle inside the same form. */}
+          {(["login", "signup"] as const).map((mode) => (
+          <section key={mode} className="auth-split" id={mode} data-page={mode}
+            aria-label={mode === "login" ? "Log in" : "Create account"}>
+            <div className="auth-form-side">
+              <button className="auth-back" onClick={() => go("talk")}>✦ Starfall</button>
+              <h2 tabIndex={-1}>{mode === "login" ? "Welcome back" : "Create your account"}</h2>
+              <p className="sub">{mode === "login"
                 ? "Log in so your memory and reminders follow you across devices."
                 : "One account, and Starfall remembers you on every device."}</p>
-
               {github?.configured ? (
                 <a className="btn auth-github" href="/api/auth/github"><GithubMark /> Continue with GitHub</a>
               ) : (
@@ -2022,41 +2034,44 @@ export default function App() {
                   <p className="auth-note">GitHub sign-in is not set up on this deployment yet.</p>
                 </>
               )}
-
               <p className="auth-divider"><span>or with email</span></p>
-
-              <form className="auth-form" onSubmit={(e) => { e.preventDefault(); submitAuth(); }} noValidate>
-                {authMode === "signup" && (<>
-                  <label className="field-label" htmlFor="auth-name">Name</label>
-                  <input id="auth-name" type="text" value={authName} placeholder="Your name"
+              <form className="auth-form" onSubmit={(e) => { e.preventDefault(); setAuthMode(mode); submitAuth(); }} noValidate>
+                {mode === "signup" && (<>
+                  <label className="field-label" htmlFor="signup-name">Name</label>
+                  <input id="signup-name" type="text" value={authName} placeholder="Your name"
                     onChange={(e) => setAuthName(e.target.value)} autoComplete="name" />
                 </>)}
-                <label className="field-label" htmlFor="auth-email">Email</label>
-                <input id="auth-email" type="email" value={authEmail} placeholder="you@example.com"
+                <label className="field-label" htmlFor={`${mode}-email`}>Email</label>
+                <input id={`${mode}-email`} type="email" value={authEmail} placeholder="you@example.com"
                   onChange={(e) => setAuthEmail(e.target.value)} autoComplete="email" inputMode="email" />
-                <label className="field-label" htmlFor="auth-password">Password</label>
+                <label className="field-label" htmlFor={`${mode}-password`}>Password</label>
                 <div className="auth-password">
-                  <input id="auth-password" type={authShow ? "text" : "password"} value={authPassword}
-                    placeholder={authMode === "signup" ? "At least 8 characters" : "Your password"}
+                  <input id={`${mode}-password`} type={authShow ? "text" : "password"} value={authPassword}
+                    placeholder={mode === "signup" ? "At least 8 characters" : "Your password"}
                     onChange={(e) => setAuthPassword(e.target.value)}
-                    autoComplete={authMode === "signup" ? "new-password" : "current-password"} />
+                    autoComplete={mode === "signup" ? "new-password" : "current-password"} />
                   <button type="button" className="auth-eye" onClick={() => setAuthShow((v) => !v)}
                     aria-label={authShow ? "Hide password" : "Show password"} aria-pressed={authShow}>
                     {authShow ? <EyeOff size={18} /> : <Eye size={18} />}
                   </button>
                 </div>
-                {authMsg && <p className="auth-msg" role="status">{authMsg}</p>}
-                <button type="submit" className="btn auth-submit">{authMode === "login" ? "Log in" : "Create account"}</button>
+                {authMsg && view === mode && <p className="auth-msg" role="status">{authMsg}</p>}
+                <button type="submit" className="btn auth-submit">{mode === "login" ? "Log in" : "Create account"}</button>
               </form>
-
               <p className="auth-switch">
-                {authMode === "login" ? <>New to Starfall? <button onClick={() => openAuth("signup")}>Create an account</button></>
-                  : <>Already have an account? <button onClick={() => openAuth("login")}>Log in</button></>}
+                {mode === "login"
+                  ? <>New to Starfall? <button onClick={() => { openAuth("signup"); go("signup"); }}>Create an account</button></>
+                  : <>Already have an account? <button onClick={() => { openAuth("login"); go("login"); }}>Log in</button></>}
               </p>
               <button className="auth-skip" onClick={() => go("talk")}>Continue without an account</button>
               <p className="auth-fine">No account needed to talk. Your key, memory and reminders stay on this device until you choose to sync.</p>
-            </>)}
+            </div>
+            <div className="auth-presence-side" aria-hidden>
+              <Presence state="idle" />
+              <p>{mode === "login" ? "Your memory and reminders, on every device." : "Talk first. It remembers, reminds, and asks before anything risky."}</p>
+            </div>
           </section>
+          ))}
 
           <section className="card" id="activity" data-page="activity" aria-label="Activity">
             <h2 tabIndex={-1}>Activity</h2>
@@ -2079,8 +2094,8 @@ export default function App() {
       </motion.div>
       <nav className="mobile-nav" aria-label="Sections">
         {([["talk", Mic, "Talk"], ["memory", Brain, "Memory"], ["schedules", CalendarClock, "Schedules"], ["hands", Hand, "Connectors"], ["settings", Settings, "Settings"]] as const).map(([id, Icon, label]) => (
-          <motion.button key={id} {...tap} className={(view === id || (id === "settings" && ["key","activity","account"].includes(view))) ? "active" : ""} aria-current={view === id ? "page" : undefined} onClick={() => go(id)}>
-            {(view === id || (id === "settings" && ["key","activity","account"].includes(view))) && <motion.span className="mobile-pill" layoutId="mobile-nav-pill" transition={spring} aria-hidden />}
+          <motion.button key={id} {...tap} className={(view === id || (id === "settings" && ["key","activity","account","login","signup"].includes(view))) ? "active" : ""} aria-current={view === id ? "page" : undefined} onClick={() => go(id)}>
+            {(view === id || (id === "settings" && ["key","activity","account","login","signup"].includes(view))) && <motion.span className="mobile-pill" layoutId="mobile-nav-pill" transition={spring} aria-hidden />}
             <span className="nav-label-col"><Icon size={20} /><span>{label}</span></span>
           </motion.button>
         ))}

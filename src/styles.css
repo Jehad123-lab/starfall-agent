@@ -585,3 +585,43 @@ input[type="checkbox"]{width:18px;height:18px;accent-color:var(--ink);flex:none;
   #account>h2{font-size:28px}
   .auth-mark{margin-bottom:var(--s4)}
 }
+
+/* ---------- v37: separate login / sign-up pages ----------
+   Mobbin split pattern, Starfall system: full page, no app chrome,
+   form left on paper, presence panel right (desktop), one column
+   on mobile. Inter only, amber only in the disc. */
+.app[data-view="login"] .sidebar,.app[data-view="signup"] .sidebar,
+.app[data-view="login"] .topbar,.app[data-view="signup"] .topbar,
+.app[data-view="login"] .mobile-nav,.app[data-view="signup"] .mobile-nav{display:none}
+.app[data-view="login"] .grid,.app[data-view="signup"] .grid{padding:0;max-width:none;width:100%}
+.auth-split{display:none}
+.app[data-view="login"] #login,.app[data-view="signup"] #signup{
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);min-height:100dvh}
+.auth-form-side{width:min(440px,100%);margin:0 auto;padding:var(--s10) var(--s6);
+  display:flex;flex-direction:column;justify-content:center}
+.auth-back{align-self:flex-start;font-weight:var(--w-semibold);font-size:var(--t-head);
+  min-height:44px;padding:0;margin-bottom:var(--s10);color:var(--ink)}
+.auth-form-side>h2{font-size:32px;letter-spacing:-.025em;margin-bottom:6px}
+.auth-form-side>.sub{font-size:var(--t-body);color:var(--ink-3);margin-bottom:var(--s8)}
+.auth-form-side .field-label{margin:var(--s5) 0 0;font-size:var(--t-small);color:var(--ink-2)}
+.auth-form-side input[type="text"],.auth-form-side input[type="email"],
+.auth-form-side input[type="password"]{background:transparent;border:0;
+  border-bottom:1px solid var(--line-strong);border-radius:0;padding:0 2px;
+  min-height:50px;font-size:17px;width:100%}
+.auth-form-side input:focus{border-bottom-color:var(--ink);box-shadow:none}
+.auth-presence-side{display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:var(--s10);padding:var(--s10);background:var(--surface-2);border-left:1px solid var(--line)}
+.auth-presence-side p{color:var(--ink-2);font-size:var(--t-head);line-height:1.55;
+  text-align:center;max-width:34ch}
+@media (max-width:820px){
+  .app[data-view="login"] #login,.app[data-view="signup"] #signup{grid-template-columns:1fr}
+  .auth-presence-side{order:-1;border-left:0;border-bottom:1px solid var(--line);
+    padding:var(--s8) var(--s6) var(--s6);gap:var(--s5)}
+  .auth-presence-side .presence{transform:scale(.55);margin:-52px 0}
+  .auth-presence-side p{display:none}
+  .auth-form-side{padding:var(--s6) var(--s5) var(--s10);justify-content:flex-start}
+  .auth-back{margin-bottom:var(--s6)}
+  .auth-form-side>h2{font-size:28px}
+}
+
+.auth-presence-side .presence{margin:0}
