@@ -1,0 +1,37 @@
+// PWA plumbing: service worker, install prompt, wake lock.
+export function registerServiceWorker(onUpdate: () => void): void {
+  if (!("serviceWorker" in navigator) || import.meta.env.DEV) return;
+  navigator.serviceWorker.register("/sw.js").then((reg) => {
+      reg.addEventListener("updatefound", () => {
+        const worker = reg.installing;
+        worker?.addEventListener("statechange", () => {
+          if (worker.state === "installed" && navigator.serviceWorker.controller) onUpdate();
+        });
+      });
+    }).catch(() => { /* offline shell is best effort */ });
+}
+
+export interface InstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
+
+export const isStandalone = () =>
+  window.matchMedia("(display-mode: standalone)").matches
+  || (navigator as { standalone?: boolean }).standalone === true;
+
+export const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
+
+/** Keep the screen awake while listening — browsers cannot hear with screen off. */
+export async function acquireWakeLock(): Promise<{ release: () => void } | null> {
+  try {
+    const nav = navigator as Navigator & {
+      wakeLock?: { request: (type: "screen") => Promise<{ release: () => Promise<void> }> };
+    };
+    if (!nav.wakeLock) return null;
+    const lock = await nav.wakeLock.request("screen");
+    return { release: () => { void lock.release().catch(() => {}); } };
+  } catch {
+    return null;
+  }
+}
