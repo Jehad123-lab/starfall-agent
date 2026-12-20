@@ -7,31 +7,22 @@
 // confirm for destructive tools. Decision 2 validates before each call.
 // Official MCP SDK is lazy-loaded on first pairing, keeping the lite
 // voice shell small and fast on weak phones.
-import { classifyTool, type McpScope, type ToolAnnotations } from "./intent-core";
-export type { McpScope, ToolAnnotations };
-
 type McpClient = {
   connect: (transport: unknown) => Promise<void>;
-  listTools: () => Promise<{ tools: { name: string; description?: string; inputSchema?: unknown; annotations?: ToolAnnotations }[] }>;
-  callTool: (
-    params: { name: string; arguments: Record<string, unknown> },
-    resultSchema?: unknown,
-    options?: { signal?: AbortSignal },
-  ) => Promise<{ content?: unknown; isError?: boolean }>;
+  listTools: () => Promise<{ tools: { name: string; description?: string; inputSchema?: unknown }[] }>;
+  callTool: (params: { name: string; arguments: Record<string, unknown> }) =>
+    Promise<{ content?: unknown; isError?: boolean }>;
   close: () => Promise<void>;
 };
 
-export const ALL_SCOPES: McpScope[] = ["read", "click", "type", "send", "delete", "execute"];
+export type McpScope = "read" | "click" | "type" | "send" | "delete";
+export const ALL_SCOPES: McpScope[] = ["read", "click", "type", "send", "delete"];
 
 export interface McpToolInfo {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
   scope: McpScope;
-  /** Only clearly read-only tools auto-run; everything else confirms. */
-  readOnly: boolean;
-  requiresConfirm: boolean;
-  annotations?: ToolAnnotations;
   allowed: boolean;
 }
 
@@ -59,16 +50,15 @@ export const MCP_PRESETS: { name: string; url: string; note: string }[] = [
   { name: "Filesystem MCP — read-only files", url: "", note: "Example target: official Filesystem MCP, read-only scope. Bridge stdio to HTTPS with Supergateway." },
 ];
 
-/**
- * Classify a tool's risk: MCP annotations first, then name verbs, with
- * unknown/mutating defaulting to confirm-required (intent-core). The old
- * name regex called execute/run/shell/write tools "read" — that hole is
- * closed; only clearly read-only tools auto-run.
- */
-export function inferScope(toolName: string, annotations?: ToolAnnotations): McpScope {
-  return classifyTool(toolName, annotations).scope;
+/** Guess a tool's risk scope from its name — user allowlist + confirm still apply. */
+export function inferScope(toolName: string): McpScope {
+  const n = toolName.toLowerCase();
+  if (/delete|remove|uninstall|wipe|erase|drop|kill/.test(n)) return "delete";
+  if (/send|post|publish|submit|pay|buy|transfer|share/.test(n)) return "send";
+  if (/type|write|input|fill|paste|set_|edit|create|save/.test(n)) return "type";
+  if (/click|tap|press|scroll|swipe|open|launch|navigate|back|home/.test(n)) return "click";
+  return "read";
 }
-export { classifyTool };
 
 export const isDestructive = (scope: McpScope) => scope === "delete" || scope === "send";
 
@@ -157,19 +147,13 @@ export async function disconnectMcp(serverId: string): Promise<void> {
 export async function listMcpTools(server: McpServerConfig): Promise<McpToolInfo[]> {
   const client = await connect(server);
   const listed = await client.listTools();
-  return listed.tools.map((tool) => {
-    const cls = classifyTool(tool.name, tool.annotations);
-    return {
-      name: tool.name,
-      description: tool.description ?? "",
-      inputSchema: (tool.inputSchema ?? {}) as Record<string, unknown>,
-      scope: cls.scope,
-      readOnly: cls.readOnly,
-      requiresConfirm: cls.requiresConfirm,
-      annotations: tool.annotations,
-      allowed: true,
-    };
-  });
+  return listed.tools.map((tool) => ({
+    name: tool.name,
+    description: tool.description ?? "",
+    inputSchema: (tool.inputSchema ?? {}) as Record<string, unknown>,
+    scope: inferScope(tool.name),
+    allowed: true,
+  }));
 }
 
 /** Realtime tool call. Caller must run trust gate + Decision 2 first. */
@@ -177,26 +161,23 @@ export async function callMcpTool(
   server: McpServerConfig,
   toolName: string,
   args: Record<string, unknown>,
-  opts: { signal?: AbortSignal; retry?: boolean } = {},
 ): Promise<string> {
-  const attempt = async (): Promise<string> => {
+  try {
     const client = await connect(server);
-    // SDK RequestOptions.signal: aborting sends cancellation to the hand.
-    const result = await client.callTool(
-      { name: toolName, arguments: args }, undefined, { signal: opts.signal });
+    const result = await client.callTool({ name: toolName, arguments: args });
     const content = (result.content ?? []) as { type: string; text?: string }[];
     const text = content.filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n").trim();
     if (result.isError) throw new Error(text || "Tool reported an error.");
     return text || "Done.";
-  };
-  try {
-    return await attempt();
   } catch (err) {
-    // Never retry after cancel, and never blind-retry a mutating call:
-    // the first attempt may already have acted on the hand (double-send).
-    if (opts.signal?.aborted || opts.retry === false) throw err;
+    // One reconnect attempt — sessions die, hands should recover quietly.
     await disconnectMcp(server.id);
-    return attempt();
+    const client = await connect(server);
+    const result = await client.callTool({ name: toolName, arguments: args });
+    const content = (result.content ?? []) as { type: string; text?: string }[];
+    const text = content.filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n").trim();
+    if (result.isError) throw new Error(text || (err instanceof Error ? err.message : "Tool error"));
+    return text || "Done.";
   }
 }
 

@@ -27,9 +27,7 @@ export interface CloudServer {
   id: string; name: string; url: string;
   tokenEnc?: string; headersEnc?: string;
   scopes: string[]; paused: boolean;
-  tools: { name: string; description: string; scope: string; allowed: boolean;
-    inputSchema?: Record<string, unknown>;
-    annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }[];
+  tools: { name: string; description: string; scope: string; allowed: boolean }[];
 }
 export interface CloudProfile {
   authHash: string;
@@ -69,7 +67,14 @@ async function aesKey(): Promise<CryptoKey> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`starfall-cloud:${secret}`));
   return crypto.subtle.importKey("raw", digest, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
 }
-const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+const b64 = (bytes: Uint8Array) => {
+  // Chunked: spreading a large ciphertext into fromCharCode overflows the stack.
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+};
 const unb64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
 export async function encryptSecret(plain: string): Promise<string> {
