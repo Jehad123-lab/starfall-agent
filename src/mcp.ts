@@ -42,12 +42,12 @@ export interface McpServerConfig {
 }
 
 export const MCP_PRESETS: { name: string; url: string; note: string }[] = [
-  { name: "DroidPod — Android hands", url: "", note: "Your Android phone as hands. Paste its HTTPS MCP address (Tailscale works well)." },
-  { name: "Remote MCP — your server", url: "", note: "Paste your own HTTPS MCP address, e.g. https://your-mcp.example.com/mcp — memory, mail, calendar, Drive and connected apps. Browser CORS may block direct calls; Starfall relay retries automatically." },
-  { name: "WinPod — Windows hands", url: "", note: "Your spare Windows PC. Paste its HTTPS MCP address." },
-  { name: "BrowserPod — browser hands", url: "", note: "Your browser. Paste its HTTPS MCP address." },
-  { name: "Playwright MCP — web hands", url: "", note: "Example target: Microsoft Playwright MCP, bridged to HTTPS (e.g. via Supergateway)." },
-  { name: "Filesystem MCP — read-only files", url: "", note: "Example target: official Filesystem MCP, read-only scope. Bridge stdio to HTTPS with Supergateway." },
+  { name: "Phone hands · DroidPod", url: "", note: "Paste the address from DroidPod. Pairing is automatic." },
+  { name: "Other hands", url: "", note: "Paste any hands address, e.g. https://your-mcp.example.com/mcp" },
+  { name: "PC hands · WinPod", url: "", note: "Paste the address from WinPod on your PC." },
+  { name: "Browser hands · BrowserPod", url: "", note: "Paste the address from BrowserPod." },
+  { name: "Web hands · Playwright", url: "", note: "For builders: Playwright over HTTPS." },
+  { name: "Files · read-only", url: "", note: "For builders: Filesystem MCP, read-only." },
 ];
 
 /** Guess a tool's risk scope from its name — user allowlist + confirm still apply. */
@@ -152,7 +152,8 @@ export async function listMcpTools(server: McpServerConfig): Promise<McpToolInfo
     description: tool.description ?? "",
     inputSchema: (tool.inputSchema ?? {}) as Record<string, unknown>,
     scope: inferScope(tool.name),
-    allowed: true,
+    // Safe defaults: look + tap on; type/send/delete off until chosen.
+    allowed: ["read", "click"].includes(inferScope(tool.name)),
   }));
 }
 
@@ -192,5 +193,5 @@ export const newMcpServer = (preset?: (typeof MCP_PRESETS)[number]): McpServerCo
   paused: false,
   status: "not-tested",
   tools: [],
-  note: preset?.note ?? "Any MCP server over HTTPS. It must allow this site (CORS) and check your pairing token.",
+  note: preset?.note ?? "Paste the hands address. Pairing is automatic.",
 });

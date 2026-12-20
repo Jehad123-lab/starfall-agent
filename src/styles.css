@@ -111,3 +111,63 @@ input[type='password'] { background: #121315; color: #E0E0E0; border: 1px solid 
 
 select { background: #121315; color: #E0E0E0; border: 1px solid #333; border-radius: 8px; padding: 6px 8px; font: inherit; min-height: 36px; }
 @media (max-width: 880px) { select { min-height: 44px; } }
+
+/* Reduce cognitive load: one main action, progressive disclosure,
+   large touch targets, mobile (M02s) first. Shade-DS tokens. */
+.app { max-width: 880px; padding: 16px 12px 48px; }
+.topbar { gap: 8px; }
+h1 { font-size: 30px; }
+.tagline { font-size: 14px; }
+.hero { padding: 22px 14px 18px; }
+.orb { width: 64px; height: 64px; margin-bottom: 10px; }
+.status-line { font-size: 19px; }
+.btn.big.talk { width: min(100%, 420px); min-height: 64px; font-size: 20px; border-radius: 16px; }
+.example-row { display: flex; flex-direction: column; gap: 8px; max-width: 420px; margin: 0 auto; }
+.example-chip {
+  min-height: 48px; padding: 10px 14px; border-radius: 12px;
+  background: #26282c; color: #E0E0E0; border: 1px solid #333;
+  font-size: 14px; text-align: center;
+}
+.example-chip:active { background: #2b2e34; }
+.setup-strip { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.setup-step {
+  flex: 1 1 140px; min-height: 56px; padding: 10px 12px; border-radius: 12px;
+  background: #1E1E1E; border: 1px solid #333; color: #E0E0E0;
+  text-decoration: none; display: flex; flex-direction: column; gap: 2px;
+}
+.setup-step span { color: #AAAAAA; font-size: 12px; }
+.section-nav {
+  display: flex; gap: 6px; overflow-x: auto; margin-top: 12px;
+  padding-bottom: 2px; scrollbar-width: none;
+}
+.section-nav a {
+  flex: none; min-height: 44px; display: inline-flex; align-items: center;
+  padding: 8px 14px; border: 1px solid #333; border-radius: 999px;
+  color: #E0E0E0; text-decoration: none; background: #1E1E1E; font-weight: 600;
+}
+.grid { grid-template-columns: 1fr; margin-top: 12px; }
+details.section { padding: 0; overflow: hidden; }
+details.section > summary {
+  min-height: 56px; padding: 14px 16px; cursor: pointer; list-style: none;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  font-size: 16px; font-weight: 700;
+}
+details.section > summary::-webkit-details-marker { display: none; }
+details.section > summary::after { content: "+"; color: #AAAAAA; font-size: 20px; }
+details.section[open] > summary::after { content: "−"; }
+details.section > *:not(summary) { margin-left: 16px; margin-right: 16px; }
+details.section > *:last-child { margin-bottom: 16px; }
+details.more { margin-top: 10px; }
+details.more > summary {
+  min-height: 44px; display: flex; align-items: center; cursor: pointer;
+  color: #AAAAAA; font-weight: 600; list-style: none;
+}
+details.more > summary::-webkit-details-marker { display: none; }
+.btn, .btn.small { min-height: 44px; }
+.btn.small { padding: 8px 12px; font-size: 13px; }
+input[type='text'], input[type='password'], select { min-height: 48px; font-size: 16px; }
+.card .sub { font-size: 13px; color: #AAAAAA; }
+@media (min-width: 881px) {
+  .example-row { flex-direction: row; max-width: none; justify-content: center; }
+  .example-chip { flex: 0 1 auto; }
+}
