@@ -6,8 +6,10 @@ const motion = m;
 // Shifat inspo, translated: motion is UI-only, one shared spring language,
 // low-end phone first. Springs explain state (where am I, is it listening,
 // did my message land) — never decoration for its own sake.
-const spring = { type: "spring", stiffness: 420, damping: 34, mass: 0.9 } as const;
-const fadeUp = { initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 }, exit: { opacity: 0, y: -6 } };
+// Motion tokens (design system v27): one spring family, three weights.
+const spring = { type: "spring", stiffness: 380, damping: 32, mass: 0.9 } as const;
+const springSoft = { type: "spring", stiffness: 240, damping: 26, mass: 1 } as const;
+const fadeUp = { initial: { opacity: 0, y: 14, scale: .995 }, animate: { opacity: 1, y: 0, scale: 1 }, exit: { opacity: 0, y: -8 } };
 const tap = { whileTap: { scale: 0.96 }, transition: spring };
 // Starfall lite — humane voice agent.
 // Gemini 4 Live is ears + mouth only: it listens, talks back, and emits
@@ -1264,7 +1266,7 @@ export default function App() {
             </div>
           </div>
 
-          <button className="orb-hint" aria-pressed={listening} onClick={listening || liveState === "connecting" ? stopTalking : startTalking}>{listening ? <><Square size={15} /> Stop listening</> : liveState === "connecting" ? "Connecting…" : <><Mic size={16} /> Tap to talk</>}</button>
+          <motion.button {...tap} whileHover={{ y: -1 }} transition={springSoft} className="orb-hint" aria-pressed={listening} onClick={listening || liveState === "connecting" ? stopTalking : startTalking}>{listening ? <><Square size={15} /> Stop listening</> : liveState === "connecting" ? "Connecting…" : <><Mic size={16} /> Tap to talk</>}</motion.button>
 
           {listening && <p className="stage-hint">Speak naturally. Interrupt anytime.</p>}
           {busy && !listening && <p className="stage-hint">Working on it…</p>}
