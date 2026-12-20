@@ -12,7 +12,7 @@ import { loadGeminiKey, saveGeminiKey, removeGeminiKey, maskKey, saveSecret, loa
 import { startOAuth, completeOAuthIfReturning } from "./mcp-oauth";
 import { decide as decideDirect, testGeminiKey, matchToolLocally, type ToolCandidate } from "./gemini";
 import {
-  LiveSession, buildProposeDeclaration, LIVE_VOICES,
+  LiveSession, buildProposeDeclaration,
   type ThinkingLevel, type LiveToolCall,
 } from "./live";
 import { Dispatcher, type DispatchIntent } from "./dispatcher";
@@ -37,6 +37,7 @@ import {
 import { registerServiceWorker, acquireWakeLock, isStandalone, isIos, type InstallPromptEvent } from "./pwa";
 
 interface FeedItem { id: number; text: string; source: string; at: string }
+interface ChatMsg { id: number; role: "user" | "assistant"; text: string }
 interface PendingCall {
   server: McpServerConfig; tool: string; args: Record<string, unknown>; why: string;
 }
@@ -45,10 +46,10 @@ const argsKey = (args: Record<string, unknown>) =>
   JSON.stringify(Object.fromEntries(Object.entries(args).filter(([k]) => k !== "_starfall_confirmed").sort()));
 
 export default function App() {
-  const [voice, setVoice] = useState<string>(() => {
+  const [voice] = useState<string>(() => {
     try { return localStorage.getItem("starfall-voice") || "Kore"; } catch { return "Kore"; }
   });
-  const [thinking, setThinking] = useState<ThinkingLevel>(() => {
+  const [thinking] = useState<ThinkingLevel>(() => {
     try { return (localStorage.getItem("starfall-thinking") as ThinkingLevel) || "MINIMAL"; }
     catch { return "MINIMAL"; }
   });
@@ -58,6 +59,8 @@ export default function App() {
   const [demoListening, setDemoListening] = useState(false);
   const [userText, setUserText] = useState("");
   const [agentText, setAgentText] = useState("");
+  const [messages, setMessages] = useState<ChatMsg[]>([]);
+  const [activeNav, setActiveNav] = useState("new");
   const [typed, setTyped] = useState("");
   const [status, setStatus] = useState("Ready when you are.");
   const [busy, setBusy] = useState(false);
@@ -116,6 +119,9 @@ export default function App() {
   const wantDemoRef = useRef(false);
   const wakeLockRef = useRef<{ release: () => void } | null>(null);
   const feedIdRef = useRef(1);
+  const msgIdRef = useRef(1);
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const threadEndRef = useRef<HTMLDivElement | null>(null);
   const serversRef = useRef(servers);
   serversRef.current = servers;
   const pendingRef = useRef(pending);
@@ -139,19 +145,39 @@ export default function App() {
     setFeed((f) => [{ id: feedIdRef.current++, text, source, at: now() }, ...f].slice(0, 50));
   }, []);
 
+  const pushMessage = useCallback((role: "user" | "assistant", raw: string) => {
+    const text = raw.trim();
+    if (!text) return;
+    setMessages((prev) => [...prev, { id: msgIdRef.current++, role, text }].slice(-80));
+  }, []);
+
   /** Demo-mode voice only (no key). With a key, Gemini Live speaks. */
   const speakDemo = useCallback((text: string) => {
     setStatus(text);
-    setAgentText(text);
+    setAgentText("");
+    if (!text.startsWith("Listening —")) pushMessage("assistant", text);
     try {
       window.speechSynthesis?.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.rate = 1.02;
       window.speechSynthesis?.speak(utterance);
     } catch { /* text status still shows */ }
-  }, []);
+  }, [pushMessage]);
   const speakDemoRef = useRef(speakDemo);
   speakDemoRef.current = speakDemo;
+
+  useEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+  }, [typed]);
+
+  useEffect(() => {
+    if (messages.length > 0 || pending) {
+      threadEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [messages.length, pending]);
 
   useEffect(() => {
     registerServiceWorker(() => setUpdateReady(true));
@@ -566,7 +592,10 @@ export default function App() {
       },
       onTurnComplete: () => {
         const spoken = userTextRef.current.trim();
-        if (spoken) log(`You: “${spoken}”`, "you");
+        if (spoken) {
+          pushMessage("user", spoken);
+          log(`You: “${spoken}”`, "you");
+        }
         if (spoken) {
           const mem = memoryRef.current;
           if (mem?.settings.enabled && mem.settings.autoSave) {
@@ -587,14 +616,23 @@ export default function App() {
             }
           }
         }
-        if (agentTextRef.current.trim()) log(`Starfall: “${agentTextRef.current.trim()}”`, "gemini-4-live");
+        const reply = agentTextRef.current.trim();
+        if (reply) {
+          pushMessage("assistant", reply);
+          log(`Starfall: “${reply}”`, "gemini-4-live");
+        }
         userTextRef.current = ""; agentTextRef.current = "";
+        setUserText(""); setAgentText("");
       },
       onInterrupted: () => log("You interrupted — Starfall stopped talking (barge-in).", "live"),
       onToolCall: handleLiveToolCall,
       onToolCallCancelled: (ids) => log(`Live cancelled ${ids.length} tool call(s) after interruption.`, "live"),
       onUsage: (total) => setUsageTokens(total),
       onClose: (reason) => {
+        if (userTextRef.current.trim()) pushMessage("user", userTextRef.current);
+        if (agentTextRef.current.trim()) pushMessage("assistant", agentTextRef.current);
+        userTextRef.current = ""; agentTextRef.current = "";
+        setUserText(""); setAgentText("");
         setLiveState("off");
         setStatus(reason);
         log(reason, "live");
@@ -622,7 +660,7 @@ export default function App() {
       setStatus(`Could not start Gemini Live: ${msg}. Check your key and connection, then try again.`);
       log(`Live connect failed: ${msg}`, "live");
     }
-  }, [handleLiveToolCall, log, memoryGate, saveFact, thinking, toolCandidates, touchMemory, voice]);
+  }, [handleLiveToolCall, log, memoryGate, pushMessage, saveFact, thinking, toolCandidates, touchMemory, voice]);
 
   /** No-key demo goal: local match → same trust gate → browser voice. */
   const handleDemoGoal = useCallback(async (spoken: string) => {
@@ -726,8 +764,11 @@ export default function App() {
         const r = e.results[i];
         if (r.isFinal) {
           const text = r[0].transcript.trim();
-          setUserText(text);
-          if (text) void handleDemoGoal(text);
+          setUserText("");
+          if (text) {
+            pushMessage("user", text);
+            void handleDemoGoal(text);
+          }
         } else setUserText(r[0].transcript);
       }
     };
@@ -764,17 +805,28 @@ export default function App() {
     if (liveState !== "off") stopLive();
     if (demoListening) stopDemoVoice();
   };
+  const stopActive = () => {
+    if (liveState !== "off" || demoListening) stopTalking();
+    if (busy) {
+      getDispatcher().cancelAll();
+      busyRef.current = false;
+      setBusy(false);
+      window.speechSynthesis?.cancel();
+      setStatus("Stopped.");
+    }
+  };
 
   const sendTyped = () => {
     const text = typed.trim();
     if (!text) return;
     setTyped("");
-    setUserText(text);
+    setUserText("");
+    pushMessage("user", text);
     if (liveState === "live") {
       liveRef.current?.sendText(text);
       log(`You (typed): “${text}”`, "you");
     } else if (keyRef.current) {
-      setStatus("Tap talk first to open Gemini Live, then type here anytime.");
+      setStatus("Tap Talk to open Gemini Live, then send again.");
     } else {
       void handleDemoGoal(text);
     }
@@ -1127,7 +1179,8 @@ export default function App() {
   };
 
   const runExample = (phrase: string) => {
-    setUserText(phrase);
+    setUserText("");
+    pushMessage("user", phrase);
     if (liveState === "live") {
       liveRef.current?.sendText(phrase);
       log(`You: “${phrase}”`, "you");
@@ -1136,653 +1189,733 @@ export default function App() {
     }
   };
 
+  const startNewChat = () => {
+    setMessages([]);
+    setUserText("");
+    setAgentText("");
+    setTyped("");
+    if (liveState === "off" && !demoListening) setStatus("Ready when you are.");
+    setActiveNav("new");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    composerRef.current?.focus();
+  };
+
+  const openSection = (id: string, scrollId?: string) => {
+    const el = document.getElementById(id);
+    if (el instanceof HTMLDetailsElement) el.open = true;
+    const target = scrollId ? document.getElementById(scrollId) : el;
+    target?.scrollIntoView({ behavior: "smooth", block: "start" });
+    setActiveNav(scrollId === "account" ? "account" : id);
+  };
+
   const connectedCount = servers.filter((s) => s.status === "connected" && !s.paused).length;
   const toolCount = toolCandidates().length;
+  const hasThread = messages.length > 0 || Boolean(userText.trim()) || Boolean(agentText.trim());
+  const activeWorking = listening || liveState === "connecting" || busy;
+  const topStatusLabel = listening ? "Listening" : liveState === "connecting" ? "Connecting" : busy ? "Working" : "";
+  const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant")?.text;
+  const showInlineStatus = Boolean(
+    status
+    && !activeWorking
+    && !pending
+    && status !== "Ready when you are."
+    && !status.startsWith("Paused.")
+    && !status.startsWith("Listening")
+    && !status.startsWith("Connecting")
+    && status !== lastAssistant
+  );
+  const memoryHint = !memory ? "On" : memory.settings.enabled ? "On (default)" : "Off";
+  const scheduleHint = !memory
+    ? "24/7 On"
+    : memory.settings.schedulesPaused
+      ? "Paused"
+      : memory.settings.cloud24 && !memory.settings.scheduling24ExplicitOff
+        ? "24/7 On"
+        : "Off";
+  const handsHint = connectedCount ? `${connectedCount} ready${toolCount ? ` · ${toolCount}` : ""}` : "Pair";
 
   return (
-    <div className="app">
-      <header className="topbar">
-        <div className="logo">
-          <div className="logo-mark" aria-hidden><span /><span /></div>
-          <div>
-            <h1>Starfall</h1>
-          </div>
-        </div>
-        <div className="row">
-          <span className="top-status">{listening ? "Listening…" : busy ? "Working…" : ""}</span>
-          {!installed && installEvent && (
-            <button className="btn small" onClick={() => { void installEvent.prompt(); void installEvent.userChoice.then(() => setInstallEvent(null)); }}>
-              Install
-            </button>
-          )}
-          
-        </div>
-      </header>
-
-      {updateReady && (
-        <div className="banner" role="status">Update ready.
-          <button className="btn small" onClick={() => window.location.reload()}>Refresh</button>
-        </div>
-      )}
-      {!installed && !installEvent && isIos() && (
-        <div className="banner">iPhone: Share → Add to Home Screen.</div>
-      )}
-
-      <section className="card hero" aria-label="Talk to Starfall Agent">
-        {!userText && !agentText && (
-          <img className="empty-art" src={emptyArt} alt="" width={720} height={518} decoding="async" />
-        )}
-        <p className="status-line" role="status" aria-live="polite">
-          <span className={`status-dot ${listening ? "listening" : ""} ${busy || liveState === "connecting" ? "busy" : ""}`} aria-hidden />
-          {status}
-        </p>
-        {!userText && (
-          <div className="example-row" role="group" aria-label="Try saying">
-            {["Open WhatsApp on my phone", "Tomorrow 7pm remind me to call home", "What can you do?"].map((phrase) => (
-              <button key={phrase} className="example-chip" onClick={() => runExample(phrase)}>
-                “{phrase}”
-              </button>
-            ))}
-          </div>
-        )}
-        {userText && (
-          <div className="transcript" aria-live="polite">{userText}</div>
-        )}
-        {agentText && (
-          <div className="transcript" style={{ marginTop: 8 }} aria-live="polite">
-            <span className="mono">Starfall: </span>{agentText}
-          </div>
-        )}
-        <div className="composer">
-          <input type="text" value={typed} placeholder="Message…"
-            onChange={(e) => setTyped(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") sendTyped(); }}
-            aria-label="Message" />
-          {listening || liveState === "connecting"
-            ? <button className="btn talk" onClick={stopTalking} aria-label="Stop">■</button>
-            : typed.trim()
-              ? <button className="btn talk" onClick={sendTyped} aria-label="Send">↑</button>
-              : <button className="btn talk" onClick={startTalking}>Talk</button>}
-        </div>
-        {pending && (
-          <div className="row" style={{ marginTop: 12, justifyContent: "center" }}>
-            <span>Allow <strong>{pending.tool.replaceAll("_", " ")}</strong> on {pending.server.name}?</span>
-            <button className="btn small" onClick={() => void confirmPending()}>Allow</button>
-            <button className="btn ghost small" onClick={cancelPending}>Cancel</button>
-          </div>
-        )}
-      </section>
-
-      {(!github?.user || !keyReady || connectedCount === 0) && (
-        <nav className="setup-strip" aria-label="Quick setup">
-          {!github?.user && github?.configured && (
-            <a className="setup-step" href="/api/auth/github">
-              <strong>Sign in with GitHub</strong><span>Memory + 24/7 on</span>
-            </a>
-          )}
-          {!keyReady && (
-            <a className="setup-step" href="#key" onClick={() => { const el = document.getElementById("key") as HTMLDetailsElement | null; if (el) el.open = true; }}>
-              <strong>Free key</strong><span>Paste once</span>
-            </a>
-          )}
+    <div className="shell">
+      <aside className="rail" aria-label="Workspace navigation">
+        <button className={`rail-item ${activeNav === "new" ? "active" : ""}`} onClick={startNewChat}>
+          <svg className="rail-icon" viewBox="0 0 24 24" aria-hidden>
+            <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
+          <span>New</span>
+        </button>
+        <nav className="rail-nav" aria-label="Sections">
+          <a className={`rail-item ${activeNav === "hands" ? "active" : ""}`} href="#hands"
+            onClick={(e) => { e.preventDefault(); openSection("hands"); }}>
+            <svg className="rail-icon" viewBox="0 0 24 24" aria-hidden>
+              <path d="M9 11V5a1.5 1.5 0 0 1 3 0v5m0-1V4a1.5 1.5 0 0 1 3 0v6m0-1V6a1.5 1.5 0 0 1 3 0v8a5 5 0 0 1-5 5h-1.5a5 5 0 0 1-4.2-2.3L5.6 14a1.5 1.5 0 0 1 2.4-1.8L9 13.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span>Hands</span>
+          </a>
+          <a className={`rail-item ${activeNav === "memory" ? "active" : ""}`} href="#memory"
+            onClick={(e) => { e.preventDefault(); openSection("memory"); }}>
+            <svg className="rail-icon" viewBox="0 0 24 24" aria-hidden>
+              <path d="M4 6.5A2.5 2.5 0 0 1 6.5 4H11a3 3 0 0 1 3 3v12a2.5 2.5 0 0 0-2.5-2.5H6.5A2.5 2.5 0 0 0 4 19Zm16 0A2.5 2.5 0 0 0 17.5 4H14v15h.5a2.5 2.5 0 0 1 2.5-2.5h.5A2.5 2.5 0 0 1 20 19Z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+            </svg>
+            <span>Memory</span>
+          </a>
+          <a className={`rail-item ${activeNav === "schedules" ? "active" : ""}`} href="#schedules"
+            onClick={(e) => { e.preventDefault(); openSection("schedules"); }}>
+            <svg className="rail-icon" viewBox="0 0 24 24" aria-hidden>
+              <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
+              <path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span>Schedules</span>
+          </a>
         </nav>
-      )}
-
-
-      <div className="grid">
-        <details className="card section more-area" aria-label="Voice">
-          <summary><span>Voice</span></summary>
-        <div className="row" style={{ justifyContent: "center", marginTop: 12 }}>
-          <label className="mono">Voice
-            <select value={voice} disabled={listening} aria-label="Live voice"
-              onChange={(e) => { setVoice(e.target.value); try { localStorage.setItem("starfall-voice", e.target.value); } catch { /* private mode */ } }} style={{ marginLeft: 6 }}>
-              {LIVE_VOICES.map((v) => <option key={v} value={v}>{v}</option>)}
-            </select>
-          </label>
-          <label className="mono">Thinking
-            <select value={thinking} disabled={listening} aria-label="Thinking level"
-              onChange={(e) => { setThinking(e.target.value as ThinkingLevel); try { localStorage.setItem("starfall-thinking", e.target.value); } catch { /* private mode */ } }} style={{ marginLeft: 6 }}>
-              <option value="MINIMAL">Fast (MINIMAL)</option>
-              <option value="LOW">Deep (LOW, background)</option>
-            </select>
-          </label>
+        <div className="rail-bottom">
+          <a className={`rail-item ${activeNav === "account" ? "active" : ""}`} href="#account"
+            onClick={(e) => { e.preventDefault(); openSection("memory", "account"); }}>
+            <svg className="rail-icon" viewBox="0 0 24 24" aria-hidden>
+              <circle cx="12" cy="8.5" r="3.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
+              <path d="M5.5 19a6.5 6.5 0 0 1 13 0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            </svg>
+            <span>Account</span>
+          </a>
         </div>
-        <p className="mono" style={{ textAlign: "center", marginTop: 10 }}>
-          {liveState === "live" && <>{liveAuth}{usageTokens > 0 && <> · {usageTokens} tokens</>} · </>}
-          Keep screen on while talking. Fast-brain checks: {cycles}.
-        </p>
-        </details>
-        <div className="stack">
-          <details className="card section" id="key" aria-label="Free voice key">
-            <summary><span>Free voice key</span><span className="pill">{keyReady ? "saved" : "paste once"}</span></summary>
-            <p className="sub">
-              Paste once. Saved encrypted here, sent only to Google. No key? Demo works.
-              <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Get free key</a>
-            </p>
-            <p className="mono" style={{ marginTop: 8 }}>
-              Free Gemini key: $0, but Google may use free-tier data to improve its products. Paid key: Google does not use that data to improve its products.
-            </p>
-            {keyReady ? (
-              <>
-                <p className="status">Saved · <span className="ok">{keyMask}</span></p>
-                <div className="row" style={{ marginTop: 8 }}>
-                  <button className="btn ghost small" onClick={() => void removeKey()}>Remove key</button>
-                </div>
-              </>
-            ) : (
-              <div className="row">
-                <input type="password" value={keyInput} placeholder="Paste your Gemini key…"
-                  onChange={(e) => setKeyInput(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter") void saveKey(); }}
-                  aria-label="Gemini API key" autoComplete="off" />
-                <button className="btn" disabled={keyBusy} onClick={() => void saveKey()}>{keyBusy ? "Checking…" : "Save key"}</button>
-              </div>
-            )}
-            {keyMsg && <p className="mono" style={{ marginTop: 8 }}>{keyMsg}</p>}
-          </details>
+      </aside>
 
+      <div className="app">
+        <header className="topbar">
+          <div className="logo">
+            <div className="logo-mark" aria-hidden><span /><span /></div>
+            <h1 className="brand-name">Starfall Agent</h1>
+          </div>
+          <div className="topbar-right">
+            {topStatusLabel && (
+              <span className="top-status" role="status" aria-live="polite">
+                <span className={`status-dot ${listening ? "listening" : "busy"}`} aria-hidden />
+                {topStatusLabel}
+              </span>
+            )}
+            {!installed && installEvent && (
+              <button className="btn ghost small" onClick={() => { void installEvent.prompt(); void installEvent.userChoice.then(() => setInstallEvent(null)); }}>
+                Install
+              </button>
+            )}
+            {github?.user ? (
+              <a className="top-avatar" href="#account"
+                aria-label={`Account: ${github.user.login}`}
+                onClick={(e) => { e.preventDefault(); openSection("memory", "account"); }}>
+                {github.user.avatar
+                  ? <img src={github.user.avatar} alt="" width={28} height={28} />
+                  : <span>{github.user.login.slice(0, 1).toUpperCase()}</span>}
+              </a>
+            ) : github?.configured ? (
+              <a className="top-link" href="/api/auth/github">Sign in</a>
+            ) : null}
+          </div>
+        </header>
 
-          <details className="card section" id="memory" aria-label="Memory">
-            <summary><span>Memory</span><span className="pill">On (default)</span></summary>
-            <p className="sub">
-              On for every GitHub account. Remembers what helps. Turn off anytime.
-            </p>
-            {!memory ? <p className="mono">Loading memory…</p> : (
-              <>
-                <div className="row" role="group" aria-label="Memory switches">
-                  <button className={`btn small ${memory.settings.enabled ? "" : "ghost"}`}
-                    aria-pressed={memory.settings.enabled}
-                    onClick={() => void saveMemorySettings({ ...memory.settings, enabled: !memory.settings.enabled }).then(touchMemory)}>
-                    Memory {memory.settings.enabled ? "on" : "off"}
-                  </button>
-                  <button className={`btn small ${memory.settings.cloudEnabled && !memory.settings.cloudMemoryExplicitOff ? "" : "ghost"}`}
-                    aria-pressed={memory.settings.cloudEnabled && !memory.settings.cloudMemoryExplicitOff}
-                    onClick={() => {
-                      const on = !(memory.settings.cloudEnabled && !memory.settings.cloudMemoryExplicitOff);
-                      void saveMemorySettings({
-                        ...memory.settings, cloudEnabled: on, cloudMemoryExplicitOff: !on,
-                      }).then((state) => { applyMemory(state); if (on) queueCloudSync(); });
-                    }}>
-                    Cloud {memory.settings.cloudEnabled && !memory.settings.cloudMemoryExplicitOff ? "on" : "off"}
-                  </button>
-                  <button className={`btn small ${memory.settings.autoSave ? "" : "ghost"}`}
-                    aria-pressed={memory.settings.autoSave}
-                    onClick={() => void saveMemorySettings({ ...memory.settings, autoSave: !memory.settings.autoSave }).then(touchMemory)}>
-                    Auto-remember
-                  </button>
-                  <span className="pill"><strong>{visibleRecords(memory.records).length}</strong> memories</span>
-                  {memory.settings.pendingSync && <span className="pill">cloud sync pending</span>}
-                </div>
-                <p className="mono" style={{ marginTop: 8 }}>
-                  No secrets or transcripts saved. Account memory is server-encrypted, not end-to-end. Sync code adds an end-to-end copy.
-                </p>
-                {lastSavedId && visibleRecords(memory.records).some((r) => r.id === lastSavedId) && (
-                  <div className="row" style={{ marginTop: 8 }}>
-                    <span className="pill">just remembered</span>
-                    <button className="btn ghost small" onClick={() => {
-                      void deleteMemory(lastSavedId).then(touchMemory);
-                      setLastSavedId(null);
-                    }}>Undo</button>
-                  </div>
-                )}
-                <div className="row" style={{ marginTop: 10 }}>
-                  <select value={newMemKind} aria-label="Memory kind"
-                    onChange={(e) => setNewMemKind(e.target.value as MemoryKind)}>
-                    {MEMORY_KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
-                  </select>
-                  <input type="text" value={newMemText} placeholder="Remember that…"
-                    aria-label="New memory"
-                    onChange={(e) => setNewMemText(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && newMemText.trim()) {
-                        void saveFact(newMemKind, newMemText).then(() => setNewMemText(""));
-                      }
-                    }} />
-                  <button className="btn ghost small" onClick={() => {
-                    if (newMemText.trim()) void saveFact(newMemKind, newMemText).then(() => setNewMemText(""));
-                  }}>Remember</button>
-                </div>
-                <div className="tool-list" style={{ maxHeight: 260 }}>
-                  {visibleRecords(memory.records).map((r) => (
-                    <div className="mcp-server" key={r.id} style={{ marginBottom: 6, padding: 10 }}>
-                      <div className="row" style={{ justifyContent: "space-between" }}>
-                        <span className="pill">{MEMORY_KINDS.find((k) => k.id === r.kind)?.label ?? r.kind}</span>
-                        <span className="mono">{r.source}</span>
-                      </div>
-                      {editMemId === r.id ? (
-                        <div className="row" style={{ marginTop: 6 }}>
-                          <input type="text" value={editMemText} aria-label="Edit memory"
-                            onChange={(e) => setEditMemText(e.target.value)} />
-                          <button className="btn small" onClick={() => {
-                            void updateMemory(r.id, editMemText).then(touchMemory);
-                            setEditMemId(null);
-                          }}>Save</button>
-                          <button className="btn ghost small" onClick={() => setEditMemId(null)}>Cancel</button>
-                        </div>
-                      ) : (
-                        <>
-                          <p style={{ margin: "6px 0" }}>{r.text}</p>
-                          <div className="row">
-                            <button className="btn ghost small" onClick={() => { setEditMemId(r.id); setEditMemText(r.text); }}>Edit</button>
-                            <button className="btn ghost small" onClick={() => void deleteMemory(r.id).then(touchMemory)}>Forget</button>
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  ))}
-                  {visibleRecords(memory.records).length === 0 && (
-                    <p className="mono">Nothing saved yet.</p>
-                  )}
-                </div>
-                <h3 style={{ fontSize: 13, margin: "14px 0 4px" }}>Account</h3>
-                <p className="sub">
-                  {github?.user
-                    ? `Signed in as ${github.user.login}. Memory and schedules follow you. Quiet 9:30 PM–6:30 AM.`
-                    : github?.configured
-                      ? "Sign in to sync memory and schedules. This device works either way."
-                      : "GitHub sign-in is not set up here. This device still works."}
-                </p>
-                <div className="row">
-                  {github?.user ? (
-                    <>
-                      <button className="btn ghost small" onClick={() => void fetch("/api/auth/logout", { method: "POST" }).then(() => setGithub({ configured: true, user: null }))}>Sign out</button>
-                      <button className="btn ghost small" disabled={syncBusy} onClick={() => {
-                        setSyncBusy(true);
-                        void syncAccountMemory()
-                          .then((r) => { applyMemory(r.state); setSyncMsg(r.message); })
-                          .catch((err) => setSyncMsg(err instanceof Error ? err.message : "Account sync failed."))
-                          .finally(() => setSyncBusy(false));
-                      }}>Sync now</button>
-                      {!confirmDeleteAccount
-                        ? <button className="btn ghost small" onClick={() => setConfirmDeleteAccount(true)}>Delete account data</button>
-                        : (<>
-                            <span className="pill">Delete cloud memory + schedules?</span>
-                            <button className="btn small" onClick={() => {
-                              void deleteAccountData()
-                                .then(async () => {
-                                  setConfirmDeleteAccount(false);
-                                  const cur = memoryRef.current;
-                                  if (cur) applyMemory(await saveMemorySettings({
-                                    ...cur.settings, cloudEnabled: false, cloudMemoryExplicitOff: true,
-                                    cloud24: false, scheduling24ExplicitOff: true,
-                                  }));
-                                  setSyncMsg("Cloud data deleted. Local memory stays.");
-                                  log("Account cloud data deleted by you.", "account");
-                                })
-                                .catch((err) => setSyncMsg(err instanceof Error ? err.message : "Delete failed."));
-                            }}>Yes, delete</button>
-                            <button className="btn ghost small" onClick={() => setConfirmDeleteAccount(false)}>Keep my data</button>
-                          </>)}
-                    </>
-                  ) : github?.configured ? (
-                    <a className="btn small" href="/api/auth/github">Sign in with GitHub</a>
-                  ) : null}
-                </div>
-                <h3 style={{ fontSize: 13, margin: "14px 0 4px" }}>Sync code (optional)</h3>
-                <p className="sub">
-                  End-to-end copy only your devices can read.
-                </p>
-                <div className="row">
-                  <input type="password" value={syncCodeInput} placeholder="Paste sync code…"
-                    aria-label="Sync code" autoComplete="off"
-                    onChange={(e) => setSyncCodeInput(e.target.value)} />
-                </div>
-                <div className="row" style={{ marginTop: 8 }}>
-                  <button className="btn small" disabled={syncBusy} onClick={() => {
-                    const code = generateSyncCode();
-                    setSyncCodeInput(code);
-                    setSyncMsg(`Your sync code: ${code} — save it somewhere safe, then tap Sync now.`);
-                  }}>Generate</button>
-                  <button className="btn small" disabled={syncBusy} onClick={() => void doCloudSync()}>
-                    {syncBusy ? "Syncing…" : hasSyncCode && !syncCodeInput ? "Sync now" : "Join + sync"}
-                  </button>
-                  {hasSyncCode && (
-                    <button className="btn ghost small" disabled={syncBusy} onClick={() => {
-                      void (async () => {
-                        const secret = await loadSyncSecret();
-                        if (secret) await deleteCloudMemory(secret, { github: Boolean(github?.user) }).catch(() => {});
-                        await removeSyncSecret();
-                        setHasSyncCode(false);
-                        const cur = memoryRef.current;
-                        if (cur) applyMemory(await saveMemorySettings({ ...cur.settings, pendingSync: false }));
-                        setSyncMsg("Sync-code copy deleted.");
-                      })();
-                    }}>Forget cloud copy</button>
-                  )}
-                </div>
-                {memory.settings.lastSyncAt && (
-                  <p className="mono" style={{ marginTop: 6 }}>
-                    Last sync: {new Date(memory.settings.lastSyncAt).toLocaleString()}
-                  </p>
-                )}
-                <h3 style={{ fontSize: 13, margin: "14px 0 4px" }}>File + MCP memory</h3>
-                <div className="row">
-                  <button className="btn ghost small" onClick={exportMemoryFile}>Export</button>
-                  <label className="btn ghost small" style={{ display: "inline-flex", alignItems: "center" }}>
-                    Import
-                    <input type="file" accept="application/json,.json" style={{ display: "none" }}
-                      aria-label="Import memory file"
-                      onChange={(e) => { const f = e.target.files?.[0]; if (f) void importMemoryFile(f); e.target.value = ""; }} />
-                  </label>
-                </div>
-                <div className="row" style={{ marginTop: 8 }}>
-                  <select value={memory.settings.syncServerId} aria-label="MCP memory server"
-                    onChange={(e) => void saveMemorySettings({ ...memory.settings, syncServerId: e.target.value }).then(touchMemory)}>
-                    <option value="">No MCP memory server</option>
-                    {servers.filter((x) => hasMemoryTools(x)).map((x) => (
-                      <option key={x.id} value={x.id}>{x.name}</option>
-                    ))}
-                  </select>
-                  <button className={`btn small ${memory.settings.syncRead ? "" : "ghost"}`} aria-pressed={memory.settings.syncRead}
-                    onClick={() => void saveMemorySettings({ ...memory.settings, syncRead: !memory.settings.syncRead }).then(touchMemory)}>MCP read</button>
-                  <button className={`btn small ${memory.settings.syncWrite ? "" : "ghost"}`} aria-pressed={memory.settings.syncWrite}
-                    onClick={() => void saveMemorySettings({ ...memory.settings, syncWrite: !memory.settings.syncWrite }).then(touchMemory)}>MCP write</button>
-                </div>
-                <div className="row" style={{ marginTop: 8 }}>
-                  <button className="btn ghost small" disabled={syncBusy} onClick={() => void syncMcpMemory("pull")}>Pull from MCP</button>
-                  <button className="btn ghost small" disabled={syncBusy} onClick={() => void syncMcpMemory("push")}>Push to MCP</button>
-                </div>
-                {syncMsg && <p className="mono" style={{ marginTop: 8 }} role="status">{syncMsg}</p>}
-                <div className="row" style={{ marginTop: 12 }}>
-                  {!confirmForgetAll
-                    ? <button className="btn ghost small" onClick={() => setConfirmForgetAll(true)}>Forget everything</button>
-                    : (<>
-                        <span className="pill">Forget all memories?</span>
-                        <button className="btn small" onClick={() => {
-                          void forgetEverything().then(touchMemory);
-                          setConfirmForgetAll(false);
-                          log("Forgot everything. The forget syncs to cloud too.", "memory");
-                        }}>Yes, forget all</button>
-                        <button className="btn ghost small" onClick={() => setConfirmForgetAll(false)}>Keep my memory</button>
-                      </>)}
-                </div>
-              </>
-            )}
-          </details>
-        </div>
+        {updateReady && (
+          <div className="banner" role="status">Update ready.
+            <button className="btn small" onClick={() => window.location.reload()}>Refresh</button>
+          </div>
+        )}
+        {!installed && !installEvent && isIos() && (
+          <div className="banner">iPhone: Share → Add to Home Screen.</div>
+        )}
 
-        <div className="stack">
-
-          <details className="card section" id="schedules" aria-label="Schedules">
-            <summary><span>Schedules</span><span className="pill">24/7 On (default)</span></summary>
-            <p className="sub">
-              Say it plainly: “every weekday 9am open WhatsApp”. On for every GitHub account.
-            </p>
-            <p className="mono">
-              Runs in cloud about every 5 minutes, even when closed. Push needs permission. Risky steps ask first. Quiet 9:30 PM–6:30 AM.
-            </p>
-            {memory && (
-              <div className="row" style={{ marginTop: 8 }}>
-                <button className={`btn small ${memory.settings.cloud24 ? "" : "ghost"}`}
-                  aria-pressed={memory.settings.cloud24} disabled={cloud24Busy}
-                  onClick={() => void uploadAutomation(!memory.settings.cloud24)}>
-                  24/7 {memory.settings.cloud24 && !memory.settings.scheduling24ExplicitOff ? "on" : "off"}
-                </button>
-                <button className={`btn small ${memory.settings.cloudKeyVault ? "" : "ghost"}`}
-                  aria-pressed={memory.settings.cloudKeyVault}
-                  onClick={() => void saveMemorySettings({
-                    ...memory.settings, cloudKeyVault: !memory.settings.cloudKeyVault,
-                  }).then(touchMemory)}>
-                  Cloud key {memory.settings.cloudKeyVault ? "on" : "off"}
-                </button>
-              </div>
-            )}
-            {memory && (
-              <p className="mono" style={{ marginTop: 6 }}>
-                Cloud key lets the fast brain decide at night. Off = safe actions only.
-              </p>
-            )}
-            {cloud24Msg && <p className="mono" style={{ marginTop: 6 }} role="status">{cloud24Msg}</p>}
-            {!memory ? <p className="mono">Loading schedules…</p> : (
-              <>
-                <div className="row" style={{ marginTop: 8 }}>
-                  <button className={`btn small ${memory.settings.schedulesPaused ? "" : "ghost"}`}
-                    aria-pressed={memory.settings.schedulesPaused}
-                    onClick={() => void saveMemorySettings({ ...memory.settings, schedulesPaused: !memory.settings.schedulesPaused }).then(touchMemory)}>
-                    {memory.settings.schedulesPaused ? "Resume all" : "Pause all"}
-                  </button>
-                  <button className="btn ghost small" onClick={() => {
-                    if ("Notification" in window) void Notification.requestPermission();
-                  }}>Allow notifications</button>
-                </div>
-                <div className="row" style={{ marginTop: 10 }}>
-                  <input type="text" value={schedWords} placeholder="Every weekday 9am open WhatsApp…"
-                    aria-label="New schedule in plain words"
-                    onChange={(e) => setSchedWords(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && schedWords.trim()) {
-                        void createScheduleFromWords(schedWords).then((msg) => { log(msg, "schedule"); setSchedWords(""); });
-                      }
-                    }} />
-                  <button className="btn ghost small" onClick={() => {
-                    if (schedWords.trim()) void createScheduleFromWords(schedWords).then((msg) => { log(msg, "schedule"); setSchedWords(""); });
-                  }}>Set</button>
-                </div>
-                {pendingSchedRun && (
-                  <div className="row" style={{ marginTop: 10 }}>
-                    <span className="pill">Run <strong>{pendingSchedRun.actionText}</strong>?</span>
-                    <button className="btn small" onClick={() => {
-                      const run = pendingSchedRun;
-                      setPendingSchedRun(null);
-                      void runScheduleRef.current(run, true);
-                    }}>Allow</button>
-                    <button className="btn ghost small" onClick={() => setPendingSchedRun(null)}>Not now</button>
-                  </div>
-                )}
-                <div className="tool-list" style={{ maxHeight: 300, marginTop: 10 }}>
-                  {memory.schedules.filter((x) => !x.deleted).map((schedule) => (
-                    <div className="mcp-server" key={schedule.id} style={{ marginBottom: 6, padding: 10 }}>
-                      <div className="row" style={{ justifyContent: "space-between" }}>
-                        <strong>{schedule.title}</strong>
-                        <span className="pill">{schedule.kind === "event" ? "event" : schedule.recurrence}{schedule.enabled ? "" : " · paused"}</span>
-                      </div>
-                      <p style={{ margin: "6px 0" }}>{describeSchedule(schedule)}</p>
-                      <p className="mono">
-                        {schedule.kind === "time" && schedule.nextRunAt
-                          ? `Next: ${new Date(schedule.nextRunAt).toLocaleString()} (${schedule.timezone})`
-                          : schedule.kind === "event"
-                            ? `Checks every ${schedule.pollMinutes} min (24/7 cloud by default)`
-                            : "No next run"}
-                        {schedule.lastRunAt ? ` · last ran ${new Date(schedule.lastRunAt).toLocaleString()}` : ""}
-                      </p>
-                      <div className="row" style={{ marginTop: 6 }}>
-                        <button className="btn ghost small" onClick={() => void upsertSchedule({
-                          ...schedule, enabled: !schedule.enabled, updatedAt: Date.now(),
-                          nextRunAt: !schedule.enabled ? computeNextRun({ ...schedule, enabled: true }) : schedule.nextRunAt,
-                        })}>{schedule.enabled ? "Pause" : "Resume"}</button>
-                        <button className="btn ghost small" onClick={() => void upsertSchedule({
-                          ...schedule, nextRunAt: Date.now() + 30 * 60_000, updatedAt: Date.now(),
-                        })}>Snooze 30 min</button>
-                        <button className={`btn small ${schedule.trusted ? "" : "ghost"}`} aria-pressed={schedule.trusted}
-                          onClick={() => void upsertSchedule({ ...schedule, trusted: !schedule.trusted, updatedAt: Date.now() })}>
-                          Trusted routine
-                        </button>
-                        <button className={`btn small ${schedule.cloud !== false ? "" : "ghost"}`} aria-pressed={schedule.cloud !== false}
-                          onClick={() => void upsertSchedule({ ...schedule, cloud: schedule.cloud === false, updatedAt: Date.now() })}>
-                          Cloud{schedule.cloud !== false ? " on" : " off"}
-                        </button>
-                        <button className="btn ghost small" onClick={() => void runScheduleRef.current(schedule)}>Run now</button>
-                        <button className="btn ghost small" onClick={() => {
-                          setLastDeletedSchedule(schedule);
-                          void upsertSchedule({ ...schedule, deleted: true, enabled: false, updatedAt: Date.now() });
-                        }}>Delete</button>
-                      </div>
-                    </div>
-                  ))}
-                  {lastDeletedSchedule && (
-                  <div className="row" style={{ marginTop: 8 }}>
-                    <span className="pill">deleted “{lastDeletedSchedule.title}”</span>
-                    <button className="btn ghost small" onClick={() => {
-                      void upsertSchedule({ ...lastDeletedSchedule, deleted: false, updatedAt: Date.now() });
-                      setLastDeletedSchedule(null);
-                    }}>Undo</button>
-                  </div>
-                )}
-                {memory.schedules.filter((x) => !x.deleted).length === 0 && (
-                    <p className="mono">No schedules yet.</p>
-                  )}
-                </div>
-                <details className="more">
-                  <summary>When something happens</summary>
-                <p className="sub">
-                  Pick a read tool. Starfall checks, then acts. Risky steps ask first.
-                </p>
-                <div className="row">
-                  <select value={eventServerId} aria-label="Event server"
-                    onChange={(e) => { setEventServerId(e.target.value); setEventTool(""); }}>
-                    <option value="">Choose paired hand…</option>
-                    {servers.filter((x) => x.status === "connected").map((x) => (
-                      <option key={x.id} value={x.id}>{x.name}</option>
-                    ))}
-                  </select>
-                  <select value={eventTool} aria-label="Event tool"
-                    onChange={(e) => setEventTool(e.target.value)}>
-                    <option value="">Choose read tool…</option>
-                    {(servers.find((x) => x.id === eventServerId)?.tools ?? [])
-                      .filter((t) => t.scope === "read" && t.allowed)
-                      .map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
-                  </select>
-                </div>
-                <div className="row" style={{ marginTop: 6 }}>
-                  <input type="text" value={eventCondition} placeholder="When… new mail from my bank"
-                    aria-label="Event condition" onChange={(e) => setEventCondition(e.target.value)} />
-                </div>
-                <div className="row" style={{ marginTop: 6 }}>
-                  <input type="text" value={eventAction} placeholder="Then… remind me to check it"
-                    aria-label="Event action" onChange={(e) => setEventAction(e.target.value)} />
-                  <button className="btn ghost small" onClick={() => {
-                    if (!eventServerId || !eventTool || !eventCondition.trim() || !eventAction.trim()) {
-                      log("Event schedule needs a hand, a read tool, a when, and a then.", "schedule");
-                      return;
-                    }
-                    void upsertSchedule(makeEventSchedule({
-                      title: eventAction.trim(), actionText: eventAction.trim(),
-                      serverId: eventServerId, tool: eventTool,
-                      condition: eventCondition.trim(), pollMinutes: 15,
-                    })).then(() => {
-                      log(`Event schedule set: when ${eventCondition.trim()} — ${eventAction.trim()}`, "schedule");
-                      setEventCondition(""); setEventAction("");
-                    });
-                  }}>Set</button>
-                </div>
-                </details>
-                <p className="mono" style={{ marginTop: 8 }}>
-                  Device timezone. Risky runs ask unless Trusted.
-                </p>
-              </>
-            )}
-          </details>
-          <details className="card section" id="hands" aria-label="Hands">
-            <summary><span>Hands</span><span className="pill">{connectedCount ? `${connectedCount} ready` : "pair phone"}</span></summary>
-            <p className="sub">
-              Phone, PC, or browser. Paste address, tap Pair. Safe actions on; risky ask first.
-            </p>
-            {servers.map((server) => (
-              <div className="mcp-server" key={server.id}>
-                <div className="row" style={{ justifyContent: "space-between" }}>
-                  <strong>{server.name}</strong>
-                  <span className="pill">{server.paused ? "paused" : server.status}{server.route ? ` · ${server.route}` : ""}</span>
-                </div>
-                <p className="mono">{server.note}</p>
-                <div className="row">
-                  <input type="text" value={server.url} placeholder="Paste hands address…"
-                    aria-label={`${server.name} address`}
-                    onChange={(e) => updateServer(server.id, { url: e.target.value })}
-                    onPaste={(e) => {
-                      const pasted = e.clipboardData.getData("text").trim();
-                      if (pasted.startsWith("https://")) {
-                        e.preventDefault();
-                        const next = { ...server, url: pasted };
-                        updateServer(server.id, { url: pasted });
-                        window.setTimeout(() => void testMcp(next), 50);
-                      }
-                    }} />
-                </div>
-                <div className="row" style={{ marginTop: 6 }}>
-                  <input type="password" value={server.token} placeholder="Pairing code (if it has one)"
-                    aria-label={`${server.name} pairing token`} autoComplete="off"
-                    onChange={(e) => updateServer(server.id, { token: e.target.value })} />
-                </div>
-                <details className="more">
-                  <summary>Advanced</summary>
-                <div className="row" style={{ marginTop: 6 }}>
-                  <input type="text" value={server.headers} placeholder="Extra headers (optional)"
-                    aria-label={`${server.name} custom headers`} autoComplete="off"
-                    onChange={(e) => updateServer(server.id, { headers: e.target.value })} />
-                </div>
-                <div className="row" style={{ marginTop: 6 }}>
-                  <input type="text" value={server.proxyUrl} placeholder="Proxy (optional)"
-                    aria-label={`${server.name} proxy`} autoComplete="off"
-                    onChange={(e) => updateServer(server.id, { proxyUrl: e.target.value })} />
-                </div>
-                <div className="row" style={{ marginTop: 8 }} role="group" aria-label={`${server.name} scopes`}>
-                  {ALL_SCOPES.map((scope: McpScope) => (
-                    <button key={scope} className={`btn small ${server.scopes.includes(scope) ? "" : "ghost"}`}
-                      aria-pressed={server.scopes.includes(scope)}
-                      onClick={() => updateServer(server.id, {
-                        scopes: server.scopes.includes(scope)
-                          ? server.scopes.filter((x) => x !== scope)
-                          : [...server.scopes, scope],
-                      })}>
-                      {scope}
+        <main className="main-stage">
+          <section className={`thread-area ${hasThread ? "has-thread" : "is-empty"}`} aria-label="Conversation">
+            {!hasThread ? (
+              <div className="empty-state">
+                <img className="empty-art" src={emptyArt} alt="" width={720} height={518} decoding="async" />
+                <h2 className="empty-title">What should I do?</h2>
+                <div className="example-row" role="group" aria-label="Suggested prompts">
+                  {["Open WhatsApp on my phone", "Tomorrow 7pm remind me to call home", "What can you do?"].map((phrase) => (
+                    <button key={phrase} className="example-chip" onClick={() => runExample(phrase)}>
+                      {phrase}
                     </button>
                   ))}
                 </div>
-                </details>
-                <div className="row" style={{ marginTop: 8 }}>
-                  <button className="btn small" onClick={() => void testMcp(server)}>Pair</button>
-                  <button className="btn ghost small" onClick={() => {
-                    void startOAuth(server.id, server.url).catch((err) =>
-                      log(err instanceof Error ? err.message : "OAuth unavailable", "mcp"));
-                  }}>Sign in instead</button>
-                  <button className="btn ghost small" onClick={() => updateServer(server.id, { paused: !server.paused })}>
-                    {server.paused ? "Unpause" : "Pause"}
-                  </button>
-                  <button className="btn ghost small" onClick={() => {
-                    void disconnectMcp(server.id);
-                    setServers((list) => list.filter((x) => x.id !== server.id));
-                    log(`${server.name} unpaired (revoked).`, "mcp");
-                  }}>Unpair</button>
-                </div>
-                {server.tools.length > 0 && (
-                  <details className="more">
-                    <summary>{server.tools.length} actions</summary>
-                  <div className="tool-list">
-                    {server.tools.map((tool) => (
-                      <label key={tool.name} className="tool-row">
-                        <input type="checkbox" checked={tool.allowed}
-                          onChange={(e) => updateServer(server.id, {
-                            tools: server.tools.map((t) => t.name === tool.name ? { ...t, allowed: e.target.checked } : t),
-                          })} />
-                        <span className="mono">{tool.name}</span>
-                        <span className="pill">{tool.scope}{isDestructive(tool.scope) ? " · confirms" : ""}</span>
-                      </label>
-                    ))}
+              </div>
+            ) : (
+              <div className="thread" role="log" aria-live="polite">
+                {messages.map((m) => (
+                  <div key={m.id} className={`msg ${m.role}`}>
+                    {m.text}
                   </div>
-                  </details>
+                ))}
+                {userText.trim() && (
+                  <div className="msg user streaming">{userText}</div>
+                )}
+                {agentText.trim() && (
+                  <div className="msg assistant streaming">{agentText}</div>
                 )}
               </div>
-            ))}
-            <button className="btn ghost small" onClick={() => setServers((list) => [...list, newMcpServer()])}>
-              + Add other hands
-            </button>
-            <details className="more">
-              <summary>For builders</summary>
-            <p className="mono" style={{ marginTop: 8 }}>
-              Decision 2 + Gemini 4 Live + MCP client/host + scheduling + GitHub OAuth + cloud memory = Starfall. Other agents: /api/mcp-server.
-            </p>
-            </details>
-          </details>
+            )}
 
-          <details className="card section" id="recent" aria-label="Activity">
-            <summary><span>Activity</span></summary>
-            <ul className="feed">
-              {feed.map((f) => (
-                <li key={f.id}>{f.text} <span className="src">· {f.source} · {f.at}</span></li>
+            {showInlineStatus && (
+              <p className={`inline-status ${/^Could not/i.test(status) ? "is-error" : ""}`} role="status" aria-live="polite">
+                {status}
+              </p>
+            )}
+
+            {pending && (
+              <div className="confirm-bar" role="alert">
+                <span>Allow <strong>{pending.tool.replaceAll("_", " ")}</strong> on {pending.server.name}?</span>
+                <div className="row">
+                  <button className="btn small" onClick={() => void confirmPending()}>Allow</button>
+                  <button className="btn ghost small" onClick={cancelPending}>Cancel</button>
+                </div>
+              </div>
+            )}
+            <div ref={threadEndRef} />
+          </section>
+
+          <div className="composer-wrap">
+            <div className="composer">
+              <textarea
+                ref={composerRef}
+                rows={1}
+                value={typed}
+                placeholder="Message…"
+                onChange={(e) => setTyped(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    sendTyped();
+                  }
+                }}
+                aria-label="Message"
+              />
+              {activeWorking ? (
+                <button className="btn composer-btn is-stop" onClick={stopActive} aria-label="Stop">
+                  <span className="stop-square" aria-hidden />
+                </button>
+              ) : typed.trim() ? (
+                <button className="btn composer-btn is-send" onClick={sendTyped} aria-label="Send">
+                  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden>
+                    <path d="M12 19V5m0 0-6 6m6-6 6 6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </button>
+              ) : (
+                <button className="btn composer-btn is-talk" onClick={startTalking}>
+                  Talk
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="rows" aria-label="Settings">
+            <details className="section" id="hands" aria-label="Hands">
+              <summary><span>Hands</span><span className="summary-meta">{handsHint}</span></summary>
+              <p className="sub">
+                Paste an address and tap Pair. Safe actions run; risky ask first.
+              </p>
+              {servers.map((server) => (
+                <div className="mcp-server" key={server.id}>
+                  <div className="row" style={{ justifyContent: "space-between" }}>
+                    <strong>{server.name}</strong>
+                    <span className="pill">{server.paused ? "paused" : server.status}{server.route ? ` · ${server.route}` : ""}</span>
+                  </div>
+                  <p className="mono">{server.note}</p>
+                  <div className="row">
+                    <input type="text" value={server.url} placeholder="Paste hands address…"
+                      aria-label={`${server.name} address`}
+                      onChange={(e) => updateServer(server.id, { url: e.target.value })}
+                      onPaste={(e) => {
+                        const pasted = e.clipboardData.getData("text").trim();
+                        if (pasted.startsWith("https://")) {
+                          e.preventDefault();
+                          const next = { ...server, url: pasted };
+                          updateServer(server.id, { url: pasted });
+                          window.setTimeout(() => void testMcp(next), 50);
+                        }
+                      }} />
+                  </div>
+                  <div className="row" style={{ marginTop: 6 }}>
+                    <input type="password" value={server.token} placeholder="Pairing code (if needed)"
+                      aria-label={`${server.name} pairing token`} autoComplete="off"
+                      onChange={(e) => updateServer(server.id, { token: e.target.value })} />
+                  </div>
+                  <details className="more">
+                    <summary>Advanced</summary>
+                    <div className="row" style={{ marginTop: 6 }}>
+                      <input type="text" value={server.headers} placeholder="Extra headers (optional)"
+                        aria-label={`${server.name} custom headers`} autoComplete="off"
+                        onChange={(e) => updateServer(server.id, { headers: e.target.value })} />
+                    </div>
+                    <div className="row" style={{ marginTop: 6 }}>
+                      <input type="text" value={server.proxyUrl} placeholder="Proxy (optional)"
+                        aria-label={`${server.name} proxy`} autoComplete="off"
+                        onChange={(e) => updateServer(server.id, { proxyUrl: e.target.value })} />
+                    </div>
+                    <div className="row" style={{ marginTop: 8 }} role="group" aria-label={`${server.name} scopes`}>
+                      {ALL_SCOPES.map((scope: McpScope) => (
+                        <button key={scope} className={`btn small ${server.scopes.includes(scope) ? "" : "ghost"}`}
+                          aria-pressed={server.scopes.includes(scope)}
+                          onClick={() => updateServer(server.id, {
+                            scopes: server.scopes.includes(scope)
+                              ? server.scopes.filter((x) => x !== scope)
+                              : [...server.scopes, scope],
+                          })}>
+                          {scope}
+                        </button>
+                      ))}
+                    </div>
+                  </details>
+                  <div className="row" style={{ marginTop: 8 }}>
+                    <button className="btn small" onClick={() => void testMcp(server)}>Pair</button>
+                    <button className="btn ghost small" onClick={() => {
+                      void startOAuth(server.id, server.url).catch((err) =>
+                        log(err instanceof Error ? err.message : "OAuth unavailable", "mcp"));
+                    }}>Sign in instead</button>
+                    <button className="btn ghost small" onClick={() => updateServer(server.id, { paused: !server.paused })}>
+                      {server.paused ? "Unpause" : "Pause"}
+                    </button>
+                    <button className="btn ghost small" onClick={() => {
+                      void disconnectMcp(server.id);
+                      setServers((list) => list.filter((x) => x.id !== server.id));
+                      log(`${server.name} unpaired (revoked).`, "mcp");
+                    }}>Unpair</button>
+                  </div>
+                  {server.tools.length > 0 && (
+                    <details className="more">
+                      <summary>{server.tools.length} actions</summary>
+                      <div className="tool-list">
+                        {server.tools.map((tool) => (
+                          <label key={tool.name} className="tool-row">
+                            <input type="checkbox" checked={tool.allowed}
+                              onChange={(e) => updateServer(server.id, {
+                                tools: server.tools.map((t) => t.name === tool.name ? { ...t, allowed: e.target.checked } : t),
+                              })} />
+                            <span className="mono">{tool.name}</span>
+                            <span className="pill">{tool.scope}{isDestructive(tool.scope) ? " · confirms" : ""}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </details>
+                  )}
+                </div>
               ))}
-            </ul>
-          </details>
-        </div>
+              <button className="btn ghost small" onClick={() => setServers((list) => [...list, newMcpServer()])}>
+                + Add hands
+              </button>
+              <details className="more">
+                <summary>For builders</summary>
+                <p className="mono" style={{ marginTop: 8 }}>
+                  Decision 2 + Gemini 4 Live + MCP client/host + scheduling + GitHub OAuth + cloud memory. Endpoint: /api/mcp-server.
+                </p>
+              </details>
+            </details>
+
+            <details className="section" id="memory" aria-label="Memory">
+              <summary><span>Memory</span><span className="summary-meta">{memoryHint}</span></summary>
+              <p className="sub">
+                Remembers helpful context; turn off anytime.
+              </p>
+              {!memory ? <p className="mono">Loading memory…</p> : (
+                <>
+                  <div className="row" role="group" aria-label="Memory switches">
+                    <button className={`btn small ${memory.settings.enabled ? "" : "ghost"}`}
+                      aria-pressed={memory.settings.enabled}
+                      onClick={() => void saveMemorySettings({ ...memory.settings, enabled: !memory.settings.enabled }).then(touchMemory)}>
+                      Memory {memory.settings.enabled ? "on" : "off"}
+                    </button>
+                    <button className={`btn small ${memory.settings.cloudEnabled && !memory.settings.cloudMemoryExplicitOff ? "" : "ghost"}`}
+                      aria-pressed={memory.settings.cloudEnabled && !memory.settings.cloudMemoryExplicitOff}
+                      onClick={() => {
+                        const on = !(memory.settings.cloudEnabled && !memory.settings.cloudMemoryExplicitOff);
+                        void saveMemorySettings({
+                          ...memory.settings, cloudEnabled: on, cloudMemoryExplicitOff: !on,
+                        }).then((state) => { applyMemory(state); if (on) queueCloudSync(); });
+                      }}>
+                      Cloud {memory.settings.cloudEnabled && !memory.settings.cloudMemoryExplicitOff ? "on" : "off"}
+                    </button>
+                    <button className={`btn small ${memory.settings.autoSave ? "" : "ghost"}`}
+                      aria-pressed={memory.settings.autoSave}
+                      onClick={() => void saveMemorySettings({ ...memory.settings, autoSave: !memory.settings.autoSave }).then(touchMemory)}>
+                      Auto-remember
+                    </button>
+                    <span className="pill"><strong>{visibleRecords(memory.records).length}</strong> saved</span>
+                    {memory.settings.pendingSync && <span className="pill">sync pending</span>}
+                  </div>
+                  <p className="mono" style={{ marginTop: 8 }}>
+                    No secrets or transcripts saved. Server-encrypted per account; sync code adds end-to-end encryption.
+                  </p>
+                  {lastSavedId && visibleRecords(memory.records).some((r) => r.id === lastSavedId) && (
+                    <div className="row" style={{ marginTop: 8 }}>
+                      <span className="pill">just remembered</span>
+                      <button className="btn ghost small" onClick={() => {
+                        void deleteMemory(lastSavedId).then(touchMemory);
+                        setLastSavedId(null);
+                      }}>Undo</button>
+                    </div>
+                  )}
+                  <div className="row" style={{ marginTop: 10 }}>
+                    <select value={newMemKind} aria-label="Memory kind"
+                      onChange={(e) => setNewMemKind(e.target.value as MemoryKind)}>
+                      {MEMORY_KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
+                    </select>
+                    <input type="text" value={newMemText} placeholder="Remember that…"
+                      aria-label="New memory"
+                      onChange={(e) => setNewMemText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && newMemText.trim()) {
+                          void saveFact(newMemKind, newMemText).then(() => setNewMemText(""));
+                        }
+                      }} />
+                    <button className="btn ghost small" onClick={() => {
+                      if (newMemText.trim()) void saveFact(newMemKind, newMemText).then(() => setNewMemText(""));
+                    }}>Save</button>
+                  </div>
+                  <div className="tool-list" style={{ maxHeight: 260 }}>
+                    {visibleRecords(memory.records).map((r) => (
+                      <div className="mcp-server" key={r.id} style={{ marginBottom: 6, padding: 10 }}>
+                        <div className="row" style={{ justifyContent: "space-between" }}>
+                          <span className="pill">{MEMORY_KINDS.find((k) => k.id === r.kind)?.label ?? r.kind}</span>
+                          <span className="mono">{r.source}</span>
+                        </div>
+                        {editMemId === r.id ? (
+                          <div className="row" style={{ marginTop: 6 }}>
+                            <input type="text" value={editMemText} aria-label="Edit memory"
+                              onChange={(e) => setEditMemText(e.target.value)} />
+                            <button className="btn small" onClick={() => {
+                              void updateMemory(r.id, editMemText).then(touchMemory);
+                              setEditMemId(null);
+                            }}>Save</button>
+                            <button className="btn ghost small" onClick={() => setEditMemId(null)}>Cancel</button>
+                          </div>
+                        ) : (
+                          <>
+                            <p style={{ margin: "6px 0" }}>{r.text}</p>
+                            <div className="row">
+                              <button className="btn ghost small" onClick={() => { setEditMemId(r.id); setEditMemText(r.text); }}>Edit</button>
+                              <button className="btn ghost small" onClick={() => void deleteMemory(r.id).then(touchMemory)}>Forget</button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    ))}
+                    {visibleRecords(memory.records).length === 0 && (
+                      <p className="mono">Nothing saved yet.</p>
+                    )}
+                  </div>
+
+                  <h3 id="account" className="subsection-title">Account</h3>
+                  <p className="sub">
+                    {github?.user
+                      ? `Signed in as ${github.user.login}. Quiet hours 9:30 PM–6:30 AM.`
+                      : github?.configured
+                        ? "Sign in with GitHub to sync across devices."
+                        : "GitHub sign-in isn't configured here. Local mode works."}
+                  </p>
+                  <div className="row">
+                    {github?.user ? (
+                      <>
+                        <button className="btn ghost small" onClick={() => void fetch("/api/auth/logout", { method: "POST" }).then(() => setGithub({ configured: true, user: null }))}>Sign out</button>
+                        <button className="btn ghost small" disabled={syncBusy} onClick={() => {
+                          setSyncBusy(true);
+                          void syncAccountMemory()
+                            .then((r) => { applyMemory(r.state); setSyncMsg(r.message); })
+                            .catch((err) => setSyncMsg(err instanceof Error ? err.message : "Account sync failed."))
+                            .finally(() => setSyncBusy(false));
+                        }}>Sync now</button>
+                        {!confirmDeleteAccount
+                          ? <button className="btn ghost small" onClick={() => setConfirmDeleteAccount(true)}>Delete account data</button>
+                          : (<>
+                              <span className="pill">Delete cloud data?</span>
+                              <button className="btn small" onClick={() => {
+                                void deleteAccountData()
+                                  .then(async () => {
+                                    setConfirmDeleteAccount(false);
+                                    const cur = memoryRef.current;
+                                    if (cur) applyMemory(await saveMemorySettings({
+                                      ...cur.settings, cloudEnabled: false, cloudMemoryExplicitOff: true,
+                                      cloud24: false, scheduling24ExplicitOff: true,
+                                    }));
+                                    setSyncMsg("Cloud data deleted. Local memory stays.");
+                                    log("Account cloud data deleted by you.", "account");
+                                  })
+                                  .catch((err) => setSyncMsg(err instanceof Error ? err.message : "Delete failed."));
+                              }}>Yes, delete</button>
+                              <button className="btn ghost small" onClick={() => setConfirmDeleteAccount(false)}>Keep</button>
+                            </>)}
+                      </>
+                    ) : github?.configured ? (
+                      <a className="btn small" href="/api/auth/github">Sign in with GitHub</a>
+                    ) : null}
+                  </div>
+
+                  <h3 className="subsection-title">Sync code (optional)</h3>
+                  <p className="sub">End-to-end encrypted copy only your devices can read.</p>
+                  <div className="row">
+                    <input type="password" value={syncCodeInput} placeholder="Paste sync code…"
+                      aria-label="Sync code" autoComplete="off"
+                      onChange={(e) => setSyncCodeInput(e.target.value)} />
+                  </div>
+                  <div className="row" style={{ marginTop: 8 }}>
+                    <button className="btn small" disabled={syncBusy} onClick={() => {
+                      const code = generateSyncCode();
+                      setSyncCodeInput(code);
+                      setSyncMsg(`Your sync code: ${code} — save it somewhere safe, then tap Sync now.`);
+                    }}>Generate</button>
+                    <button className="btn small" disabled={syncBusy} onClick={() => void doCloudSync()}>
+                      {syncBusy ? "Syncing…" : hasSyncCode && !syncCodeInput ? "Sync now" : "Join + sync"}
+                    </button>
+                    {hasSyncCode && (
+                      <button className="btn ghost small" disabled={syncBusy} onClick={() => {
+                        void (async () => {
+                          const secret = await loadSyncSecret();
+                          if (secret) await deleteCloudMemory(secret, { github: Boolean(github?.user) }).catch(() => {});
+                          await removeSyncSecret();
+                          setHasSyncCode(false);
+                          const cur = memoryRef.current;
+                          if (cur) applyMemory(await saveMemorySettings({ ...cur.settings, pendingSync: false }));
+                          setSyncMsg("Sync-code copy deleted.");
+                        })();
+                      }}>Forget cloud copy</button>
+                    )}
+                  </div>
+                  {memory.settings.lastSyncAt && (
+                    <p className="mono" style={{ marginTop: 6 }}>
+                      Last sync: {new Date(memory.settings.lastSyncAt).toLocaleString()}
+                    </p>
+                  )}
+
+                  <h3 className="subsection-title">File + MCP memory</h3>
+                  <div className="row">
+                    <button className="btn ghost small" onClick={exportMemoryFile}>Export</button>
+                    <label className="btn ghost small file-btn">
+                      Import
+                      <input type="file" accept="application/json,.json" style={{ display: "none" }}
+                        aria-label="Import memory file"
+                        onChange={(e) => { const f = e.target.files?.[0]; if (f) void importMemoryFile(f); e.target.value = ""; }} />
+                    </label>
+                  </div>
+                  <div className="row" style={{ marginTop: 8 }}>
+                    <select value={memory.settings.syncServerId} aria-label="MCP memory server"
+                      onChange={(e) => void saveMemorySettings({ ...memory.settings, syncServerId: e.target.value }).then(touchMemory)}>
+                      <option value="">No MCP memory server</option>
+                      {servers.filter((x) => hasMemoryTools(x)).map((x) => (
+                        <option key={x.id} value={x.id}>{x.name}</option>
+                      ))}
+                    </select>
+                    <button className={`btn small ${memory.settings.syncRead ? "" : "ghost"}`} aria-pressed={memory.settings.syncRead}
+                      onClick={() => void saveMemorySettings({ ...memory.settings, syncRead: !memory.settings.syncRead }).then(touchMemory)}>MCP read</button>
+                    <button className={`btn small ${memory.settings.syncWrite ? "" : "ghost"}`} aria-pressed={memory.settings.syncWrite}
+                      onClick={() => void saveMemorySettings({ ...memory.settings, syncWrite: !memory.settings.syncWrite }).then(touchMemory)}>MCP write</button>
+                  </div>
+                  <div className="row" style={{ marginTop: 8 }}>
+                    <button className="btn ghost small" disabled={syncBusy} onClick={() => void syncMcpMemory("pull")}>Pull</button>
+                    <button className="btn ghost small" disabled={syncBusy} onClick={() => void syncMcpMemory("push")}>Push</button>
+                  </div>
+                  {syncMsg && <p className="mono" style={{ marginTop: 8 }} role="status">{syncMsg}</p>}
+                  <div className="row" style={{ marginTop: 12 }}>
+                    {!confirmForgetAll
+                      ? <button className="btn ghost small" onClick={() => setConfirmForgetAll(true)}>Forget everything</button>
+                      : (<>
+                          <span className="pill">Forget all memories?</span>
+                          <button className="btn small" onClick={() => {
+                            void forgetEverything().then(touchMemory);
+                            setConfirmForgetAll(false);
+                            log("Forgot everything. The forget syncs to cloud too.", "memory");
+                          }}>Yes, forget all</button>
+                          <button className="btn ghost small" onClick={() => setConfirmForgetAll(false)}>Keep</button>
+                        </>)}
+                  </div>
+                </>
+              )}
+            </details>
+
+            <details className="section" id="schedules" aria-label="Schedules">
+              <summary><span>Schedules</span><span className="summary-meta">{scheduleHint}</span></summary>
+              <p className="sub">
+                Say it plainly or type below. Runs about every 5 min in the cloud.
+              </p>
+              <p className="mono">
+                Quiet 9:30 PM–6:30 AM. Risky steps ask first. Push needs permission.
+              </p>
+              {memory && (
+                <div className="row" style={{ marginTop: 8 }}>
+                  <button className={`btn small ${memory.settings.cloud24 && !memory.settings.scheduling24ExplicitOff ? "" : "ghost"}`}
+                    aria-pressed={memory.settings.cloud24 && !memory.settings.scheduling24ExplicitOff} disabled={cloud24Busy}
+                    onClick={() => void uploadAutomation(!memory.settings.cloud24)}>
+                    24/7 {memory.settings.cloud24 && !memory.settings.scheduling24ExplicitOff ? "on" : "off"}
+                  </button>
+                  <button className={`btn small ${memory.settings.cloudKeyVault ? "" : "ghost"}`}
+                    aria-pressed={memory.settings.cloudKeyVault}
+                    onClick={() => void saveMemorySettings({
+                      ...memory.settings, cloudKeyVault: !memory.settings.cloudKeyVault,
+                    }).then(touchMemory)}>
+                    Cloud key {memory.settings.cloudKeyVault ? "on" : "off"}
+                  </button>
+                </div>
+              )}
+              {memory && (
+                <p className="mono" style={{ marginTop: 6 }}>
+                  Cloud key lets the fast brain decide overnight. Off = safe actions only.
+                </p>
+              )}
+              {cloud24Msg && <p className="mono" style={{ marginTop: 6 }} role="status">{cloud24Msg}</p>}
+              {!memory ? <p className="mono">Loading schedules…</p> : (
+                <>
+                  <div className="row" style={{ marginTop: 8 }}>
+                    <button className={`btn small ${memory.settings.schedulesPaused ? "" : "ghost"}`}
+                      aria-pressed={memory.settings.schedulesPaused}
+                      onClick={() => void saveMemorySettings({ ...memory.settings, schedulesPaused: !memory.settings.schedulesPaused }).then(touchMemory)}>
+                      {memory.settings.schedulesPaused ? "Resume all" : "Pause all"}
+                    </button>
+                    <button className="btn ghost small" onClick={() => {
+                      if ("Notification" in window) void Notification.requestPermission();
+                    }}>Notifications</button>
+                  </div>
+                  <div className="row" style={{ marginTop: 10 }}>
+                    <input type="text" value={schedWords} placeholder="Every weekday 9am open WhatsApp…"
+                      aria-label="New schedule in plain words"
+                      onChange={(e) => setSchedWords(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && schedWords.trim()) {
+                          void createScheduleFromWords(schedWords).then((msg) => { log(msg, "schedule"); setSchedWords(""); });
+                        }
+                      }} />
+                    <button className="btn ghost small" onClick={() => {
+                      if (schedWords.trim()) void createScheduleFromWords(schedWords).then((msg) => { log(msg, "schedule"); setSchedWords(""); });
+                    }}>Set</button>
+                  </div>
+                  {pendingSchedRun && (
+                    <div className="row" style={{ marginTop: 10 }}>
+                      <span className="pill">Run <strong>{pendingSchedRun.actionText}</strong>?</span>
+                      <button className="btn small" onClick={() => {
+                        const run = pendingSchedRun;
+                        setPendingSchedRun(null);
+                        void runScheduleRef.current(run, true);
+                      }}>Allow</button>
+                      <button className="btn ghost small" onClick={() => setPendingSchedRun(null)}>Not now</button>
+                    </div>
+                  )}
+                  <div className="tool-list" style={{ maxHeight: 300, marginTop: 10 }}>
+                    {memory.schedules.filter((x) => !x.deleted).map((schedule) => (
+                      <div className="mcp-server" key={schedule.id} style={{ marginBottom: 6, padding: 10 }}>
+                        <div className="row" style={{ justifyContent: "space-between" }}>
+                          <strong>{schedule.title}</strong>
+                          <span className="pill">{schedule.kind === "event" ? "event" : schedule.recurrence}{schedule.enabled ? "" : " · paused"}</span>
+                        </div>
+                        <p style={{ margin: "6px 0" }}>{describeSchedule(schedule)}</p>
+                        <p className="mono">
+                          {schedule.kind === "time" && schedule.nextRunAt
+                            ? `Next: ${new Date(schedule.nextRunAt).toLocaleString()} (${schedule.timezone})`
+                            : schedule.kind === "event"
+                              ? `Checks every ${schedule.pollMinutes} min`
+                              : "No next run"}
+                          {schedule.lastRunAt ? ` · last ${new Date(schedule.lastRunAt).toLocaleString()}` : ""}
+                        </p>
+                        <div className="row" style={{ marginTop: 6 }}>
+                          <button className="btn ghost small" onClick={() => void upsertSchedule({
+                            ...schedule, enabled: !schedule.enabled, updatedAt: Date.now(),
+                            nextRunAt: !schedule.enabled ? computeNextRun({ ...schedule, enabled: true }) : schedule.nextRunAt,
+                          })}>{schedule.enabled ? "Pause" : "Resume"}</button>
+                          <button className="btn ghost small" onClick={() => void upsertSchedule({
+                            ...schedule, nextRunAt: Date.now() + 30 * 60_000, updatedAt: Date.now(),
+                          })}>Snooze 30m</button>
+                          <button className={`btn small ${schedule.trusted ? "" : "ghost"}`} aria-pressed={schedule.trusted}
+                            onClick={() => void upsertSchedule({ ...schedule, trusted: !schedule.trusted, updatedAt: Date.now() })}>
+                            Trusted
+                          </button>
+                          <button className={`btn small ${schedule.cloud !== false ? "" : "ghost"}`} aria-pressed={schedule.cloud !== false}
+                            onClick={() => void upsertSchedule({ ...schedule, cloud: schedule.cloud === false, updatedAt: Date.now() })}>
+                            Cloud{schedule.cloud !== false ? " on" : " off"}
+                          </button>
+                          <button className="btn ghost small" onClick={() => void runScheduleRef.current(schedule)}>Run now</button>
+                          <button className="btn ghost small" onClick={() => {
+                            setLastDeletedSchedule(schedule);
+                            void upsertSchedule({ ...schedule, deleted: true, enabled: false, updatedAt: Date.now() });
+                          }}>Delete</button>
+                        </div>
+                      </div>
+                    ))}
+                    {lastDeletedSchedule && (
+                      <div className="row" style={{ marginTop: 8 }}>
+                        <span className="pill">deleted “{lastDeletedSchedule.title}”</span>
+                        <button className="btn ghost small" onClick={() => {
+                          void upsertSchedule({ ...lastDeletedSchedule, deleted: false, updatedAt: Date.now() });
+                          setLastDeletedSchedule(null);
+                        }}>Undo</button>
+                      </div>
+                    )}
+                    {memory.schedules.filter((x) => !x.deleted).length === 0 && (
+                      <p className="mono">No schedules yet.</p>
+                    )}
+                  </div>
+                  <details className="more">
+                    <summary>When something happens</summary>
+                    <p className="sub">Pick a read tool. Starfall checks and acts; risky steps ask first.</p>
+                    <div className="row">
+                      <select value={eventServerId} aria-label="Event server"
+                        onChange={(e) => { setEventServerId(e.target.value); setEventTool(""); }}>
+                        <option value="">Choose paired hand…</option>
+                        {servers.filter((x) => x.status === "connected").map((x) => (
+                          <option key={x.id} value={x.id}>{x.name}</option>
+                        ))}
+                      </select>
+                      <select value={eventTool} aria-label="Event tool"
+                        onChange={(e) => setEventTool(e.target.value)}>
+                        <option value="">Choose read tool…</option>
+                        {(servers.find((x) => x.id === eventServerId)?.tools ?? [])
+                          .filter((t) => t.scope === "read" && t.allowed)
+                          .map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
+                      </select>
+                    </div>
+                    <div className="row" style={{ marginTop: 6 }}>
+                      <input type="text" value={eventCondition} placeholder="When… new mail from my bank"
+                        aria-label="Event condition" onChange={(e) => setEventCondition(e.target.value)} />
+                    </div>
+                    <div className="row" style={{ marginTop: 6 }}>
+                      <input type="text" value={eventAction} placeholder="Then… remind me to check it"
+                        aria-label="Event action" onChange={(e) => setEventAction(e.target.value)} />
+                      <button className="btn ghost small" onClick={() => {
+                        if (!eventServerId || !eventTool || !eventCondition.trim() || !eventAction.trim()) {
+                          log("Event schedule needs a hand, a read tool, a when, and a then.", "schedule");
+                          return;
+                        }
+                        void upsertSchedule(makeEventSchedule({
+                          title: eventAction.trim(), actionText: eventAction.trim(),
+                          serverId: eventServerId, tool: eventTool,
+                          condition: eventCondition.trim(), pollMinutes: 15,
+                        })).then(() => {
+                          log(`Event schedule set: when ${eventCondition.trim()} — ${eventAction.trim()}`, "schedule");
+                          setEventCondition(""); setEventAction("");
+                        });
+                      }}>Set</button>
+                    </div>
+                  </details>
+                </>
+              )}
+            </details>
+
+            <details className="section" id="key" aria-label="Free key">
+              <summary><span>Free key</span><span className="summary-meta">{keyReady ? "Saved" : "Not set"}</span></summary>
+              <p className="sub">
+                Saved encrypted on this device, sent only to Google. No key? Demo works.{" "}
+                <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Get free key</a>
+              </p>
+              <p className="mono" style={{ marginTop: 6 }}>
+                Free tier ($0): Google may use data to improve products. Paid key: not used to improve products.
+              </p>
+              {keyReady ? (
+                <div className="row" style={{ marginTop: 10, justifyContent: "space-between" }}>
+                  <span className="status"><span className="ok">{keyMask}</span></span>
+                  <button className="btn ghost small" onClick={() => void removeKey()}>Remove</button>
+                </div>
+              ) : (
+                <div className="row" style={{ marginTop: 10 }}>
+                  <input type="password" value={keyInput} placeholder="Paste Gemini key…"
+                    onChange={(e) => setKeyInput(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") void saveKey(); }}
+                    aria-label="Gemini API key" autoComplete="off" />
+                  <button className="btn small" disabled={keyBusy} onClick={() => void saveKey()}>{keyBusy ? "Checking…" : "Save"}</button>
+                </div>
+              )}
+              {keyMsg && <p className="mono" style={{ marginTop: 8 }}>{keyMsg}</p>}
+            </details>
+          </div>
+        </main>
       </div>
     </div>
   );

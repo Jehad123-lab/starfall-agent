@@ -34,3 +34,8 @@ the tool, so Nano Banana use is unverified), optimized to
 - Remove/merge: header pills, hero card, separate Send, setup pair duplicate,
   More wrapper, How-it-works section, repeated explanations.
 - Taps: first talk 1, sign in 1, pair paste+1, schedule by voice 1.
+
+## ROI removal rule (Shifat 2026-12-20)
+"If ROI is less than expected, remove that — this is our ui design."
+Score every element: ROI (talk/act/remember/schedule/trust) vs cost
+(space/taps/reading/confusion). Below threshold = remove, not hide.
