@@ -384,6 +384,9 @@ export function extractDurableFact(transcript: string): { kind: MemoryKind; text
 }
 
 export function isForgetRequest(transcript: string): boolean {
+  // "don't forget that…" is a remember request — deleting on it is the
+  // exact opposite of what the person asked.
+  if (/\b(don'?t|do not|never|not)\s+forget\b/i.test(transcript)) return false;
   return /\bforget (that|this|everything|all)\b/i.test(transcript);
 }
 

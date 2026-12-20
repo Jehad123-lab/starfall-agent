@@ -11,7 +11,7 @@
 // from AUTH_SECRET; plain values exist only in function memory during
 // a run, never logged, never returned by any API.
 import { del, get, list, put } from "@vercel/blob";
-import { readSession, githubIdentity } from "./_auth.js";
+import { readSession, sha256Hex } from "./_auth.js";
 
 export interface CloudSchedule {
   id: string; title: string; actionText: string;
@@ -51,7 +51,10 @@ export async function resolveVault(req: Request): Promise<{ vault: string; auth:
   if (url.searchParams.get("mode") === "github") {
     const user = await readSession(req);
     if (!user) return null;
-    return githubIdentity(user.sub);
+    return {
+      vault: (await sha256Hex(`starfall-vault:github:${user.sub}`)).slice(0, 40),
+      auth: await sha256Hex(`starfall-auth:github:${user.sub}`),
+    };
   }
   const vault = url.searchParams.get("vault") ?? "";
   const auth = req.headers.get("x-starfall-auth") ?? "";

@@ -8,7 +8,7 @@
 // Guards: same-origin only, size cap, per-IP/vault rate limit (best
 // effort, per instance), no-store responses.
 import { del, get, put } from "@vercel/blob";
-import { readSession, githubIdentity } from "./_auth.js";
+import { readSession } from "./_auth.js";
 
 const MAX_BYTES = 512 * 1024;
 const VAULT_RE = /^[a-f0-9]{32,64}$/;
@@ -74,10 +74,8 @@ async function handler(req: Request): Promise<Response> {
   if (url.searchParams.get("mode") === "github") {
     const user = await readSession(req);
     if (!user) return json({ error: "sign in with GitHub first" }, 401);
-    const identity = await githubIdentity(user.sub);
-    if (!identity) return json({ error: "cloud memory not configured yet" }, 503);
-    vault = identity.vault;
-    auth = identity.auth;
+    vault = (await sha256Hex(`starfall-vault:github:${user.sub}`)).slice(0, 40);
+    auth = await sha256Hex(`starfall-auth:github:${user.sub}`);
   }
   if (!VAULT_RE.test(vault) || auth.length < 32 || auth.length > 200) {
     return json({ error: "bad vault or auth" }, 400);
