@@ -174,37 +174,11 @@ input[type="checkbox"]{width:18px;height:18px;accent-color:var(--ink);flex:none;
 .hero.solo{grid-template-columns:minmax(0,1fr);width:min(760px,100%)}
 .stage{display:flex;flex-direction:column;align-items:center;text-align:center;
   min-height:calc(100dvh - 96px);padding-top:9vh}
-/* presence: warm disc, fine canvas waveform, one amber star on its
-   orbit. Amber stays live/star only; idle is warm grey on paper. */
-.presence{position:relative;width:216px;height:216px;margin:var(--s10) 0 var(--s8);
+/* presence: a living light on paper — canvas form, no disc, no
+   ring, no bars. Amber = live/star only. Visual state only. */
+.presence{position:relative;width:248px;height:248px;margin:auto 0 var(--s4);
   display:grid;place-items:center;animation:rise var(--dur-slow) var(--ease) .06s both}
-.presence-orbit{position:absolute;inset:7px;border-radius:50%;
-  border:1px solid var(--line);opacity:.75}
-.presence-star-track{position:absolute;inset:7px;border-radius:50%;
-  animation:orbit 16s linear infinite;will-change:transform}
-.presence-star{position:absolute;top:-8px;left:50%;transform:translateX(-50%);
-  color:var(--accent);font-size:17px;line-height:1;
-  text-shadow:0 0 10px rgba(217,119,6,.55)}
-.presence.is-listening .presence-star-track{animation-duration:9s}
-.presence.is-listening .presence-star{font-size:19px;text-shadow:0 0 14px rgba(217,119,6,.8)}
-@keyframes orbit{to{transform:rotate(360deg)}}
-.presence-core{width:172px;height:172px;border-radius:50%;overflow:hidden;position:relative;
-  background:radial-gradient(120% 120% at 32% 24%,#fff 0%,#FAF6EE 55%,#F1E8D8 100%);
-  border:1px solid var(--line-strong);
-  box-shadow:var(--e2),inset 0 1px 0 #fff,inset 0 -18px 34px -18px rgba(146,64,14,.22);
-  animation:breathe 5.2s var(--ease-inout) infinite;
-  transition:box-shadow var(--dur-slow) var(--ease)}
-.presence.is-listening .presence-core{
-  box-shadow:0 0 0 6px var(--accent-soft),0 20px 46px -14px rgba(217,119,6,.48),
-  inset 0 1px 0 #fff,inset 0 -18px 34px -16px rgba(217,119,6,.34)}
-.presence.is-working .presence-core{
-  box-shadow:0 0 0 4px var(--accent-soft),0 16px 38px -14px rgba(217,119,6,.36),
-  inset 0 1px 0 #fff,inset 0 -18px 34px -18px rgba(146,64,14,.26)}
-.presence-wave{position:absolute;inset:0;width:100%;height:100%;display:block}
-@media (prefers-reduced-motion:reduce){
-  .presence-star-track{animation:none}
-  .presence-core{animation:none}
-}
+.presence-canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 /* the one action */
 .orb-hint{display:inline-flex;align-items:center;gap:9px;min-height:54px;padding:0 30px;
   border-radius:var(--r-pill);background:var(--ink);color:#fff;font-size:var(--t-head);
@@ -342,8 +316,7 @@ input[type="checkbox"]{width:18px;height:18px;accent-color:var(--ink);flex:none;
   .hero{padding:var(--s4) var(--s5) calc(120px + env(safe-area-inset-bottom))}
   .stage{padding-top:1vh;min-height:calc(100dvh - 56px - 108px - env(safe-area-inset-bottom))}
   h1{font-size:32px}
-  .presence{width:188px;height:188px;margin:var(--s6) 0 var(--s5)}
-  .presence-core{width:150px;height:150px}
+  .presence{width:216px;height:216px;margin:var(--s4) 0 var(--s2)}
   .grid{padding:var(--s6) var(--s5) calc(120px + env(safe-area-inset-bottom))}
   .card{padding:var(--s6) var(--s5)}
   .setting-row{flex-wrap:wrap}
