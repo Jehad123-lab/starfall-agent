@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, AudioLines, Brain, CalendarClock, Compass, Eye, EyeOff, Hand, History, KeyRound, Mic, Plus, Settings, ShieldCheck, Moon, Sun, Smartphone, Square, UserRound, Zap } from "lucide-react";
+import { ArrowUpRight, AudioLines, Brain, CalendarClock, Compass, Eye, EyeOff, Hand, History, KeyRound, Mic, Plus, Settings, ShieldCheck, Smartphone, Square, UserRound, Zap } from "lucide-react";
 import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from "framer-motion";
 const motion = m;
 
@@ -1384,9 +1384,6 @@ export default function App() {
         </nav>
         <div className="side-foot">
           <p className="foot-state"><span className={`foot-dot ${keyReady ? "on" : ""}`} aria-hidden /><span><strong>{keyReady ? "Gemini voice" : "Demo mode"}</strong><small>{connectedCount ? `${connectedCount} device${connectedCount === 1 ? "" : "s"} connected` : keyReady ? "Real voice on" : "Browser voice"}</small></span></p>
-          <button className="theme-toggle" onClick={() => setThemeMode(themeMode === "dark" ? "light" : "dark")} aria-label="Toggle light and dark mode">
-            {themeMode === "dark" ? <Sun size={15}/> : <Moon size={15}/>} {themeMode === "dark" ? "Light mode" : "Dark mode"}
-          </button>
           <button className="foot-account" onClick={() => { if (github?.user) { go("account"); } else { openAuth("login"); go("login"); } }}>
             {github?.user?.avatar
               ? <img className="foot-avatar" src={github.user.avatar} alt="" />
@@ -1403,7 +1400,6 @@ export default function App() {
       <div className="main">
       <header className="topbar">
         <span className="topbar-brand"><span className="brand-mark" aria-hidden>✦</span> Starfall <span className="crumb-sep">/</span> <span className="crumb-page">{({talk:"Talk",activity:"Activity",memory:"Memory",schedules:"Schedules",hands:"Connectors",key:"Keys",settings:"Settings",account:"Account",login:"Log in",signup:"Create account"} as Record<string,string>)[view] || view}</span></span>
-        <button className="theme-toggle top-theme" onClick={() => setThemeMode(themeMode === "dark" ? "light" : "dark")} aria-label="Toggle light and dark mode">{themeMode === "dark" ? <Sun size={16}/> : <Moon size={16}/>}</button>
         {phase !== "idle" && <span className="topbar-status"><motion.span className="dot on" aria-hidden animate={{ scale: [1, 1.7, 1], opacity: [1, .55, 1] }} transition={{ duration: 1.4, repeat: Infinity }} />{phaseLabel}</span>}
       </header>
 
@@ -1418,40 +1414,31 @@ export default function App() {
 
       <motion.section className={`hero voice-home ${hasNow ? "" : "solo"}`} id="talk" data-page="talk" aria-label="Talk to Starfall Agent" {...fadeUp} transition={{ ...spring, delay: .02 }}>
         <div className="stage">
-          <p className="session-strip">
-            {liveState === "live" ? "Gemini Live" : keyReady ? "Gemini Live ready" : "Demo mode · browser voice"}
-            {" · "}{connectedCount ? `${connectedCount} connected · ${toolCount} tools` : "no connectors paired"}
-            {" · "}{memRecords.length} remembered
-            {liveState === "live" && liveAuth ? ` · auth ${liveAuth}` : ""}
-            {usageTokens > 0 ? ` · ${usageTokens.toLocaleString()} session tokens` : ""}
-            {cycles > 0 ? ` · ${cycles} decision checks` : ""}
-          </p>
+          <header className="call-head">
+            <Presence state={phase === "connecting" ? "working" : phase} />
+            <div className="call-who">
+              <h1>What should I do?</h1>
+              <div className="talk-state" aria-live="polite">
+                {phaseLabel
+                  ? <p className="phase-line" role="status"><span className="phase-dot" aria-hidden />{phaseLabel}{phase === "listening" ? " — speak naturally, interrupt anytime" : phase === "thinking" ? " — deciding what to do" : phase === "speaking" ? " — interrupt anytime, just speak" : ""}</p>
+                  : <p className="phase-line is-idle">{liveState === "live" ? "Gemini Live" : keyReady ? "Gemini Live ready" : "Demo mode · browser voice"}</p>}
+                {status && status !== agentText && <p className="status-line" role="status">{status}</p>}
+                {listening && <p className="stage-hint">Screen stays awake while listening.</p>}
+              </div>
+            </div>
+            <dl className="call-meta">
+              <div><dt>Hands</dt><dd>{connectedCount ? `${connectedCount} connected · ${toolCount} tools` : "None paired"}</dd></div>
+              <div><dt>Memory</dt><dd>{memRecords.length} remembered</dd></div>
+              {(usageTokens > 0 || cycles > 0 || (liveState === "live" && liveAuth)) && <div><dt>Session</dt><dd>{[liveState === "live" && liveAuth ? `auth ${liveAuth}` : "", usageTokens > 0 ? `${usageTokens.toLocaleString()} tokens` : "", cycles > 0 ? `${cycles} decision checks` : ""].filter(Boolean).join(" · ")}</dd></div>}
+            </dl>
+          </header>
 
-          <div className="talk-greet">
-            <h1>{new Date().getHours() < 12 ? "Good morning" : new Date().getHours() < 18 ? "Good afternoon" : "Good evening"}</h1>
-            <p>Talk to Starfall. It listens, thinks, then acts, and asks before anything risky.</p>
-          </div>
-
-          {/* Presence is visual state only — the one action is in the dock below. */}
-          <Presence state={phase === "connecting" ? "working" : phase} />
-
-          <div className="talk-state" aria-live="polite">
-            {phaseLabel
-              ? <p className="phase-line" role="status"><span className="phase-dot" aria-hidden />{phaseLabel}{phase === "listening" ? " — speak naturally, interrupt anytime" : phase === "thinking" ? " — deciding what to do" : phase === "speaking" ? " — interrupt anytime, just speak" : ""}</p>
-              : <p className="phase-line is-idle">{voice} voice · {thinking === "MINIMAL" ? "Fast" : "Deep"} thinking</p>}
-            {status && status !== agentText && <p className="status-line" role="status">{status}</p>}
-            {listening && <p className="stage-hint">Screen stays awake while listening — browsers cannot hear with the screen off.</p>}
-          </div>
-
-          <div className="talk-dock">
-            <motion.button {...tap} whileHover={{ y: -1 }} transition={springSoft} className="orb-hint" aria-pressed={listening} onClick={listening || liveState === "connecting" ? stopTalking : startTalking}>{listening ? <><Square size={15} /> Stop listening</> : liveState === "connecting" ? "Connecting…" : <><Mic size={16} /> Tap to talk</>}</motion.button>
-            <span className="dock-divider" aria-hidden />
-            <label className="dock-voice">Voice
+          <div className="props" aria-label="Voice settings">
+            <label className="prop"><span>Voice</span>
               <select value={voice} disabled={listening || liveState === "connecting"} aria-label="Live voice" onChange={(e) => { setVoice(e.target.value); showNotice(`Voice: ${e.target.value}`); }}>{LIVE_VOICES.map((v) => <option key={v} value={v}>{v}</option>)}</select>
             </label>
-            <div className="dock-thinking" role="group" aria-label="Thinking level">
-              <span>Thinking</span>
-              <div className="segmented">
+            <div className="prop"><span>Thinking</span>
+              <div className="segmented" role="group" aria-label="Thinking level">
                 <button type="button" aria-pressed={thinking === "MINIMAL"} disabled={listening || liveState === "connecting"} onClick={() => { setThinking("MINIMAL"); showNotice("Thinking: Fast"); }}>Fast</button>
                 <button type="button" aria-pressed={thinking === "LOW"} disabled={listening || liveState === "connecting"} onClick={() => { setThinking("LOW"); showNotice("Thinking: Deep"); }}>Deep</button>
               </div>
@@ -1462,9 +1449,12 @@ export default function App() {
             {userText || agentText ? (<>
               {userText && <motion.p key="u" className="caption you" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}><span>You</span>{userText}</motion.p>}
               {agentText && <motion.p key="a" className="caption agent" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}><span>Starfall</span>{agentText}</motion.p>}
-            </>) : (
-              <p className="say-examples">Try {["Remind me tomorrow at 7pm", "What can you do?", "Remember that I like tea"].map((x, i) => (<span key={x}>{i > 0 ? " · " : ""}<button type="button" onClick={() => { setTyped(x); typedRef.current?.focus(); }}>“{x}”</button></span>))}</p>
-            )}
+            </>) : (<>
+              <p className="block-label">Try saying</p>
+              {["Remind me tomorrow at 7pm", "What can you do?", "Remember that I like tea"].map((x) => (
+                <button key={x} type="button" className="say-row" onClick={() => { setTyped(x); typedRef.current?.focus(); }}><Mic size={15} aria-hidden />{x}</button>
+              ))}
+            </>)}
           </div>
 
           <AnimatePresence>{(pending || pendingForget || pendingAsk) && (
@@ -1483,11 +1473,12 @@ export default function App() {
 
           <div className="stage-foot">
             <div className="type-fallback">
-              <input ref={typedRef} type="text" value={typed} placeholder="Or type what you need"
+              <input ref={typedRef} type="text" value={typed} placeholder="Type what you need"
                 onChange={(e) => setTyped(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") sendTyped(); }}
-                aria-label="Or type what you need" />
+                aria-label="Type what you need" />
               {typed.trim() && <motion.button {...tap} className="send-text" onClick={sendTyped}>Send</motion.button>}
+              <motion.button {...tap} className="talk-btn" aria-pressed={listening} aria-label={listening ? "Stop listening" : "Tap to talk"} onClick={listening || liveState === "connecting" ? stopTalking : startTalking}>{listening ? <><Square size={14} /> Stop</> : liveState === "connecting" ? "Connecting…" : <><Mic size={16} /> Talk</>}</motion.button>
             </div>
           </div>
         </div>
@@ -1832,8 +1823,6 @@ export default function App() {
                 {/* Quiet secondary: pause, notifications, cloud, events. */}
                 <h3 className="quiet-head">Settings</h3>
                 <div className="settings-list">
-              <div className="setting-row"><div><h3>Appearance</h3><p>Light or dark. Saved on this device.</p></div>
-                <div className="segmented"><button type="button" aria-pressed={themeMode==="light"} onClick={() => setThemeMode("light")}>Light</button><button type="button" aria-pressed={themeMode==="dark"} onClick={() => setThemeMode("dark")}>Dark</button></div></div>
                   <div className="setting-row">
                     <div><h3>Pause everything</h3><p>{memory.settings.schedulesPaused ? "All schedules are paused right now." : "Stop every reminder and routine for a while."}</p></div>
                     <button className={`btn small ${memory.settings.schedulesPaused ? "" : "ghost"}`}
