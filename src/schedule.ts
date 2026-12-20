@@ -1,12 +1,12 @@
 // Starfall scheduling — time/day/date + event triggers, humane and honest.
 //
-// Execution reality (said plainly in UI):
-//  - PWA open/installed: local timers run schedules, notifications speak.
-//  - PWA closed: browsers cannot run voice actions; Vercel Cron checks
-//    the encrypted cloud store daily (Hobby limit) but cannot decrypt or
-//    execute schedules — execution waits for the device. No fake background.
-// Schedules live in the same encrypted memory state (local cache +
-// Vercel cloud ciphertext), so they are portable across devices.
+// Execution reality (said plainly in UI): 24/7 scheduling is ON by
+// default for every GitHub account. The Vercel executor runs due
+// time/date + event schedules every ~5 minutes even when the PWA/phone
+// is closed and pushes a notification; a closed browser cannot speak.
+// Local timers also run while open. Quiet hours 21:30–06:30, risky
+// steps confirm, pause-all anytime. Schedules sync through the
+// account vault, so they are portable across devices.
 import { deviceId, type ScheduleRecord } from "./memory";
 
 export const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -92,12 +92,9 @@ export function parseScheduleWords(words: string, now = new Date()): ParsedSched
   let hh = 9;
   let mm = 0;
   if (timeMatch) {
-    const rawHh = Number(timeMatch[1]);
+    hh = Number(timeMatch[1]);
     mm = Number(timeMatch[2] ?? 0);
     const ampm = timeMatch[3];
-    // Impossible time ("25:99", "13pm") — ask, don't guess a rolled-over time.
-    if (mm > 59 || (ampm ? rawHh < 1 || rawHh > 12 : rawHh > 23)) return null;
-    hh = rawHh;
     if (ampm === "pm" && hh < 12) hh += 12;
     if (ampm === "am" && hh === 12) hh = 0;
   }
@@ -123,14 +120,10 @@ export function parseScheduleWords(words: string, now = new Date()): ParsedSched
   const dateB = lower.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(\d{1,2})\b/);
   const iso = lower.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
   if (iso || dateA || dateB) {
-    const year = iso ? Number(iso[1]) : now.getFullYear();
-    const month = iso ? Number(iso[2]) - 1 : MONTHS[dateA ? dateA[2] : dateB![1]];
-    const day = iso ? Number(iso[3]) : Number(dateA ? dateA[1] : dateB![2]);
-    const when = new Date(year, month, day, hh, mm);
-    // Impossible date ("31 Feb", "2026-13-40") rolls over in Date — ask instead.
-    if (when.getFullYear() !== year || when.getMonth() !== month || when.getDate() !== day) {
-      return null;
-    }
+    let when: Date;
+    if (iso) when = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]), hh, mm);
+    else if (dateA) when = new Date(now.getFullYear(), MONTHS[dateA[2]], Number(dateA[1]), hh, mm);
+    else when = new Date(now.getFullYear(), MONTHS[dateB![1]], Number(dateB![2]), hh, mm);
     if (when.getTime() <= now.getTime() && !iso) when.setFullYear(when.getFullYear() + 1);
     return { title, actionText: action, recurrence: "once", time, days: [], onceAt: when.getTime() };
   }
@@ -184,6 +177,7 @@ export function makeSchedule(parsed: ParsedSchedule): ScheduleRecord {
     createdAt: now,
     updatedAt: now,
     deviceId: deviceId(),
+    cloud: true,
   };
   base.nextRunAt = computeNextRun(base);
   return base;
@@ -215,6 +209,7 @@ export function makeEventSchedule(input: {
     createdAt: now,
     updatedAt: now,
     deviceId: deviceId(),
+    cloud: true,
   };
 }
 
