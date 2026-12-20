@@ -162,28 +162,22 @@ export async function callMcpTool(
   toolName: string,
   args: Record<string, unknown>,
 ): Promise<string> {
-  const callOnce = async (): Promise<string> => {
+  try {
     const client = await connect(server);
     const result = await client.callTool({ name: toolName, arguments: args });
     const content = (result.content ?? []) as { type: string; text?: string }[];
     const text = content.filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n").trim();
-    if (result.isError) {
-      // The tool ran and reported an error. Retrying could repeat a
-      // send/delete that already happened, so mark it non-retryable.
-      const err = new Error(text || "Tool reported an error.") as Error & { toolRan?: boolean };
-      err.toolRan = true;
-      throw err;
-    }
+    if (result.isError) throw new Error(text || "Tool reported an error.");
     return text || "Done.";
-  };
-  try {
-    return await callOnce();
   } catch (err) {
-    if ((err as { toolRan?: boolean }).toolRan) throw err;
-    // One reconnect attempt for transport/session failures only —
-    // sessions die, hands should recover quietly.
+    // One reconnect attempt — sessions die, hands should recover quietly.
     await disconnectMcp(server.id);
-    return callOnce();
+    const client = await connect(server);
+    const result = await client.callTool({ name: toolName, arguments: args });
+    const content = (result.content ?? []) as { type: string; text?: string }[];
+    const text = content.filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n").trim();
+    if (result.isError) throw new Error(text || (err instanceof Error ? err.message : "Tool error"));
+    return text || "Done.";
   }
 }
 

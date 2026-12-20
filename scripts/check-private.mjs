@@ -17,7 +17,7 @@ function walk(dir) {
     if (SKIP.has(name)) continue;
     const path = join(dir, name);
     if (statSync(path).isDirectory()) walk(path);
-    else if (/\.(ts|tsx|js|mjs|json|md|html|yml|yaml|webmanifest)$/.test(name)) {
+    else if (/\.(ts|tsx|js|mjs|json|md|html|yml|yaml|webmanifest|css|txt|env|example)$/.test(name) || name.startsWith(".env")) {
       const text = readFileSync(path, "utf8");
       for (const { name: label, re } of PATTERNS) {
         // This guard file itself contains the patterns as regexes.
