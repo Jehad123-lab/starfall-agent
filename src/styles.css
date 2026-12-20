@@ -194,3 +194,33 @@ input[type='text'], input[type='password'], select { min-height: 48px; font-size
 .setup-step { min-height: 52px; }
 
 details.section { width: 100%; }
+
+/* AGY Helium redesign: ChatGPT-like thread + bottom composer, Shade-DS.
+   Minimal chrome, conversation first, quiet rows. */
+body { background:#121315; }
+.app { max-width:760px; padding:0 14px 28px; }
+.topbar { position:sticky; top:0; z-index:20; min-height:52px; background:#121315; border-bottom:1px solid #26282c; }
+.logo-mark span { height:20px; width:6px; }
+h1 { font-family:'Inter',system-ui,sans-serif; font-size:17px; font-weight:650; letter-spacing:0; }
+.top-status { color:#AAAAAA; font-size:13px; }
+.hero { background:transparent; border:0; padding:10px 0 0; margin-top:0; text-align:left; }
+.empty-art { display:block; width:min(100%,520px); height:auto; margin:0 auto; border-radius:16px; }
+.status-line { justify-content:flex-start; font-size:17px; font-weight:550; margin:10px 2px; }
+.example-row { flex-direction:row; flex-wrap:wrap; max-width:none; margin:0; }
+.example-chip { min-height:44px; border-radius:999px; background:transparent; color:#AAAAAA; padding:8px 14px; }
+.example-chip:hover { color:#E0E0E0; border-color:#555; }
+.transcript { border:0; background:#26282c; border-radius:16px; padding:10px 14px; width:fit-content; max-width:88%; margin-left:auto; }
+.composer { position:sticky; bottom:10px; z-index:20; display:flex; gap:8px; align-items:center; margin-top:16px; padding:6px; background:#1E1E1E; border:1px solid #333; border-radius:999px; box-shadow:0 8px 28px rgba(0,0,0,.35); }
+.composer input[type='text'] { border:0; background:transparent; min-height:44px; padding:8px 12px; }
+.composer input:focus-visible { outline:none; }
+.composer:focus-within { border-color:#555; }
+.btn.talk { min-width:76px; min-height:48px; border-radius:999px; font-size:16px; flex:none; }
+.setup-strip { margin-top:14px; }
+.setup-step { background:transparent; border-radius:12px; }
+.grid { gap:0; margin-top:18px; }
+details.section { background:transparent; border:0; border-bottom:1px solid #26282c; border-radius:0; }
+details.section > summary { min-height:52px; padding:12px 2px; font-size:15px; font-weight:600; }
+details.section > *:not(summary) { margin-left:2px; margin-right:2px; }
+.pill { border-color:#26282c; color:#777; }
+.banner { background:transparent; border-color:#26282c; }
+@media (min-width:881px){ .example-row{justify-content:flex-start} .empty-art{width:460px} }

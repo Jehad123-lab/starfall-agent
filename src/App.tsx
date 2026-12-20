@@ -1144,31 +1144,33 @@ export default function App() {
         <div className="logo">
           <div className="logo-mark" aria-hidden><span /><span /></div>
           <div>
-            <h1>STARFALL AGENT</h1>
+            <h1>Starfall</h1>
           </div>
         </div>
         <div className="row">
-          <span className="pill"><strong>{liveState === "live" ? "Listening" : keyReady ? "Ready to talk" : "Demo — tap Talk"}</strong></span>
-          {connectedCount > 0 && <span className="pill">Hands <strong>{connectedCount} ready</strong></span>}
+          <span className="top-status">{listening ? "Listening…" : busy ? "Working…" : ""}</span>
           {!installed && installEvent && (
             <button className="btn small" onClick={() => { void installEvent.prompt(); void installEvent.userChoice.then(() => setInstallEvent(null)); }}>
-              Install Starfall Agent
+              Install
             </button>
           )}
-          {installed && <span className="pill">installed ✓</span>}
+          
         </div>
       </header>
 
       {updateReady && (
-        <div className="banner" role="status">A fresh Starfall Agent is ready.
+        <div className="banner" role="status">Update ready.
           <button className="btn small" onClick={() => window.location.reload()}>Refresh</button>
         </div>
       )}
       {!installed && !installEvent && isIos() && (
-        <div className="banner">On iPhone: tap Share, then “Add to Home Screen” to install Starfall Agent.</div>
+        <div className="banner">iPhone: Share → Add to Home Screen.</div>
       )}
 
       <section className="card hero" aria-label="Talk to Starfall Agent">
+        {!userText && !agentText && (
+          <img className="empty-art" src="/starfall-empty.webp" alt="" width={720} height={518} decoding="async" />
+        )}
         <p className="status-line" role="status" aria-live="polite">
           <span className={`status-dot ${listening ? "listening" : ""} ${busy || liveState === "connecting" ? "busy" : ""}`} aria-hidden />
           {status}
@@ -1190,24 +1192,21 @@ export default function App() {
             <span className="mono">Starfall: </span>{agentText}
           </div>
         )}
-        <div className="row" style={{ justifyContent: "center", marginTop: 14 }}>
-          {!listening && liveState !== "connecting"
-            ? <button className="btn big talk" onClick={startTalking}>Talk</button>
-            : <button className="btn big ghost" onClick={stopTalking}>{liveState === "connecting" ? "Cancel" : "Stop"}</button>}
-          {busy && <span className="pill">working… interrupt anytime, just speak</span>}
-        </div>
-
-        <div className="row" style={{ marginTop: 10 }}>
-          <input type="text" value={typed} placeholder="Or type it…"
+        <div className="composer">
+          <input type="text" value={typed} placeholder="Message…"
             onChange={(e) => setTyped(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") sendTyped(); }}
-            aria-label="Type a command" />
-          <button className="btn ghost" onClick={sendTyped}>Send</button>
+            aria-label="Message" />
+          {listening || liveState === "connecting"
+            ? <button className="btn talk" onClick={stopTalking} aria-label="Stop">■</button>
+            : typed.trim()
+              ? <button className="btn talk" onClick={sendTyped} aria-label="Send">↑</button>
+              : <button className="btn talk" onClick={startTalking}>Talk</button>}
         </div>
         {pending && (
           <div className="row" style={{ marginTop: 12, justifyContent: "center" }}>
-            <span className="pill">confirm <strong>{pending.tool.replaceAll("_", " ")}</strong> on {pending.server.name}?</span>
-            <button className="btn small" onClick={() => void confirmPending()}>Yes, go ahead</button>
+            <span>Allow <strong>{pending.tool.replaceAll("_", " ")}</strong> on {pending.server.name}?</span>
+            <button className="btn small" onClick={() => void confirmPending()}>Allow</button>
             <button className="btn ghost small" onClick={cancelPending}>Cancel</button>
           </div>
         )}
@@ -1217,17 +1216,12 @@ export default function App() {
         <nav className="setup-strip" aria-label="Quick setup">
           {!github?.user && github?.configured && (
             <a className="setup-step" href="/api/auth/github">
-              <strong>1 · Sign in</strong><span>Memory + 24/7 on</span>
+              <strong>Sign in with GitHub</strong><span>Memory + 24/7 on</span>
             </a>
           )}
           {!keyReady && (
             <a className="setup-step" href="#key" onClick={() => { const el = document.getElementById("key") as HTMLDetailsElement | null; if (el) el.open = true; }}>
-              <strong>{github?.user ? "1" : "2"} · Free voice key</strong><span>Paste once</span>
-            </a>
-          )}
-          {connectedCount === 0 && (
-            <a className="setup-step" href="#hands" onClick={() => { const el = document.getElementById("hands") as HTMLDetailsElement | null; if (el) el.open = true; }}>
-              <strong>Pair phone hands</strong><span>Paste address, done</span>
+              <strong>Free key</strong><span>Paste once</span>
             </a>
           )}
         </nav>
@@ -1235,9 +1229,8 @@ export default function App() {
 
 
       <div className="grid">
-        <div className="more-divider" aria-hidden>More</div>
-        <details className="card section more-area" aria-label="Voice settings">
-          <summary><span>Voice settings</span></summary>
+        <details className="card section more-area" aria-label="Voice">
+          <summary><span>Voice</span></summary>
         <div className="row" style={{ justifyContent: "center", marginTop: 12 }}>
           <label className="mono">Voice
             <select value={voice} disabled={listening} aria-label="Live voice"
@@ -1254,22 +1247,15 @@ export default function App() {
           </label>
         </div>
         <p className="mono" style={{ textAlign: "center", marginTop: 10 }}>
-          {keyReady
-            ? <>Real voice ready{liveState === "live" && <> · {liveAuth}</>}
-              {usageTokens > 0 && <> · tokens {usageTokens}</>}</>
-            : "Demo voice. Add a free key below for the real voice."}
-          <br />
-          Keep the screen on while talking — browsers cannot hear with it off.
-          Fast brain checks: {cycles}
+          {liveState === "live" && <>{liveAuth}{usageTokens > 0 && <> · {usageTokens} tokens</>} · </>}
+          Keep screen on while talking. Fast-brain checks: {cycles}.
         </p>
         </details>
         <div className="stack">
           <details className="card section" id="key" aria-label="Free voice key">
             <summary><span>Free voice key</span><span className="pill">{keyReady ? "saved" : "paste once"}</span></summary>
             <p className="sub">
-              One free key powers the real voice and the fast brain.
-              Paste once. Saved encrypted on this phone, sent only to Google.
-              No key yet? Demo still works — tap Talk.
+              Paste once. Saved encrypted here, sent only to Google. No key? Demo works.
               <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Get free key</a>
             </p>
             <p className="mono" style={{ marginTop: 8 }}>
@@ -1277,7 +1263,7 @@ export default function App() {
             </p>
             {keyReady ? (
               <>
-                <p className="status">key saved · <span className="ok">{keyMask}</span> · Live ready</p>
+                <p className="status">Saved · <span className="ok">{keyMask}</span></p>
                 <div className="row" style={{ marginTop: 8 }}>
                   <button className="btn ghost small" onClick={() => void removeKey()}>Remove key</button>
                 </div>
@@ -1292,20 +1278,13 @@ export default function App() {
               </div>
             )}
             {keyMsg && <p className="mono" style={{ marginTop: 8 }}>{keyMsg}</p>}
-            <p className="mono" style={{ marginTop: 8 }}>
-              First talk with your key is the real test. Errors say so plainly.
-            </p>
           </details>
 
 
           <details className="card section" id="memory" aria-label="Memory">
             <summary><span>Memory</span><span className="pill">On (default)</span></summary>
             <p className="sub">
-              Persistent memory is <strong>on by default</strong> for every
-              GitHub account — no setup, no sync code needed. Starfall
-              remembers what helps: name, preferences, routines, people,
-              places. This device keeps a fast local copy for instant,
-              offline recall. Turn it off below anytime (opt-out).
+              On for every GitHub account. Remembers what helps. Turn off anytime.
             </p>
             {!memory ? <p className="mono">Loading memory…</p> : (
               <>
@@ -1313,7 +1292,7 @@ export default function App() {
                   <button className={`btn small ${memory.settings.enabled ? "" : "ghost"}`}
                     aria-pressed={memory.settings.enabled}
                     onClick={() => void saveMemorySettings({ ...memory.settings, enabled: !memory.settings.enabled }).then(touchMemory)}>
-                    Memory: {memory.settings.enabled ? "On (default)" : "Off"}
+                    Memory {memory.settings.enabled ? "on" : "off"}
                   </button>
                   <button className={`btn small ${memory.settings.cloudEnabled && !memory.settings.cloudMemoryExplicitOff ? "" : "ghost"}`}
                     aria-pressed={memory.settings.cloudEnabled && !memory.settings.cloudMemoryExplicitOff}
@@ -1323,25 +1302,18 @@ export default function App() {
                         ...memory.settings, cloudEnabled: on, cloudMemoryExplicitOff: !on,
                       }).then((state) => { applyMemory(state); if (on) queueCloudSync(); });
                     }}>
-                    Cloud memory: {memory.settings.cloudEnabled && !memory.settings.cloudMemoryExplicitOff ? "On (default)" : "Off"}
+                    Cloud {memory.settings.cloudEnabled && !memory.settings.cloudMemoryExplicitOff ? "on" : "off"}
                   </button>
                   <button className={`btn small ${memory.settings.autoSave ? "" : "ghost"}`}
                     aria-pressed={memory.settings.autoSave}
                     onClick={() => void saveMemorySettings({ ...memory.settings, autoSave: !memory.settings.autoSave }).then(touchMemory)}>
-                    Auto-remember clear facts
+                    Auto-remember
                   </button>
                   <span className="pill"><strong>{visibleRecords(memory.records).length}</strong> memories</span>
                   {memory.settings.pendingSync && <span className="pill">cloud sync pending</span>}
                 </div>
                 <p className="mono" style={{ marginTop: 8 }}>
-                  Secrets are never saved — no keys, codes or passwords.
-                  Transcripts are not stored; only durable facts and summaries you approve.
-                  Account memory is encrypted at rest in Vercel Blob with a
-                  server key, so the Starfall server can sync your devices
-                  and run schedules — that is not end-to-end encryption.
-                  The optional sync code below adds an end-to-end encrypted
-                  copy only your devices can read.
-                  Free Gemini key: $0, but Google may use free-tier data to improve its products.
+                  No secrets or transcripts saved. Account memory is server-encrypted, not end-to-end. Sync code adds an end-to-end copy.
                 </p>
                 {lastSavedId && visibleRecords(memory.records).some((r) => r.id === lastSavedId) && (
                   <div className="row" style={{ marginTop: 8 }}>
@@ -1398,21 +1370,16 @@ export default function App() {
                     </div>
                   ))}
                   {visibleRecords(memory.records).length === 0 && (
-                    <p className="mono">Nothing remembered yet. Say “remember that…” or add one above.</p>
+                    <p className="mono">Nothing saved yet.</p>
                   )}
                 </div>
-                <h3 style={{ fontSize: 13, margin: "14px 0 4px" }}>Your account (GitHub)</h3>
+                <h3 style={{ fontSize: 13, margin: "14px 0 4px" }}>Account</h3>
                 <p className="sub">
                   {github?.user
-                    ? `Signed in as ${github.user.login}. Persistent memory: On (default). 24/7 scheduling: ${memory.settings.cloud24 && !memory.settings.scheduling24ExplicitOff ? "On (default)" : "Off — your choice"}. Quiet hours 9:30 PM–6:30 AM. Memory and schedules follow this account on every device, no sync code needed.`
+                    ? `Signed in as ${github.user.login}. Memory and schedules follow you. Quiet 9:30 PM–6:30 AM.`
                     : github?.configured
-                      ? "Sign in with GitHub and persistent memory + 24/7 scheduling turn on by default for your account — auto-provisioned, no sync code step. Until then, memory and scheduling still work on this device by default."
-                      : "GitHub sign-in is not configured on this deployment. Memory and scheduling still work on this device by default; the optional sync code below joins devices."}
-                </p>
-                <p className="mono" style={{ marginTop: 6 }}>
-                  Push notifications still need your browser permission —
-                  browsers require that tap. Without it, 24/7 schedules still
-                  run in the cloud; you just will not get the push.
+                      ? "Sign in to sync memory and schedules. This device works either way."
+                      : "GitHub sign-in is not set up here. This device still works."}
                 </p>
                 <div className="row">
                   {github?.user ? (
@@ -1424,11 +1391,11 @@ export default function App() {
                           .then((r) => { applyMemory(r.state); setSyncMsg(r.message); })
                           .catch((err) => setSyncMsg(err instanceof Error ? err.message : "Account sync failed."))
                           .finally(() => setSyncBusy(false));
-                      }}>Sync account now</button>
+                      }}>Sync now</button>
                       {!confirmDeleteAccount
                         ? <button className="btn ghost small" onClick={() => setConfirmDeleteAccount(true)}>Delete account data</button>
                         : (<>
-                            <span className="pill">delete cloud memory + schedules for this account?</span>
+                            <span className="pill">Delete cloud memory + schedules?</span>
                             <button className="btn small" onClick={() => {
                               void deleteAccountData()
                                 .then(async () => {
@@ -1438,7 +1405,7 @@ export default function App() {
                                     ...cur.settings, cloudEnabled: false, cloudMemoryExplicitOff: true,
                                     cloud24: false, scheduling24ExplicitOff: true,
                                   }));
-                                  setSyncMsg("Account cloud data deleted. Local memory on this device stays; defaults will re-provision on next sign-in sync if you turn them back on.");
+                                  setSyncMsg("Cloud data deleted. Local memory stays.");
                                   log("Account cloud data deleted by you.", "account");
                                 })
                                 .catch((err) => setSyncMsg(err instanceof Error ? err.message : "Delete failed."));
@@ -1450,15 +1417,12 @@ export default function App() {
                     <a className="btn small" href="/api/auth/github">Sign in with GitHub</a>
                   ) : null}
                 </div>
-                <h3 style={{ fontSize: 13, margin: "14px 0 4px" }}>Optional sync code (extra end-to-end copy)</h3>
+                <h3 style={{ fontSize: 13, margin: "14px 0 4px" }}>Sync code (optional)</h3>
                 <p className="sub">
-                  Not required with GitHub sign-in. A sync code adds an
-                  end-to-end encrypted copy only your devices can read, and
-                  joins devices without an account. The code never leaves
-                  your devices; Vercel stores only ciphertext for this copy.
+                  End-to-end copy only your devices can read.
                 </p>
                 <div className="row">
-                  <input type="password" value={syncCodeInput} placeholder="Paste sync code from another device…"
+                  <input type="password" value={syncCodeInput} placeholder="Paste sync code…"
                     aria-label="Sync code" autoComplete="off"
                     onChange={(e) => setSyncCodeInput(e.target.value)} />
                 </div>
@@ -1467,7 +1431,7 @@ export default function App() {
                     const code = generateSyncCode();
                     setSyncCodeInput(code);
                     setSyncMsg(`Your sync code: ${code} — save it somewhere safe, then tap Sync now.`);
-                  }}>Generate sync code</button>
+                  }}>Generate</button>
                   <button className="btn small" disabled={syncBusy} onClick={() => void doCloudSync()}>
                     {syncBusy ? "Syncing…" : hasSyncCode && !syncCodeInput ? "Sync now" : "Join + sync"}
                   </button>
@@ -1480,21 +1444,21 @@ export default function App() {
                         setHasSyncCode(false);
                         const cur = memoryRef.current;
                         if (cur) applyMemory(await saveMemorySettings({ ...cur.settings, pendingSync: false }));
-                        setSyncMsg("End-to-end sync-code copy deleted and this device unpaired. Account memory (default-on) and local memory stay.");
+                        setSyncMsg("Sync-code copy deleted.");
                       })();
                     }}>Forget cloud copy</button>
                   )}
                 </div>
                 {memory.settings.lastSyncAt && (
                   <p className="mono" style={{ marginTop: 6 }}>
-                    Last cloud sync: {new Date(memory.settings.lastSyncAt).toLocaleString()}
+                    Last sync: {new Date(memory.settings.lastSyncAt).toLocaleString()}
                   </p>
                 )}
-                <h3 style={{ fontSize: 13, margin: "14px 0 4px" }}>Portable file + your MCP memory</h3>
+                <h3 style={{ fontSize: 13, margin: "14px 0 4px" }}>File + MCP memory</h3>
                 <div className="row">
-                  <button className="btn ghost small" onClick={exportMemoryFile}>Export memory file</button>
+                  <button className="btn ghost small" onClick={exportMemoryFile}>Export</button>
                   <label className="btn ghost small" style={{ display: "inline-flex", alignItems: "center" }}>
-                    Import memory file
+                    Import
                     <input type="file" accept="application/json,.json" style={{ display: "none" }}
                       aria-label="Import memory file"
                       onChange={(e) => { const f = e.target.files?.[0]; if (f) void importMemoryFile(f); e.target.value = ""; }} />
@@ -1522,7 +1486,7 @@ export default function App() {
                   {!confirmForgetAll
                     ? <button className="btn ghost small" onClick={() => setConfirmForgetAll(true)}>Forget everything</button>
                     : (<>
-                        <span className="pill">forget all memories everywhere?</span>
+                        <span className="pill">Forget all memories?</span>
                         <button className="btn small" onClick={() => {
                           void forgetEverything().then(touchMemory);
                           setConfirmForgetAll(false);
@@ -1534,19 +1498,6 @@ export default function App() {
               </>
             )}
           </details>
-          <details className="card section" id="how" aria-label="How it works">
-            <summary><span>How it works</span><span className="pill">fast brain</span></summary>
-            <p className="sub">
-              You speak. The voice listens and talks back — interrupt anytime.
-              At the same time, the fast brain (Decision 2) decides and
-              uses your hands. Risky steps ask first.
-            </p>
-            <p className="mono">
-              Skydive reached Windows 18 Dec 2026 and charges for cloud quota.
-              Starfall is free on your weak phone, with your own MCP hands.
-              Paid Live is about $0.005/min in + $0.018/min out; the free tier covers starting.
-            </p>
-          </details>
         </div>
 
         <div className="stack">
@@ -1554,44 +1505,30 @@ export default function App() {
           <details className="card section" id="schedules" aria-label="Schedules">
             <summary><span>Schedules</span><span className="pill">24/7 On (default)</span></summary>
             <p className="sub">
-              Time, day and date — or when something happens. Say it plainly:
-              “every weekday 9am open WhatsApp”, “tomorrow 7pm remind me to call home”.
-              24/7 scheduling is on by default for every GitHub account.
-              Schedules save in account memory and sync through Vercel.
+              Say it plainly: “every weekday 9am open WhatsApp”. On for every GitHub account.
             </p>
             <p className="mono">
-              Two lanes, in parallel: Gemini Live listens and talks;
-              Decision 2 decides and executes through your MCP hands.
-              24/7 scheduling: {memory?.settings.cloud24 && !memory.settings.scheduling24ExplicitOff ? "On (default)" : "Off — your choice"}.
-              Schedules run on Vercel every ~5 minutes even when this app
-              or phone is closed, and Starfall pushes a notification (push
-              needs your browser permission). Risky send/delete/pay steps
-              push a confirm — never silent. Quiet hours 9:30 PM–6:30 AM
-              hold reminders. Pause all anytime below.
+              Runs in cloud about every 5 minutes, even when closed. Push needs permission. Risky steps ask first. Quiet 9:30 PM–6:30 AM.
             </p>
             {memory && (
               <div className="row" style={{ marginTop: 8 }}>
                 <button className={`btn small ${memory.settings.cloud24 ? "" : "ghost"}`}
                   aria-pressed={memory.settings.cloud24} disabled={cloud24Busy}
                   onClick={() => void uploadAutomation(!memory.settings.cloud24)}>
-                  24/7 scheduling: {memory.settings.cloud24 && !memory.settings.scheduling24ExplicitOff ? "On (default)" : "Off"}
+                  24/7 {memory.settings.cloud24 && !memory.settings.scheduling24ExplicitOff ? "on" : "off"}
                 </button>
                 <button className={`btn small ${memory.settings.cloudKeyVault ? "" : "ghost"}`}
                   aria-pressed={memory.settings.cloudKeyVault}
                   onClick={() => void saveMemorySettings({
                     ...memory.settings, cloudKeyVault: !memory.settings.cloudKeyVault,
                   }).then(touchMemory)}>
-                  Cloud key vault for Decision 2 {memory.settings.cloudKeyVault ? "on" : "off"}
+                  Cloud key {memory.settings.cloudKeyVault ? "on" : "off"}
                 </button>
               </div>
             )}
             {memory && (
               <p className="mono" style={{ marginTop: 6 }}>
-                Cloud key vault (optional): your free Gemini key, encrypted
-                in your Vercel cloud, lets Decision 2 decide server-side at
-                3am. Off = safe actions only in cloud. Every schedule is
-                24/7 cloud by default; tap “24/7 cloud” on a schedule to
-                keep that one on-device only.
+                Cloud key lets the fast brain decide at night. Off = safe actions only.
               </p>
             )}
             {cloud24Msg && <p className="mono" style={{ marginTop: 6 }} role="status">{cloud24Msg}</p>}
@@ -1601,7 +1538,7 @@ export default function App() {
                   <button className={`btn small ${memory.settings.schedulesPaused ? "" : "ghost"}`}
                     aria-pressed={memory.settings.schedulesPaused}
                     onClick={() => void saveMemorySettings({ ...memory.settings, schedulesPaused: !memory.settings.schedulesPaused }).then(touchMemory)}>
-                    {memory.settings.schedulesPaused ? "All schedules paused — tap to resume" : "Pause all schedules"}
+                    {memory.settings.schedulesPaused ? "Resume all" : "Pause all"}
                   </button>
                   <button className="btn ghost small" onClick={() => {
                     if ("Notification" in window) void Notification.requestPermission();
@@ -1618,16 +1555,16 @@ export default function App() {
                     }} />
                   <button className="btn ghost small" onClick={() => {
                     if (schedWords.trim()) void createScheduleFromWords(schedWords).then((msg) => { log(msg, "schedule"); setSchedWords(""); });
-                  }}>Set schedule</button>
+                  }}>Set</button>
                 </div>
                 {pendingSchedRun && (
                   <div className="row" style={{ marginTop: 10 }}>
-                    <span className="pill">run now: <strong>{pendingSchedRun.actionText}</strong>?</span>
+                    <span className="pill">Run <strong>{pendingSchedRun.actionText}</strong>?</span>
                     <button className="btn small" onClick={() => {
                       const run = pendingSchedRun;
                       setPendingSchedRun(null);
                       void runScheduleRef.current(run, true);
-                    }}>Yes, go ahead</button>
+                    }}>Allow</button>
                     <button className="btn ghost small" onClick={() => setPendingSchedRun(null)}>Not now</button>
                   </div>
                 )}
@@ -1661,7 +1598,7 @@ export default function App() {
                         </button>
                         <button className={`btn small ${schedule.cloud !== false ? "" : "ghost"}`} aria-pressed={schedule.cloud !== false}
                           onClick={() => void upsertSchedule({ ...schedule, cloud: schedule.cloud === false, updatedAt: Date.now() })}>
-                          24/7 cloud{schedule.cloud !== false ? " (default)" : " off"}
+                          Cloud{schedule.cloud !== false ? " on" : " off"}
                         </button>
                         <button className="btn ghost small" onClick={() => void runScheduleRef.current(schedule)}>Run now</button>
                         <button className="btn ghost small" onClick={() => {
@@ -1681,16 +1618,13 @@ export default function App() {
                   </div>
                 )}
                 {memory.schedules.filter((x) => !x.deleted).length === 0 && (
-                    <p className="mono">No schedules yet. Try “tomorrow 7pm remind me to call home”.</p>
+                    <p className="mono">No schedules yet.</p>
                   )}
                 </div>
                 <details className="more">
                   <summary>When something happens</summary>
-                <h3 style={{ fontSize: 13, margin: "14px 0 4px" }}>When something happens</h3>
                 <p className="sub">
-                  Pick a paired read tool — new mail, a notification, a calendar check.
-                  24/7 cloud polls gently even when closed, Decision 2 checks
-                  if it truly matches, then acts. Risky actions still ask first.
+                  Pick a read tool. Starfall checks, then acts. Risky steps ask first.
                 </p>
                 <div className="row">
                   <select value={eventServerId} aria-label="Event server"
@@ -1728,12 +1662,11 @@ export default function App() {
                       log(`Event schedule set: when ${eventCondition.trim()} — ${eventAction.trim()}`, "schedule");
                       setEventCondition(""); setEventAction("");
                     });
-                  }}>Set event schedule</button>
+                  }}>Set</button>
                 </div>
                 </details>
                 <p className="mono" style={{ marginTop: 8 }}>
-                  Timezone follows this device.
-                  Send/delete/pay schedules ask every run unless you mark Trusted routine.
+                  Device timezone. Risky runs ask unless Trusted.
                 </p>
               </>
             )}
@@ -1741,11 +1674,7 @@ export default function App() {
           <details className="card section" id="hands" aria-label="Hands">
             <summary><span>Hands</span><span className="pill">{connectedCount ? `${connectedCount} ready` : "pair phone"}</span></summary>
             <p className="sub">
-              Hands do the tapping and typing: your phone (DroidPod), PC
-              (WinPod), or browser (BrowserPod). Paste the address, tap
-              Pair — tools and safe permissions are picked for you.
-              Risky actions ask first. Pairing tokens stay encrypted;
-              with 24/7 scheduling on by default they are encrypted in your Vercel cloud so schedules can run when closed; turn 24/7 off to stop that.
+              Phone, PC, or browser. Paste address, tap Pair. Safe actions on; risky ask first.
             </p>
             {servers.map((server) => (
               <div className="mcp-server" key={server.id}>
@@ -1781,7 +1710,7 @@ export default function App() {
                     onChange={(e) => updateServer(server.id, { headers: e.target.value })} />
                 </div>
                 <div className="row" style={{ marginTop: 6 }}>
-                  <input type="text" value={server.proxyUrl} placeholder="Your proxy (optional, only if CORS blocks)"
+                  <input type="text" value={server.proxyUrl} placeholder="Proxy (optional)"
                     aria-label={`${server.name} proxy`} autoComplete="off"
                     onChange={(e) => updateServer(server.id, { proxyUrl: e.target.value })} />
                 </div>
@@ -1816,7 +1745,7 @@ export default function App() {
                 </div>
                 {server.tools.length > 0 && (
                   <details className="more">
-                    <summary>{server.tools.length} actions — safe ones on</summary>
+                    <summary>{server.tools.length} actions</summary>
                   <div className="tool-list">
                     {server.tools.map((tool) => (
                       <label key={tool.name} className="tool-row">
@@ -1839,20 +1768,13 @@ export default function App() {
             <details className="more">
               <summary>For builders</summary>
             <p className="mono" style={{ marginTop: 8 }}>
-              Decision 2 + Gemini 4 Live + MCP SDK client/host +
-              Time/Date/Event Schedule System + GitHub OAuth + Cloud Persistent
-              Portable Memory (Vercel) = Starfall Agent. Other agents can use Starfall Agent
-              memory and schedules at /api/mcp-server.
-              Official MCP SDK client (Streamable HTTP), remote servers welcome — paste your own HTTPS MCP address.
-              Known no-CORS servers go through the Starfall relay automatically.
-              DroidPod pairing is untested-live until you pair it.
+              Decision 2 + Gemini 4 Live + MCP client/host + scheduling + GitHub OAuth + cloud memory = Starfall. Other agents: /api/mcp-server.
             </p>
             </details>
           </details>
 
-          <details className="card section" id="recent" aria-label="Recent">
-            <summary><span>Recent</span></summary>
-            <p className="sub">What Starfall did, in plain words.</p>
+          <details className="card section" id="recent" aria-label="Activity">
+            <summary><span>Activity</span></summary>
             <ul className="feed">
               {feed.map((f) => (
                 <li key={f.id}>{f.text} <span className="src">· {f.source} · {f.at}</span></li>
