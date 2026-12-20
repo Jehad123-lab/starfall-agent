@@ -30,35 +30,12 @@ async function idb<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => 
   });
 }
 
-async function getOrCreateWrappingKey(): Promise<CryptoKey> {
+async function wrappingKey(): Promise<CryptoKey> {
   const existing = await idb<CryptoKey | undefined>("readonly", (s) => s.get(WRAP_KEY));
   if (existing) return existing;
   const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
   await idb("readwrite", (s) => s.put(key, WRAP_KEY));
   return key;
-}
-
-// One wrapping key per vault, ever. Two concurrent first saves used to
-// both see "no key yet", generate different keys, and the second put
-// overwrote the first — secrets encrypted under the loser became
-// unreadable. Share one in-flight promise in this tab, and take a Web
-// Lock so two tabs racing the first save also agree on one key.
-let wrappingKeyPromise: Promise<CryptoKey> | null = null;
-
-function wrappingKey(): Promise<CryptoKey> {
-  if (!wrappingKeyPromise) {
-    const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
-    const run = (async () =>
-      locks
-        ? locks.request("starfall-vault-wrap-key", getOrCreateWrappingKey)
-        : getOrCreateWrappingKey())();
-    const promise = run.catch((err) => {
-      if (wrappingKeyPromise === promise) wrappingKeyPromise = null; // let a later call retry
-      throw err;
-    });
-    wrappingKeyPromise = promise;
-  }
-  return wrappingKeyPromise;
 }
 
 export async function saveGeminiKey(plaintext: string): Promise<void> {
