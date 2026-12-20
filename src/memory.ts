@@ -290,12 +290,8 @@ export function recallMemories(all: MemoryRecord[], query: string, limit = 6): M
   if (!words.length) return records.slice(0, limit);
   const scored = records.map((r) => {
     const hay = `${r.kind} ${r.text}`.toLowerCase();
-    const matches = words.filter((w) => hay.includes(w)).length;
-    // Bonus only boosts a real match. As a standalone score it made every
-    // profile/preference record "match" every query — and the forget flow
-    // deletes everything recall returns.
-    let score = matches;
-    if (matches && (r.kind === "profile" || r.kind === "preference")) score += 0.25;
+    let score = words.filter((w) => hay.includes(w)).length;
+    if (r.kind === "profile" || r.kind === "preference") score += 0.25;
     return { r, score };
   }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
   return scored.slice(0, limit).map((x) => x.r);
