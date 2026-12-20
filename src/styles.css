@@ -823,3 +823,24 @@ body { background: var(--bg); letter-spacing: -0.006em; }
   .card h2 { font-size: 22px; }
   .setting-row .btn { width: 100%; justify-content: center; min-height: 46px; }
 }
+
+/* ---------- v21: no idle "Ready", overall polish ---------- */
+.topbar { min-height: 52px; }
+.stage .presence { margin-top: 8px; }
+.stage-state { margin: 24px 0 0; }
+.orb-hint { margin-top: 30px; padding: 13px 30px; font-size: 15.5px; font-weight: 600;
+  transition: background .15s ease, transform .15s ease, box-shadow .15s ease; }
+.orb-hint:hover { box-shadow: 0 10px 26px -12px rgba(23,23,23,.45); }
+.stage-hint { margin-top: 14px; font-size: 13.5px; }
+.captions { padding-top: 30px; }
+.say-examples { gap: 8px; }
+.say-examples button { transition: border-color .15s ease, background .15s ease; }
+.say-examples button:hover { border-color: #c9c9c2; background: #fafaf8; }
+button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px; }
+.card { border-radius: 18px; }
+.side-nav button { transition: background .15s ease, color .15s ease; }
+@media (max-width: 860px) {
+  .orb-hint { margin-top: 22px; }
+  .captions { padding-top: 22px; }
+}
