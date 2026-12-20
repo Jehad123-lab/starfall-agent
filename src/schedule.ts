@@ -38,7 +38,12 @@ export function computeNextRun(s: ScheduleRecord, from = new Date()): number | n
     return s.onceAt && s.onceAt > from.getTime() ? s.onceAt : null;
   }
   for (let add = 0; add < 370; add++) {
-    const candidate = atTime(new Date(from.getTime() + add * 86_400_000), hh, mm || 0);
+    // Calendar days, not 24h steps: on the 23-hour spring-forward day a
+    // millisecond step can jump the local date entirely (Sat 23:30 + 24h
+    // lands Mon 00:30), silently skipping Sunday's run.
+    const base = new Date(from);
+    base.setDate(base.getDate() + add);
+    const candidate = atTime(base, hh, mm || 0);
     if (candidate.getTime() <= from.getTime()) continue;
     const day = candidate.getDay();
     if (s.recurrence === "daily") return candidate.getTime();
@@ -128,7 +133,9 @@ export function parseScheduleWords(words: string, now = new Date()): ParsedSched
     return { title, actionText: action, recurrence: "once", time, days: [], onceAt: when.getTime() };
   }
   if (/\btomorrow\b/.test(lower)) {
-    const when = atTime(new Date(now.getTime() + 86_400_000), hh, mm);
+    const base = new Date(now);
+    base.setDate(base.getDate() + 1);
+    const when = atTime(base, hh, mm);
     return { title, actionText: action, recurrence: "once", time, days: [], onceAt: when.getTime() };
   }
   if (/\b(weekdays?|every weekday)\b/.test(lower)) {
@@ -148,7 +155,7 @@ export function parseScheduleWords(words: string, now = new Date()): ParsedSched
   }
   if (timeMatch || /\b(today|tonight)\b/.test(lower)) {
     let when = atTime(now, hh, mm);
-    if (when.getTime() <= now.getTime()) when = new Date(when.getTime() + 86_400_000);
+    if (when.getTime() <= now.getTime()) when.setDate(when.getDate() + 1);
     return { title, actionText: action, recurrence: "once", time, days: [], onceAt: when.getTime() };
   }
   return null;
