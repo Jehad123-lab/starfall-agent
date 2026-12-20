@@ -149,6 +149,13 @@ function localIntent(req: DecideRequest): DecideResponse {
   };
 }
 
+/** A noul is only trusted as a finite probability in [0, 1]. */
+function noul(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1
+    ? value
+    : 0;
+}
+
 export async function decide(req: DecideRequest, apiKey: string | undefined): Promise<DecideResponse> {
   const candidates = [...new Set(req.candidates.length ? req.candidates : DEFAULT_CANDIDATES)].slice(0, 255);
   const clean: DecideRequest = { state: req.state, candidates, candidateDescriptions: req.candidateDescriptions, contextText: req.contextText };
@@ -232,8 +239,10 @@ export async function decide(req: DecideRequest, apiKey: string | undefined): Pr
       action: choice.choice,
       confidence: choice.confidence ?? choice.probabilities?.[choice.choice] ?? 0,
       probabilities: choice.probabilities ?? {},
-      intentNow: data.answers?.intending_to_interact?.noul ?? 0.5,
-      safeToProceed: data.answers?.safe_to_proceed?.noul ?? 0.5,
+      // Missing/invalid safety answers fail closed (0), never at the
+      // 0.5 execution threshold callers gate on.
+      intentNow: noul(data.answers?.intending_to_interact?.noul),
+      safeToProceed: noul(data.answers?.safe_to_proceed?.noul),
       urgency: data.answers?.intent_strength?.score ?? 0,
       source: "gemini-decision-2",
       note: "Gemini Decision 2 read intent from eye + mouth + voice + screen in one call ($0 output tokens).",
