@@ -1,0 +1,78 @@
+// Starfall account API — persistent memory + 24/7 scheduling, default ON.
+//
+// GitHub OAuth session required. First call auto-provisions the account
+// vault + 24/7 automation profile with both defaults ON; toggles are
+// opt-out. GET returns the account payload for device sync, PUT merges
+// by last-write-wins on the client and stores here, DELETE removes all
+// account cloud data (memory vault + automation profile). Payload is
+// AES-GCM encrypted at rest with an AUTH_SECRET-derived key — server
+// can decrypt to sync/run schedules, so this is not end-to-end; the UI
+// says so plainly. Sync code remains the optional end-to-end copy.
+import { readSession } from "./_auth.js";
+import { clientIp, json, rateLimited } from "./_cloud.js";
+import {
+  ACCOUNT_DEFAULTS, deleteAccount, ensureAccount, sanitizeAccountInput,
+  syncAutomationFromAccount, writeAccount,
+} from "./_account.js";
+
+async function handler(req: Request): Promise<Response> {
+  const url = new URL(req.url);
+  const origin = req.headers.get("origin");
+  if (origin && origin !== url.origin) return json({ error: "same-origin only" }, 403);
+  const user = await readSession(req);
+  if (!user) return json({ error: "sign in with GitHub first" }, 401);
+  if (!process.env.BLOB_READ_WRITE_TOKEN || !process.env.AUTH_SECRET) {
+    return json({ error: "cloud account store is not connected yet" }, 503);
+  }
+  if (rateLimited(`account:${clientIp(req)}:${user.sub}`)) {
+    return json({ error: "slow down" }, 429);
+  }
+
+  if (req.method === "DELETE") {
+    await deleteAccount(user.sub);
+    return json({ ok: true, deleted: true });
+  }
+
+  const { account, created } = await ensureAccount(user.sub);
+
+  if (req.method === "GET") {
+    return json({
+      ok: true, provisioned: true, created,
+      defaults: { memory: true, scheduling24: true, quietHours: "21:30-06:30" },
+      settings: account.settings,
+      records: account.records, schedules: account.schedules,
+      messages: account.messages, updatedAt: account.updatedAt,
+      encryption: "server-side AES-GCM at rest (not end-to-end); sync code is the optional end-to-end copy",
+    });
+  }
+
+  if (req.method === "PUT" || req.method === "POST") {
+    const raw = await req.text();
+    if (raw.length > 512 * 1024) return json({ error: "account payload too large" }, 413);
+    let body: Record<string, unknown>;
+    try { body = JSON.parse(raw) as Record<string, unknown>; } catch {
+      return json({ error: "bad json" }, 400);
+    }
+    const next = sanitizeAccountInput(body, account);
+    const saved = await writeAccount(user.sub, next);
+    // Executor profile follows account settings/schedules immediately,
+    // so 24/7 runs even if the PWA closes right after this sync.
+    await syncAutomationFromAccount(user.sub, saved);
+    return json({
+      ok: true, provisioned: true,
+      defaults: { memory: true, scheduling24: true },
+      settings: saved.settings, updatedAt: saved.updatedAt,
+      records: saved.records.length, schedules: saved.schedules.length,
+      cloudSchedules: saved.schedules.filter(
+        (s) => !s.deleted && s.enabled && (s as { cloud?: boolean }).cloud !== false).length,
+    });
+  }
+
+  return json({ error: "method not allowed" }, 405);
+}
+
+export const GET = handler;
+export const PUT = handler;
+export const POST = handler;
+export const DELETE = handler;
+export { ACCOUNT_DEFAULTS };

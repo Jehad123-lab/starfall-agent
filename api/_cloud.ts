@@ -6,7 +6,8 @@
 // automation/<vault>.json. Same $0 Hobby tier, server-side executor
 // reads them even when the PWA/phone is closed.
 //
-// Security: opt-in per user. MCP tokens/headers and the optional BYOK
+// Security: 24/7 scheduling is ON by default for every GitHub account
+// (auto-provisioned profile, opt-out toggle, pause-all). MCP tokens/headers and the optional BYOK
 // cloud key vault are AES-GCM encrypted at rest with a key derived
 // from AUTH_SECRET; plain values exist only in function memory during
 // a run, never logged, never returned by any API.
@@ -46,7 +47,7 @@ export interface CloudProfile {
 
 export const VAULT_RE = /^[a-f0-9]{32,64}$/;
 
-export async function resolveVault(req: Request): Promise<{ vault: string; auth: string } | null> {
+export async function resolveVault(req: Request): Promise<{ vault: string; auth: string; sub?: string } | null> {
   const url = new URL(req.url);
   if (url.searchParams.get("mode") === "github") {
     const user = await readSession(req);
@@ -54,6 +55,7 @@ export async function resolveVault(req: Request): Promise<{ vault: string; auth:
     return {
       vault: (await sha256Hex(`starfall-vault:github:${user.sub}`)).slice(0, 40),
       auth: await sha256Hex(`starfall-auth:github:${user.sub}`),
+      sub: user.sub,
     };
   }
   const vault = url.searchParams.get("vault") ?? "";
@@ -119,4 +121,20 @@ export function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
   });
+}
+
+/* ---- best-effort per-instance rate limit (account/automation APIs) ---- */
+const hits = new Map<string, { count: number; resetAt: number }>();
+export function rateLimited(key: string, limit = 120): boolean {
+  const now = Date.now();
+  const entry = hits.get(key);
+  if (!entry || entry.resetAt < now) {
+    hits.set(key, { count: 1, resetAt: now + 60_000 });
+    return false;
+  }
+  entry.count += 1;
+  return entry.count > limit;
+}
+export function clientIp(req: Request): string {
+  return req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
 }

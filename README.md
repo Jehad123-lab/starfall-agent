@@ -64,6 +64,27 @@ anyone who cannot pay premium plans, and anyone who does not want
 their whole desktop streamed to the cloud. (Skydive reached Windows
 on 18 Dec 2026 — it is strong, and expensive.)
 
+## UX — reduce cognitive load & interaction cost
+
+One main action: **Talk**. First screen is status in plain words, three
+tappable example phrases, and the big Talk button — no setup wall.
+Everything else is progressive disclosure: Hands / Memory / Schedules /
+Key / Recent are collapsed sections, voice settings and advanced fields
+hide behind "more", jargon is translated ("hands", "fast brain" =
+Decision 2, detail on tap), touch targets are 44px+, inputs 48px/16px
+for weak phones. Defaults do the work: GitHub sign-in turns memory +
+24/7 on, schedules are cloud by default, pairing auto-detects tools
+with safe permissions on (look + tap; type/send/delete off), paste an
+address and pairing starts. Voice creates memories/schedules; undo
+replaces confirm dialogs where safe; confirm is only for risky
+send/delete/pay. Choices (voice, thinking) are remembered.
+
+Tap counts (before → after): first talk 1 → 1 (but no setup wall or
+jargon to read first); pair pod ~6 decisions (address, token, headers,
+proxy, scopes, tools, pair) → paste + 1 tap; create schedule form
+fields → say it / tap example (1); sign in + sync code + opt-ins
+(~6 steps) → 1 tap, defaults on.
+
 ## Why this wins
 
 - **Real voice, humane:** barge-in, natural turn-taking, 2,000+ preset
@@ -78,19 +99,30 @@ on 18 Dec 2026 — it is strong, and expensive.)
 - **Trust control:** allowlist + scopes first, Decision 2 decides,
   destructive send/delete/pay needs your spoken yes — never silent.
 
-## Memory — cloud persistent portable (Vercel)
+## Memory — cloud persistent portable (Vercel), ON by default
+
+**Persistent memory is on by default for every GitHub account.**
+Signing in auto-provisions your account vault in Vercel Blob — no
+sync-code step, no opt-in wall. Opt-out toggles (Memory / Cloud
+memory) and delete-account-data live in the Memory card. Local/demo
+users also start with memory + scheduling on, on-device, and cloud
+joins at sign-in. Existing users migrate to default-on unless they
+explicitly turn it off.
 
 Starfall remembers what helps: profile, preferences, routines, people,
 places, approved summaries, corrections. See, edit, forget, export or
 import anytime. Secrets are refused; transcripts are never stored.
 
-**Memory lives in your Vercel cloud, encrypted. Only your devices can
-read it.** Local IndexedDB cache syncs ciphertext to a private Vercel
-Blob store through `/api/memory`; a sync code derives the vault and
-key on-device. Same code on another device joins the same memory.
-Optional extra sync through your own MCP memory server. Before each
-Live session a compact summary joins the voice context, and Decision 2
-gets memory context for every dispatch.
+Honest encryption trade-off: account memory is AES-GCM encrypted at
+rest in the private Vercel Blob store with a server key
+(`AUTH_SECRET`-derived), so the Starfall server can sync your devices
+and run 24/7 schedules. **That is server-side encryption, not
+end-to-end.** The optional sync code adds a separate end-to-end
+encrypted copy (`/api/memory` ciphertext) only your devices can read,
+and joins devices without an account. Optional extra sync through
+your own MCP memory server. Local IndexedDB cache keeps recall
+instant/offline. Before each Live session a compact summary joins the
+voice context, and Decision 2 gets memory context for every dispatch.
 
 ## Scheduling + 24/7 cloud automation
 
@@ -98,31 +130,38 @@ Say "every weekday 9am open WhatsApp", "tomorrow 7pm remind me to
 call home", or set event schedules that poll a paired read tool
 (new mail, notifications, calendar).
 
-- **On device:** schedules run while Starfall is open/installed.
-- **24/7 cloud (opt-in):** turn on "24/7 cloud automation", mark
-  schedules "24/7 cloud", and the Vercel executor runs them every
+- **24/7 scheduling is ON by default for every GitHub account** —
+  auto-provisioned at login, every schedule is cloud by default, and
+  the Vercel executor runs due time/date + event schedules every
   ~5 minutes (GitHub Actions OIDC cron + Vercel daily backup) even
-  when the app or phone is closed. Web Push notifies you. The same
-  Decision 2 dispatcher decides server-side when you opt into the
-  encrypted cloud key vault; without it, safe actions only —
-  reminders push, read-only tools may run, risky steps queue a push
-  confirm. Quiet hours 21:30–06:30 hold reminders. Pause-all,
-  idempotency keys, run history, and per-schedule opt-in included.
-  MCP tokens for cloud runs are AES-GCM encrypted at rest in your
-  Vercel store, never logged or returned.
+  when the app or phone is closed. Opt out with the "24/7 scheduling"
+  toggle, pause-all, or per-schedule "24/7 cloud off". Web Push
+  notifies you — push still needs your browser permission; without
+  it schedules still run, you just get no push. The same Decision 2
+  dispatcher decides server-side when you opt into the encrypted
+  cloud key vault; without it, safe actions only — reminders push,
+  read-only tools may run, risky steps queue a push confirm and
+  never run silently. Quiet hours 21:30–06:30 hold reminders.
+  Idempotency keys and run history included. MCP tokens for cloud
+  runs are AES-GCM encrypted at rest in your Vercel store, never
+  logged or returned. On device, local timers also run while open.
 - Honest limit: ~5-minute granularity, push needs notification
   permission, and a closed browser still cannot speak — it pushes.
 
 ## GitHub OAuth + Starfall Agent as MCP host
 
 Sign in with GitHub (`read:user` only, state + PKCE, httpOnly signed
-session, access token discarded after profile read) so memory and
-schedules follow your account. GitHub finds your vault; the sync code
-is still the key that can read it.
+session, access token discarded after profile read) and persistent
+memory + 24/7 scheduling turn on by default for your account —
+auto-provisioned per-account vault + executor profile in Vercel Blob,
+isolated by GitHub account id, no sync code required. Toggles are
+opt-out; export and delete-account-data are in the Memory card.
 
 Starfall Agent is also an MCP server at `/api/mcp-server` (memory
 recall/remember, schedule create/list, speak/confirm queue), so other
-agents can use Starfall Agent. MCP SDK client + host, both ways.
+agents can use Starfall Agent with just the GitHub session, or with
+the optional sync code for the end-to-end copy. MCP SDK client +
+host, both ways.
 
 ## BYOK + privacy
 
@@ -145,8 +184,10 @@ agents can use Starfall Agent. MCP SDK client + host, both ways.
 3. Pair DroidPod (its HTTPS MCP address + token), tap **Talk to
    Starfall**, say one safe thing: "What can you do?" then one real
    phone action. Watch the activity feed latency trail.
-4. Optional: generate a sync code (cloud memory), sign in with
-   GitHub, turn on 24/7 cloud automation for a test reminder.
+4. Sign in with GitHub — persistent memory + 24/7 scheduling are
+   already on by default. Set a test reminder, allow notifications
+   if you want push. Optional: generate a sync code for the extra
+   end-to-end encrypted copy.
 
 ```bash
 npm install
@@ -169,6 +210,9 @@ token, and GitHub OAuth `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`
   24/7 cloud pushes instead of speaking.
 - Cloud automation granularity is ~5 minutes; event polling is
   best-effort. Decision 2 server dispatch needs the opt-in cloud key vault.
+- Account memory is server-side encrypted (not end-to-end) so 24/7
+  can run; use the optional sync code for an end-to-end copy, or
+  turn cloud memory off.
 
 ## Roadmap
 
