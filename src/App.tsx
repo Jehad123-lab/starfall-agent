@@ -1243,17 +1243,14 @@ export default function App() {
 
       <motion.section className="hero voice-home" id="talk" data-page="talk" aria-label="Talk to Starfall Agent" {...fadeUp} transition={{ ...spring, delay: .02 }}>
         <div className="stage">
-          <div className="stage-top">
-            <span className="stage-eyebrow"><span className="stage-star" aria-hidden>✦</span> Starfall{liveState === "live" ? " · Live" : ""}</span>
-          </div>
-
           {!userText && !agentText && !listening && !busy && (
             <div className="stage-headline">
               <h1>Talk. Starfall does it.</h1>
               <p>Say what you need, in Bangla or English. It acts, remembers, and asks before anything risky.</p>
             </div>
           )}
-          <div className="presence" role="button" tabIndex={0} aria-label={listening ? "Stop listening" : "Tap to talk"} onClick={listening || liveState === "connecting" ? stopTalking : startTalking} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); (listening ? stopTalking : startTalking)(); } }} style={{ cursor: "pointer" }}>
+          {/* Orb is visual state only — the one action is the button below. */}
+          <div className="presence" aria-hidden>
             <motion.span className="presence-ring r1" animate={listening ? { scale: [1, 1.12, 1], opacity: [.5, .15, .5] } : { scale: 1, opacity: .35 }} transition={listening ? { duration: 2.2, repeat: Infinity, ease: "easeInOut" } : spring} />
             <motion.span className="presence-ring r2" animate={listening ? { scale: [1, 1.2, 1], opacity: [.3, .06, .3] } : { scale: 1, opacity: .2 }} transition={listening ? { duration: 2.2, repeat: Infinity, ease: "easeInOut", delay: .35 } : spring} />
             <div className={`presence-core ${listening ? "live" : ""}`}>
@@ -1267,26 +1264,17 @@ export default function App() {
             </div>
           </div>
 
-          <AnimatePresence mode="wait" initial={false}>
-            {(listening || busy) && (
-              <motion.p key={listening ? "listening" : "working"} className="stage-state"
-                initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: .2 }}>
-                {listening ? "Listening…" : "Working on it…"}
-              </motion.p>
-            )}
-          </AnimatePresence>
-
-                      <button className="orb-hint" aria-pressed={listening} onClick={listening || liveState === "connecting" ? stopTalking : startTalking}>{listening ? <><Square size={15} /> Stop listening</> : liveState === "connecting" ? "Connecting…" : <><Mic size={16} /> Tap to talk</>}</button>
-          {!keyReady && !listening && <button className="demo-voice" onClick={() => go("key")}>Demo voice</button>}
+          <button className="orb-hint" aria-pressed={listening} onClick={listening || liveState === "connecting" ? stopTalking : startTalking}>{listening ? <><Square size={15} /> Stop listening</> : liveState === "connecting" ? "Connecting…" : <><Mic size={16} /> Tap to talk</>}</button>
 
           {listening && <p className="stage-hint">Speak naturally. Interrupt anytime.</p>}
+          {busy && !listening && <p className="stage-hint">Working on it…</p>}
 
           <div className="captions" aria-live="polite">
             {userText || agentText ? (<>
               {userText && <motion.p key="u" className="caption you" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}><span>You</span>{userText}</motion.p>}
               {agentText && <motion.p key="a" className="caption agent" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}><span>Starfall</span>{agentText}</motion.p>}
             </>) : (
-              <div className="say-examples"><p>Try saying</p>{["Open WhatsApp on my phone", "Remind me tomorrow at 7pm"].map((x) => <button key={x} onClick={() => { setTyped(x); typedRef.current?.focus(); }}>“{x}”</button>)}</div>
+              <p className="say-examples">Try “Remind me tomorrow at 7pm”</p>
             )}
           </div>
 
@@ -1306,10 +1294,10 @@ export default function App() {
 
           <div className="stage-foot">
             <div className="type-fallback">
-              <input ref={typedRef} type="text" value={typed} placeholder="Or type it instead…"
+              <input ref={typedRef} type="text" value={typed} placeholder="Or type what you need"
                 onChange={(e) => setTyped(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") sendTyped(); }}
-                aria-label="Or type it instead" />
+                aria-label="Or type what you need" />
               <motion.button {...tap} className="icon-btn dark" disabled={!typed.trim()} onClick={sendTyped} aria-label="Send command"><ArrowUp size={17} /></motion.button>
             </div>
           </div>
