@@ -1,533 +1,392 @@
 /**
- * Button — cloned from Shade-DS components/Core/Button.tsx, MIT, Shifat Masud.
- * Adapted to Starfall Agent: no soundService, no ThemeProvider dependency
- * (uses shadeTokens / getBorder1px from src/theme.ts), and CSS spring transitions
- * + pointer state in place of framer-motion.
+ * Cloned from Shade-DS components/Core/Button.tsx, MIT, Shifat Masud
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * STARFALL ADAPTATION NOTE:
+ * - Imports adapted to ./sub-components/* and ./sub-components/theme-shim (dark tokens).
+ * - soundService omitted: playSound('success' | 'tick' | 'whisper') calls removed (no audio in Starfall Button).
+ * - Named export `Button` added alongside default export, `customRadius` accepts number | 'full',
+ *   and `ReturnType<typeof setTimeout>` replaces `NodeJS.Timeout` for browser tsconfig compatibility.
+ * - Inline `width: '100%'` removed from `baseStyles` so buttons default to intrinsic `auto` width
+ *   (fit content) instead of overriding CSS classes (`.btn-auto`, `.composer-btn`,
+ *   `.composer-btn-talk`, `.panel-close`, `.menu-btn`, `.composer-add`, `.settings-back`,
+ *   `.rail-btn`); caller `style.width` still takes precedence via `...style`.
+ *
+ * CORE RESTRUCTURE NOTE:
+ * This is a pure, generic, production-ready "base" UI Button. It is 100% portable for other react projects.
+ * It intentionally lacks the heavy orchestration of our custom design playground (3D space offsets, dynamic audio triggers).
+ * To undo: replace its entire contents with /components/staged/Button.tsx.
  */
-import {
-  forwardRef,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ButtonHTMLAttributes,
-  type CSSProperties,
-  type MouseEvent,
-  type PointerEvent,
-  type ReactNode,
-} from "react";
-import { getBorder1px, shadeTokens } from "../../theme";
+import React from 'react';
+import { motion, type MotionValue, useMotionValue, AnimatePresence } from 'framer-motion';
+import { useTheme } from './sub-components/theme-shim';
+import StateLayer from './sub-components/StateLayer';
+import RippleLayer from './sub-components/RippleLayer';
+import SuccessLayer from './sub-components/SuccessLayer';
 
-export type ButtonVariant = "primary" | "secondary" | "tertiary" | "outline" | "destructive";
-export type ButtonSize = "S" | "M" | "L";
+export type ButtonVariant = 'primary' | 'secondary' | 'tertiary' | 'outline' | 'destructive';
+export type ButtonSize = 'S' | 'M' | 'L';
 
-export interface ButtonProps
-  extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "style" | "onClick" | "disabled" | "type" | "children"> {
+export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   size?: ButtonSize;
   label?: string;
   successLabel?: string;
-  icon?: string | ReactNode;
-  customFill?: string;
-  customColor?: string;
-  customRadius?: number | string;
+  icon?: React.ReactNode;
+  customFill?: string | MotionValue<string>;
+  customColor?: string | MotionValue<string>;
+  customRadius?: number | string | MotionValue<string>;
   disabled?: boolean;
-  onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
-  style?: CSSProperties;
+  onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void;
+  style?: React.CSSProperties;
   enableSuccess?: boolean;
-  children?: ReactNode;
-  type?: "button" | "submit" | "reset";
+  // Allow custom motion values
+  animate?: any;
+  whileHover?: any;
+  whileTap?: any;
+  transition?: any;
 }
 
-const STYLE_ELEMENT_ID = "shade-ds-core-button-styles";
+export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
+  variant = 'primary',
+  size = 'M',
+  label,
+  successLabel,
+  icon,
+  customFill,
+  customColor,
+  customRadius,
+  disabled = false,
+  onClick,
+  style,
+  children,
+  type = 'button',
+  enableSuccess = false,
+  // standard motion attributes can be default or customized
+  animate,
+  whileHover,
+  whileTap,
+  transition,
+  ...rest
+}, ref) => {
+  const { theme } = useTheme();
+  const localRef = React.useRef<HTMLButtonElement>(null);
 
-// Spring stiffness 400 / damping 30 (zeta = 0.75) approximated with cubic-bezier.
-const SPRING_EASE = "cubic-bezier(0.34, 1.32, 0.64, 1)";
+  React.useImperativeHandle(ref, () => localRef.current!);
 
-const BUTTON_STYLES = `
-:where(.shade-btn) {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  padding: 0;
-  margin: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
-  text-decoration: none;
-  cursor: pointer;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-tap-highlight-color: transparent;
-  isolation: isolate;
-  overflow: visible;
-  outline: none;
-}
+  const [isSuccess, setIsSuccess] = React.useState(false);
+  const [showGlow, setShowGlow] = React.useState(false);
+  const [isTouchPress, setIsTouchPress] = React.useState(false);
+  const [isClicking, setIsClicking] = React.useState(false);
+  const successTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
-:where(.shade-btn[data-size="S"]) { height: ${shadeTokens.Height.XS}px; }
-:where(.shade-btn[data-size="M"]) { height: ${shadeTokens.Height.M}px; }
-:where(.shade-btn[data-size="L"]) { height: ${shadeTokens.Height.L}px; }
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (disabled) return;
+    if (e.pointerType === 'touch') {
+      setIsTouchPress(true);
+    }
+  };
 
-:where(.shade-btn:disabled) {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
+  const handlePointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType === 'touch') {
+      setIsTouchPress(false);
+    }
+  };
 
-:where(.shade-btn:focus-visible) .shade-btn__surface {
-  outline: 2px solid #7cb2ff;
-  outline-offset: 2px;
-}
+  const handlePointerCancel = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType === 'touch') {
+      setIsTouchPress(false);
+    }
+  };
 
-:where(.shade-btn__surface) {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: inherit;
-  gap: ${shadeTokens.Space.S}px;
-  width: 100%;
-  height: 100%;
-  box-sizing: border-box;
-  border-radius: var(--shade-btn-radius, ${shadeTokens.Radius.Full}px);
-  overflow: hidden;
-  isolation: isolate;
-  white-space: nowrap;
-  font-family: inherit;
-  background: var(--shade-btn-bg, transparent);
-  color: var(--shade-btn-color, ${shadeTokens.Base.Content[1]});
-  box-shadow: var(--shade-btn-shadow, none);
-  transform: translate3d(0, 0, 0) scale(1);
-  transition:
-    transform 280ms ${SPRING_EASE},
-    box-shadow 220ms ease,
-    background-color 160ms ease,
-    color 160ms ease;
-  will-change: transform;
-}
+  const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (disabled) return;
+    
+    setIsClicking(true);
+    setIsTouchPress(false);
+    setTimeout(() => setIsClicking(false), 200);
 
-:where(.shade-btn[data-size="S"]) .shade-btn__surface {
-  height: ${shadeTokens.Height.XS}px;
-  padding: 0 ${shadeTokens.Space.M}px;
-  font-size: ${shadeTokens.Label.S.fontSize}px;
-  line-height: ${shadeTokens.Label.S.lineHeight};
-  font-weight: ${shadeTokens.Label.S.fontWeight};
-  letter-spacing: ${shadeTokens.Label.S.letterSpacing};
-}
+    // If not in success mode, or if we want to allow multiple success ripples
+    if (enableSuccess) {
+      setIsSuccess(true);
+      
+      if (successTimeoutRef.current) clearTimeout(successTimeoutRef.current);
+      successTimeoutRef.current = setTimeout(() => setIsSuccess(false), 2000);
+    } else {
+      if (isSuccess) return; 
+    }
+    
+    if (onClick) onClick(e);
+  };
 
-:where(.shade-btn[data-size="M"]) .shade-btn__surface {
-  height: ${shadeTokens.Height.M}px;
-  padding: 0 ${shadeTokens.Space.L}px;
-  font-size: ${shadeTokens.Label.M.fontSize}px;
-  line-height: ${shadeTokens.Label.M.lineHeight};
-  font-weight: ${shadeTokens.Label.M.fontWeight};
-  letter-spacing: ${shadeTokens.Label.M.letterSpacing};
-}
-
-:where(.shade-btn[data-size="L"]) .shade-btn__surface {
-  height: ${shadeTokens.Height.L}px;
-  padding: 0 ${shadeTokens.Space.XL}px;
-  font-size: ${shadeTokens.Label.L.fontSize}px;
-  line-height: ${shadeTokens.Label.L.lineHeight};
-  font-weight: ${shadeTokens.Label.L.fontWeight};
-  letter-spacing: ${shadeTokens.Label.L.letterSpacing};
-}
-
-:where(.shade-btn[data-icon-only="true"]) .shade-btn__surface {
-  padding: 0;
-  gap: 0;
-}
-
-/* Variants */
-:where(.shade-btn[data-variant="primary"]) {
-  --shade-btn-bg: ${shadeTokens.Accent.Surface[1]};
-  --shade-btn-color: ${shadeTokens.Accent.Content[1]};
-  --shade-btn-shadow: ${shadeTokens.Drop[1]};
-}
-:where(.shade-btn[data-variant="secondary"]) {
-  --shade-btn-bg: ${shadeTokens.Base.Surface[2]};
-  --shade-btn-color: ${shadeTokens.Base.Content[1]};
-  --shade-btn-shadow: none;
-}
-:where(.shade-btn[data-variant="tertiary"]) {
-  --shade-btn-bg: transparent;
-  --shade-btn-color: ${shadeTokens.Base.Content[1]};
-  --shade-btn-shadow: none;
-}
-:where(.shade-btn[data-variant="outline"]) {
-  --shade-btn-bg: transparent;
-  --shade-btn-color: ${shadeTokens.Base.Content[1]};
-  --shade-btn-shadow: ${getBorder1px(shadeTokens.Base.Content[3])};
-}
-:where(.shade-btn[data-variant="destructive"]) {
-  --shade-btn-bg: ${shadeTokens.Error.Surface[1]};
-  --shade-btn-color: ${shadeTokens.Error.Content[1]};
-  --shade-btn-shadow: 0 0 1px 0 ${shadeTokens.Error.Content[1]}, ${shadeTokens.Drop[1]};
-}
-
-/* Motion states (mirrors framer-motion spring 400 / 30) */
-:where(.shade-btn[data-hovered="true"]:not(:disabled):not([data-pressed="true"]):not([data-clicking="true"])) .shade-btn__surface {
-  transform: translate3d(0, -1px, 0) scale(1.02);
-}
-:where(.shade-btn[data-pressed="true"][data-touch="false"]:not(:disabled)) .shade-btn__surface {
-  transform: translate3d(0, 1px, 0) scale(0.95);
-  transition-duration: 140ms;
-}
-:where(.shade-btn[data-pressed="true"][data-touch="true"]:not(:disabled)) .shade-btn__surface {
-  transform: translate3d(0, -2px, 0) scale(1.05);
-  transition-duration: 160ms;
-}
-:where(.shade-btn[data-clicking="true"]:not(:disabled):not([data-touch="true"])) .shade-btn__surface {
-  transform: translate3d(0, 1px, 0) scale(0.95);
-  transition-duration: 140ms;
-}
-
-:where(.shade-btn[data-success="true"]:not(:disabled)) .shade-btn__surface {
-  box-shadow:
-    0 0 24px ${shadeTokens.Success.Surface[1]},
-    0 0 6px ${shadeTokens.Success.Content[1]};
-}
-
-/* Background / interaction layers */
-.shade-btn__bg-layer,
-.shade-btn__state-layer,
-.shade-btn__ripple-layer,
-.shade-btn__success-layer {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-}
-
-.shade-btn__bg-layer {
-  z-index: 0;
-}
-
-.shade-btn__state-layer {
-  z-index: 1;
-  background: currentColor;
-  opacity: 0;
-  transition: opacity 150ms ease;
-}
-
-:where(.shade-btn[data-hovered="true"]:not(:disabled)) .shade-btn__state-layer {
-  opacity: 0.08;
-}
-
-.shade-btn__ripple-layer {
-  z-index: 1;
-  background: radial-gradient(
-    circle at var(--shade-ripple-x, 50%) var(--shade-ripple-y, 50%),
-    currentColor 0%,
-    currentColor 38%,
-    transparent 78%
-  );
-  opacity: 0;
-  transform: scale(0.6);
-  transition: opacity 180ms ease, transform 280ms ${SPRING_EASE};
-}
-
-:where(.shade-btn[data-pressed="true"]:not(:disabled)) .shade-btn__ripple-layer,
-:where(.shade-btn[data-clicking="true"]:not(:disabled)) .shade-btn__ripple-layer {
-  opacity: 0.12;
-  transform: scale(1.8);
-}
-
-.shade-btn__success-layer {
-  z-index: 3;
-  display: inline-flex;
-  align-items: center;
-  justify-content: inherit;
-  gap: ${shadeTokens.Space.S}px;
-  padding: inherit;
-  background: ${shadeTokens.Success.Surface[1]};
-  color: ${shadeTokens.Success.Content[1]};
-  clip-path: inset(0 100% 0 0);
-  opacity: 0;
-  transition: clip-path 320ms ${SPRING_EASE}, opacity 180ms ease;
-}
-
-:where(.shade-btn[data-success="true"]) .shade-btn__success-layer {
-  clip-path: inset(0 0% 0 0);
-  opacity: 1;
-}
-
-.shade-btn__content {
-  position: relative;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  justify-content: inherit;
-  gap: inherit;
-  width: 100%;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.shade-btn__content > svg {
-  flex-shrink: 0;
-}
-
-:where(.shade-btn[data-icon-only="true"]) .shade-btn__content {
-  justify-content: center;
-  overflow: visible;
-}
-
-.shade-btn__content:not(:has(> :nth-child(2))) {
-  justify-content: inherit;
-}
-
-.shade-btn__icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.2em;
-  line-height: 1;
-  flex-shrink: 0;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :where(.shade-btn__surface),
-  .shade-btn__state-layer,
-  .shade-btn__ripple-layer,
-  .shade-btn__success-layer {
-    transition: none !important;
-  }
-  :where(.shade-btn) .shade-btn__surface {
-    transform: none !important;
-  }
-}
-`;
-
-let stylesInjected = false;
-function ensureButtonStyles(): void {
-  if (stylesInjected || typeof document === "undefined") return;
-  if (document.getElementById(STYLE_ELEMENT_ID)) {
-    stylesInjected = true;
-    return;
-  }
-  const el = document.createElement("style");
-  el.id = STYLE_ELEMENT_ID;
-  el.textContent = BUTTON_STYLES;
-  document.head.appendChild(el);
-  stylesInjected = true;
-}
-
-function normalizeRadius(customRadius?: number | string): string | undefined {
-  if (customRadius === undefined) return undefined;
-  if (typeof customRadius === "number") return `${customRadius}px`;
-  if (customRadius === "full") return `${shadeTokens.Radius.Full}px`;
-  return customRadius;
-}
-
-function renderIcon(icon: string | ReactNode): ReactNode {
-  if (typeof icon === "string") {
-    const cls = icon.includes("ph-")
-      ? icon
-      : `ph-bold ph-${icon}`;
-    return (
-      <span className="shade-btn__icon" aria-hidden="true">
-        <i className={cls} style={{ fontSize: "1.2em", lineHeight: 1 }} />
-      </span>
-    );
-  }
-  return (
-    <span className="shade-btn__icon" aria-hidden="true">
-      {icon}
-    </span>
-  );
-}
-
-export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  {
-    variant = "primary",
-    size = "M",
-    label,
-    successLabel,
-    icon,
-    customFill,
-    customColor,
-    customRadius,
-    disabled = false,
-    onClick,
-    style,
-    enableSuccess = false,
-    children,
-    type = "button",
-    className,
-    onPointerEnter,
-    onPointerLeave,
-    onPointerDown,
-    onPointerUp,
-    onPointerCancel,
-    ...rest
-  },
-  ref,
-) {
-  ensureButtonStyles();
-
-  const [hovered, setHovered] = useState(false);
-  const [pressed, setPressed] = useState(false);
-  const [isTouch, setIsTouch] = useState(false);
-  const [clicking, setClicking] = useState(false);
-  const [showSuccess, setShowSuccess] = useState(false);
-  const [rippleOrigin, setRippleOrigin] = useState<{ x: string; y: string }>({
-    x: "50%",
-    y: "50%",
-  });
-
-  const clickTimerRef = useRef<number | null>(null);
-  const successTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    ensureButtonStyles();
+  React.useEffect(() => {
     return () => {
-      if (clickTimerRef.current !== null) window.clearTimeout(clickTimerRef.current);
-      if (successTimerRef.current !== null) window.clearTimeout(successTimerRef.current);
+      if (successTimeoutRef.current) clearTimeout(successTimeoutRef.current);
     };
   }, []);
 
-  const updateRippleOrigin = useCallback((e: PointerEvent<HTMLButtonElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (rect.width > 0 && rect.height > 0) {
-      const x = ((e.clientX - rect.left) / rect.width) * 100;
-      const y = ((e.clientY - rect.top) / rect.height) * 100;
-      setRippleOrigin({ x: `${Math.max(0, Math.min(100, x))}%`, y: `${Math.max(0, Math.min(100, y))}%` });
-    }
-  }, []);
-
-  const handlePointerEnter = useCallback(
-    (e: PointerEvent<HTMLButtonElement>) => {
-      if (!disabled && e.pointerType !== "touch") setHovered(true);
-      onPointerEnter?.(e);
-    },
-    [disabled, onPointerEnter],
-  );
-
-  const handlePointerLeave = useCallback(
-    (e: PointerEvent<HTMLButtonElement>) => {
-      setHovered(false);
-      setPressed(false);
-      onPointerLeave?.(e);
-    },
-    [onPointerLeave],
-  );
-
-  const handlePointerDown = useCallback(
-    (e: PointerEvent<HTMLButtonElement>) => {
-      if (!disabled) {
-        setIsTouch(e.pointerType === "touch");
-        setPressed(true);
-        updateRippleOrigin(e);
+  // Simple, elegant motion value handler for blank states
+  const useResolvedMotionValue = (prop: any, fallback: string): any => {
+    const isMV = prop && typeof prop === 'object' && 'get' in prop && 'on' in prop;
+    const resolvedMV = useMotionValue(isMV ? (prop.get() || fallback) : (prop || fallback));
+    
+    React.useEffect(() => {
+      const updateValue = () => {
+        const currentVal = isMV ? prop.get() : prop;
+        resolvedMV.set(currentVal || fallback);
+      };
+      
+      updateValue();
+      
+      if (isMV) {
+        const unsubscribe = prop.on("change", (v: any) => {
+          resolvedMV.set(v || fallback);
+        });
+        return unsubscribe;
       }
-      onPointerDown?.(e);
-    },
-    [disabled, onPointerDown, updateRippleOrigin],
-  );
+    }, [prop, isMV, fallback]);
 
-  const handlePointerUp = useCallback(
-    (e: PointerEvent<HTMLButtonElement>) => {
-      setPressed(false);
-      onPointerUp?.(e);
-    },
-    [onPointerUp],
-  );
-
-  const handlePointerCancel = useCallback(
-    (e: PointerEvent<HTMLButtonElement>) => {
-      setPressed(false);
-      onPointerCancel?.(e);
-    },
-    [onPointerCancel],
-  );
-
-  const handleClick = useCallback(
-    (e: MouseEvent<HTMLButtonElement>) => {
-      if (disabled) {
-        e.preventDefault();
-        return;
-      }
-      setClicking(true);
-      if (clickTimerRef.current !== null) window.clearTimeout(clickTimerRef.current);
-      clickTimerRef.current = window.setTimeout(() => setClicking(false), 140);
-
-      if (enableSuccess) {
-        setShowSuccess(true);
-        if (successTimerRef.current !== null) window.clearTimeout(successTimerRef.current);
-        successTimerRef.current = window.setTimeout(() => setShowSuccess(false), 2000);
-      }
-
-      onClick?.(e);
-    },
-    [disabled, enableSuccess, onClick],
-  );
-
-  const resolvedRadius = normalizeRadius(customRadius);
-  const customVars: CSSProperties = {
-    ...(customFill !== undefined ? { ["--shade-btn-bg" as string]: customFill } : {}),
-    ...(customColor !== undefined ? { ["--shade-btn-color" as string]: customColor } : {}),
-    ...(resolvedRadius !== undefined ? { ["--shade-btn-radius" as string]: resolvedRadius } : {}),
-    ["--shade-ripple-x" as string]: rippleOrigin.x,
-    ["--shade-ripple-y" as string]: rippleOrigin.y,
-    ...style,
+    return resolvedMV;
   };
 
-  const hasTextContent = Boolean(label) || (children !== undefined && children !== null && children !== false);
-  const isIconOnly = !hasTextContent && Boolean(icon);
-  const isChildIconOnly =
-    !label &&
-    Boolean(rest["aria-label"]) &&
-    children !== undefined &&
-    children !== null &&
-    typeof children !== "string" &&
-    typeof children !== "number" &&
-    !Array.isArray(children);
+  const fallbackBg = variant === 'primary' 
+    ? theme.Color.Accent.Surface['1'] 
+    : (variant === 'destructive' 
+       ? theme.Color.Error.Surface['1'] 
+       : (variant === 'secondary' ? theme.Color.Base.Surface['2'] : 'transparent'));
 
-  const content = (
-    <>
-      {icon !== undefined && renderIcon(icon)}
-      {label !== undefined ? <span>{label}</span> : children}
-    </>
-  );
+  const fallbackColor = variant === 'primary' 
+    ? theme.Color.Accent.Content['1'] 
+    : (variant === 'destructive' 
+       ? theme.Color.Error.Content['1'] 
+       : theme.Color.Base.Content['1']);
+
+  const isOutlineOrTertiary = variant === 'outline' || variant === 'tertiary';
+  const resolvedFill = useResolvedMotionValue(isOutlineOrTertiary ? 'transparent' : customFill, fallbackBg);
+  const resolvedColor = useResolvedMotionValue(customColor, fallbackColor);
+
+  const getButtonShadow = () => {
+    // Standardize to 2 layers to prevent transition "snapping"
+    const emptyShadow = '0 0 0 rgba(0,0,0,0)';
+    
+    // Maintain glow as long as showGlow is true OR isSuccess is true
+    if (isSuccess || showGlow) {
+      return `0 0 24px ${theme.Color.Success.Surface['1']}, 0 0 6px ${theme.Color.Success.Content['1']}`;
+    }
+
+    switch (variant) {
+      case 'primary':
+        return `${theme.effects['Effect.Shadow.Drop.1']}, ${emptyShadow}`;
+      case 'destructive':
+        return `0 0 1px 0px ${theme.Color.Error.Content['1']}, ${theme.effects['Effect.Shadow.Drop.1']}`;
+      case 'outline':
+      case 'secondary':
+      case 'tertiary':
+      default:
+        return `${emptyShadow}, ${emptyShadow}`;
+    }
+  };
+
+  const getVariantStyles = () => {
+    switch (variant) {
+      case 'primary':
+        return {
+          background: resolvedFill,
+          color: resolvedColor,
+          border: 'none',
+        };
+      case 'secondary':
+        return {
+          background: resolvedFill,
+          color: resolvedColor,
+          border: 'none',
+        };
+      case 'outline':
+        return {
+          background: resolvedFill,
+          color: resolvedColor,
+          ...theme.border.getBorder1px(theme.Color.Base.Content['3']),
+        };
+      case 'destructive':
+        return {
+          background: resolvedFill,
+          color: resolvedColor,
+          border: 'none',
+        };
+      case 'tertiary':
+      default:
+        return {
+          background: resolvedFill,
+          color: resolvedColor,
+          border: 'none',
+        };
+    }
+  };
+
+  // Icon-only buttons (e.g. Talk 56px circle, menu/back/close/add/send 44px) must not receive
+  // horizontal pill padding under border-box sizing, or their icon gets crushed to a few px.
+  const isIconOnly =
+    !label &&
+    ((Boolean(icon) && !children) ||
+      (React.Children.count(children) === 1 &&
+        React.isValidElement(children) &&
+        children.type !== 'span' &&
+        children.type !== 'div' &&
+        children.type !== React.Fragment));
+
+  const getSizeStyles = () => {
+    const padX = (val: string) => (isIconOnly ? 0 : `0 ${val}`);
+    switch (size) {
+      case 'S': return { height: theme.height['Height.XS'], padding: padX(theme.space['Space.M']), ...theme.Type.Readable.Label.S };
+      case 'L': return { height: theme.height['Height.L'], padding: padX(theme.space['Space.XL']), ...theme.Type.Readable.Label.L };
+      case 'M': 
+      default: return { height: theme.height['Height.M'], padding: padX(theme.space['Space.L']), ...theme.Type.Readable.Label.M };
+    }
+  };
+
+  const baseStyles: React.CSSProperties = {
+    position: 'relative',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: theme.space['Space.S'],
+    cursor: disabled ? 'not-allowed' : 'pointer',
+    opacity: disabled ? theme.opacity['Opacity.Disabled'] : 1,
+    overflow: 'hidden',
+    userSelect: 'none',
+    boxShadow: getButtonShadow(),
+    isolation: 'isolate',
+    // GESTURE LOCKUP FIX: Keep pointerEvents as 'auto' during success to allow the browser and Framer Motion to receive pointerup/mouseup events, preventing UI freeze.
+    pointerEvents: 'auto',
+    ...getSizeStyles(),
+    ...getVariantStyles(),
+  };
+
+  const renderIcon = (iconProp: React.ReactNode) => {
+    if (!iconProp) return null;
+    if (typeof iconProp === 'string') {
+      let iconClass = iconProp;
+      if (!iconClass.startsWith('ph-')) {
+        iconClass = `ph-${iconClass.toLowerCase()}`;
+      }
+      if (!iconClass.includes('ph-bold')) {
+        iconClass = `ph-bold ${iconClass}`;
+      }
+      return <i className={iconClass} style={{ fontSize: '1.20em' }} />;
+    }
+    return iconProp;
+  };
+
+  const handleSuccessComplete = React.useCallback(() => setShowGlow(true), []);
+
+  const resolvedRadius =
+    customRadius === undefined
+      ? theme.radius['Radius.Full']
+      : typeof customRadius === 'number'
+      ? `${customRadius}px`
+      : customRadius === 'full'
+      ? theme.radius['Radius.Full']
+      : customRadius;
 
   return (
-    <button
-      ref={ref}
-      type={type}
+    <motion.button
+      ref={localRef}
+      style={{
+        ...baseStyles,
+        borderRadius: resolvedRadius,
+        ...style,
+        background: 'transparent', // We'll use a layered background for the mask slide
+      }}
       disabled={disabled}
-      className={className ? `shade-btn ${className}` : "shade-btn"}
-      data-variant={variant}
-      data-size={size}
-      data-hovered={hovered && !disabled ? "true" : "false"}
-      data-pressed={pressed && !disabled ? "true" : "false"}
-      data-touch={isTouch ? "true" : "false"}
-      data-clicking={clicking && !disabled ? "true" : "false"}
-      data-success={showSuccess && !disabled ? "true" : "false"}
-      data-icon-only={isIconOnly || isChildIconOnly ? "true" : "false"}
-      style={customVars}
-      onPointerEnter={handlePointerEnter}
-      onPointerLeave={handlePointerLeave}
+      type={type}
+      whileHover={disabled ? undefined : (whileHover || { scale: 1.02, y: -1 })}
+      whileTap={disabled ? undefined : (whileTap || { scale: 0.95, y: 1 })}
+      animate={{
+        scale: isClicking ? 0.95 : (isTouchPress ? 1.05 : 1),
+        y: isClicking ? 1 : (isTouchPress ? -2 : 0),
+        boxShadow: getButtonShadow(),
+        ...(animate || {})
+      }}
+      transition={transition || { type: 'spring', stiffness: 400, damping: 30 }}
+      onClick={handleClick}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
-      onClick={handleClick}
-      {...rest}
+      data-success={isSuccess ? "true" : "false"}
+      {...(rest as any)}
     >
-      <span className="shade-btn__surface">
-        <span className="shade-btn__bg-layer" aria-hidden="true" />
-        <span className="shade-btn__state-layer" aria-hidden="true" />
-        <span className="shade-btn__ripple-layer" aria-hidden="true" />
-        <span className="shade-btn__content">{content}</span>
-        {enableSuccess && (
-          <span className="shade-btn__success-layer" aria-hidden={!showSuccess}>
-            {successLabel ?? label ?? children}
-          </span>
-        )}
-      </span>
-    </button>
+      {/* Background Layers for Mask Slide */}
+      <motion.div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          background: fallbackBg,
+          zIndex: -2,
+        }}
+      />
+      <motion.div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          background: resolvedFill,
+          zIndex: -1,
+        }}
+      />
+
+      {/* Content Container - Rendered with zero-layout-shift preservation */}
+      <div style={{ position: 'relative', width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', whiteSpace: 'nowrap' }}>
+        {/* Default Content (Always in flow, determines button size) */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: theme.space['Space.S'],
+            width: '100%',
+            zIndex: 1,
+            pointerEvents: 'auto',
+          }}
+        >
+          {icon && renderIcon(icon)}
+          {children || (label && <span>{label}</span>)}
+        </div>
+      </div>
+
+      {/* Smart Interaction Layers */}
+      {!disabled && (
+        <>
+          <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', borderRadius: 'inherit', pointerEvents: 'none', zIndex: 2 }}>
+            <StateLayer 
+              color={resolvedColor} 
+              opacity={theme.opacity['Opacity.Hover']}
+              parentRef={localRef}
+            />
+          </div>
+          <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', borderRadius: 'inherit', pointerEvents: 'none', zIndex: 2 }}>
+            <RippleLayer 
+              color={resolvedColor}
+              opacity={theme.opacity['Opacity.Pressed']}
+              parentRef={localRef}
+            />
+          </div>
+        </>
+      )}
+
+      {/* Success Mask Slide layer inside Core/Button - Moved to top of stack */}
+      <SuccessLayer
+        isSuccess={isSuccess}
+        label={successLabel}
+        size={size}
+        zIndex={10}
+        onComplete={handleSuccessComplete}
+        onExitComplete={() => setShowGlow(false)}
+        parentRef={localRef}
+      />
+    </motion.button>
   );
 });
+
+Button.displayName = 'Button';
 
 export default Button;

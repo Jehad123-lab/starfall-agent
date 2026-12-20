@@ -41,7 +41,7 @@ input, textarea, select { font: inherit; color: inherit; }
 
 /* ---- Layout-only helpers for Shade-DS Button ---- */
 .btn-auto { width: auto; flex: none; }
-.btn-tap { min-height: 44px; height: 44px; }
+.btn-tap { min-height: 44px; min-width: 64px; }
 .justify-start { justify-content: flex-start; text-align: left; }
 .rail-btn { width: 100%; min-height: 44px; }
 
