@@ -35,6 +35,8 @@ export interface AccountData {
   records: Record<string, unknown>[];
   schedules: Record<string, unknown>[];
   messages: { id: string; text: string; createdAt: number }[];
+  /** Persistent chat thread per account (tombstones + clear marker in). */
+  thread: Record<string, unknown>[];
   /** Synced connector configs (incl. tokens, encrypted at rest like the rest). */
   connectors: Record<string, unknown>[];
 }
@@ -62,7 +64,7 @@ export async function automationVault(sub: string): Promise<{ vault: string; aut
 export function defaultAccount(now = Date.now()): AccountData {
   return {
     version: 1, provisionedAt: now, updatedAt: now,
-    settings: { ...ACCOUNT_DEFAULTS }, records: [], schedules: [], messages: [], connectors: [],
+    settings: { ...ACCOUNT_DEFAULTS }, records: [], schedules: [], messages: [], thread: [], connectors: [],
   };
 }
 
@@ -83,6 +85,7 @@ export async function readAccount(sub: string): Promise<AccountData | null> {
       records: Array.isArray(parsed.records) ? parsed.records : [],
       schedules: Array.isArray(parsed.schedules) ? parsed.schedules : [],
       messages: Array.isArray(parsed.messages) ? parsed.messages : [],
+      thread: Array.isArray(parsed.thread) ? parsed.thread : [],
       connectors: Array.isArray(parsed.connectors) ? parsed.connectors : [],
     };
   } catch { return null; }
@@ -93,6 +96,7 @@ export async function writeAccount(sub: string, data: AccountData): Promise<Acco
   data.records = data.records.slice(0, 500);
   data.schedules = data.schedules.slice(0, 200);
   data.messages = data.messages.slice(0, 50);
+  data.thread = (data.thread ?? []).slice(0, 220);
   data.connectors = (data.connectors ?? []).slice(0, 50);
   const vault = await accountVault(sub);
   const enc = await encryptSecret(JSON.stringify(data));
@@ -234,6 +238,32 @@ export function sanitizeAccountInput(
   const messages = [...base.messages, ...messagesIn]
     .filter((m, i, all) => m.id && all.findIndex((x) => x.id === m.id) === i)
     .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50);
+  const threadIn = (Array.isArray(body.thread) ? body.thread : base.thread ?? [])
+    .filter((m): m is Record<string, unknown> => Boolean(m) && typeof m === "object"
+      && typeof (m as Record<string, unknown>).id === "string")
+    .map((m) => {
+      const rawText = typeof m.text === "string" ? m.text : "";
+      const deleted = Boolean(m.deleted) || SECRET_RE.test(rawText);
+      return {
+        id: String(m.id).slice(0, 100),
+        role: m.role === "assistant" ? "assistant" : "user",
+        text: deleted ? "" : rawText.slice(0, 4000),
+        createdAt: Number(m.createdAt ?? 0) || 0,
+        updatedAt: Number(m.updatedAt ?? m.createdAt ?? 0) || 0,
+        deviceId: String(m.deviceId ?? "").slice(0, 80),
+        deleted,
+        attachments: deleted || !Array.isArray(m.attachments) ? [] : m.attachments
+          .filter((a): a is Record<string, unknown> => Boolean(a) && typeof a === "object")
+          .map((a) => ({
+            name: String(a.name ?? "file").slice(0, 200),
+            size: Math.max(0, Number(a.size ?? 0) || 0),
+            kind: ["image", "text", "audio", "doc"].includes(String(a.kind)) ? String(a.kind) : "doc",
+            note: String(a.note ?? "").slice(0, 300),
+          })).slice(0, 5),
+      };
+    })
+    .slice(0, 220);
+  const thread = mergeById(base.thread ?? [], threadIn, 220);
   const connectorsIn = (Array.isArray(body.connectors) ? body.connectors : base.connectors ?? [])
     .filter((c): c is Record<string, unknown> => Boolean(c) && typeof c === "object"
       && typeof (c as Record<string, unknown>).id === "string"
@@ -251,5 +281,5 @@ export function sanitizeAccountInput(
     }))
     .slice(0, 50);
   const connectors = mergeById(base.connectors ?? [], connectorsIn, 50);
-  return { ...base, settings, records, schedules, messages, connectors };
+  return { ...base, settings, records, schedules, messages, thread, connectors };
 }

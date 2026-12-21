@@ -15,4 +15,6 @@ export const STORAGE_KEYS = {
   voice: "starfall-voice",
   voiceDefaultV2: "starfall.voiceDefault.v2",
   thinking: "starfall-thinking",
+  /** Per-account thread cache prefix: starfall.thread.v1.<login|guest> (src/thread.ts). */
+  threadPrefix: "starfall.thread.v1.",
 } as const;

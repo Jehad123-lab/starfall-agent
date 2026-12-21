@@ -20,6 +20,9 @@ New code goes in the module that owns the concern — never grow App.tsx.
   (dedupe/cap/classify; Activity history stays complete, progress and
   conversation never pop up) · `src/components/ToastStack.tsx` render
 - `src/storage-keys.ts` every localStorage key (values frozen forever)
+- `src/thread.ts` persistent chat thread per account (Vercel account
+  vault + per-login local cache, tombstone/clear-marker merge, secrets
+  refused) · `scripts/test-thread.mjs` mocks
 - `src/edge.ts` edge cases: connectivity notices, stale-chunk crash
   recovery (one guarded auto-reload), plain-words errors, storage
   that never throws · `src/components/ErrorBoundary.tsx` calm crash

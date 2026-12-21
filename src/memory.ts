@@ -10,11 +10,12 @@
 //   2. Optional sync code = extra end-to-end encrypted copy.
 //   3. Optional sync through the user's own MCP memory server.
 // Secrets are refused at the door: keys, tokens, passwords, codes and
-// card-like numbers are never saved as memories. Session transcripts are
-// not stored; only durable facts and approved summaries are.
+// card-like numbers are never saved as memories. The chat thread itself
+// persists per account in the same Vercel vault (src/thread.ts).
 import { loadSecret, saveSecret, removeSecret } from "./byok";
 import { winsOver } from "./auto-sync";
 import type { McpServerConfig, McpToolInfo } from "./mcp";
+import { mergeThreadMessages, sanitizeThread, type ThreadMessage } from "./thread";
 
 export type MemoryKind =
   | "profile" | "preference" | "routine" | "person" | "place" | "episode" | "correction";
@@ -673,6 +674,8 @@ export interface AccountSyncResult {
   state: MemoryState;
   pulled: number;
   connectors: SyncedConnector[];
+  /** Merged persistent chat thread for this account. */
+  thread: ThreadMessage[];
   message: string;
 }
 
@@ -682,7 +685,9 @@ export interface AccountSyncResult {
  * for explicit opt-outs made on another device; local explicit opt-out
  * is pushed up. Account memory is server-side encrypted at rest.
  */
-export async function syncAccountMemory(localConnectors: SyncedConnector[] = []): Promise<AccountSyncResult> {
+export async function syncAccountMemory(
+  localConnectors: SyncedConnector[] = [], localThread: ThreadMessage[] = [],
+): Promise<AccountSyncResult> {
   const state = await loadMemory();
   const getRes = await fetch("/api/account", { credentials: "same-origin" });
   if (getRes.status === 401) throw new Error("Sign in to sync your memory.");
@@ -690,7 +695,7 @@ export async function syncAccountMemory(localConnectors: SyncedConnector[] = [])
   const data = (await getRes.json()) as {
     settings: { memoryEnabled: boolean; scheduling24Enabled: boolean; schedulesPaused: boolean; timezone: string };
     records: unknown[]; schedules: unknown[]; messages: PendingMessage[];
-    connectors?: SyncedConnector[];
+    connectors?: SyncedConnector[]; thread?: unknown;
   };
   const remote = (data.records ?? []).filter(isRecord);
   const remoteSchedules = (data.schedules ?? []).filter(isSchedule)
@@ -703,6 +708,7 @@ export async function syncAccountMemory(localConnectors: SyncedConnector[] = [])
     .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50);
   const mergedConnectors = mergeConnectors(
     localConnectors, Array.isArray(data.connectors) ? data.connectors : []);
+  const mergedThread = mergeThreadMessages(localThread, sanitizeThread(data.thread));
   // Explicit opt-out anywhere wins; otherwise defaults stay ON.
   const memoryEnabled = state.settings.enabled && data.settings.memoryEnabled !== false;
   const scheduling24 = state.settings.cloud24 && data.settings.scheduling24Enabled !== false;
@@ -727,7 +733,7 @@ export async function syncAccountMemory(localConnectors: SyncedConnector[] = [])
         quietStart: "21:30", quietEnd: "06:30",
       },
       records: merged, schedules: mergedSchedules, messages: mergedMessages,
-      connectors: mergedConnectors,
+      connectors: mergedConnectors, thread: mergedThread,
     }),
   });
   if (!putRes.ok) throw new Error(`Could not save your synced memory (${putRes.status}). Everything on this device is safe.`);
@@ -737,7 +743,7 @@ export async function syncAccountMemory(localConnectors: SyncedConnector[] = [])
   await persist(next);
   return {
     state: next, pulled: remote.filter((r) => !r.deleted).length,
-    connectors: mergedConnectors,
+    connectors: mergedConnectors, thread: mergedThread,
     message: "Memory synced.",
   };
 }

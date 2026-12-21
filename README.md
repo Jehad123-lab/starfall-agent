@@ -144,7 +144,9 @@ explicitly turn it off.
 
 Starfall remembers what helps: profile, preferences, routines, people,
 places, approved summaries, corrections. See, edit, forget, export or
-import anytime. Secrets are refused; transcripts are never stored.
+import anytime. Secrets are refused. The chat thread persists per account in the same
+Vercel vault and auto-syncs across devices; New chat clears it
+everywhere.
 
 Honest encryption trade-off: account memory is AES-GCM encrypted at
 rest in the private Vercel Blob store with a server key

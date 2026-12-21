@@ -111,6 +111,12 @@ import { needsServerAuth, plainRouteLabel, plainScopeLabel, plainServerStatus } 
 import { AccordionBody, LabelSlot, MoreDisclosure, SwitchRow } from "./components/primitives";
 import { canUseViewTransition, isReducedMotion } from "./route-motion";
 import { STORAGE_KEYS } from "./storage-keys";
+import {
+  MAX_THREAD_MESSAGES, clearThreadMarker, mergeThreadMessages,
+  newThreadMessageId, parseThreadState, sanitizeThread, serializeThread,
+  threadSignature, threadStorageKey, visibleThreadMessages,
+  type ThreadMessage,
+} from "./thread";
 // Settings is off the home path: lazy chunk, preloaded on idle below.
 const loadSettings = () => import("./components/SettingsView");
 const SettingsView = lazy(() => loadSettings().then((m) => ({ default: m.SettingsView })));
@@ -131,7 +137,10 @@ import {
 } from "./ui-sounds";
 
 interface FeedItem { id: number; text: string; source: string; at: string }
-interface ChatMsg { id: number; role: "user" | "assistant"; text: string; attachments?: AttachmentMeta[] }
+interface ChatMsg {
+  id: number; uid: string; role: "user" | "assistant"; text: string;
+  attachments?: AttachmentMeta[]; createdAt: number; updatedAt: number; deviceId?: string;
+}
 interface PendingCall {
   server: McpServerConfig; tool: string; args: Record<string, unknown>; why: string;
 }
@@ -192,6 +201,30 @@ function saveConnectorStamps(stamps: Record<string, ConnectorStamp>): void {
   try { localStorage.setItem(CONNECTOR_SYNC_KEY, JSON.stringify(stamps)); } catch { /* ignore */ }
 }
 
+/* ---- Persistent chat thread: per-account local cache, Vercel sync ---- */
+function initialThreadAccount(): string {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.greetingName);
+    const login = raw ? (JSON.parse(raw) as { login?: unknown }).login : null;
+    return typeof login === "string" && login ? login : "guest";
+  } catch { return "guest"; }
+}
+function loadThreadLocal(account: string): ThreadMessage[] {
+  try { return parseThreadState(localStorage.getItem(threadStorageKey(account))); }
+  catch { return []; }
+}
+function saveThreadLocal(account: string, messages: ThreadMessage[]): void {
+  try { localStorage.setItem(threadStorageKey(account), serializeThread(messages)); }
+  catch { /* private mode: thread still syncs from memory this session */ }
+}
+function toChatMsgs(thread: ThreadMessage[], startId: number): ChatMsg[] {
+  return visibleThreadMessages(sanitizeThread(thread)).map((m, i) => ({
+    id: startId + i, uid: m.id, role: m.role, text: m.text,
+    attachments: m.attachments, createdAt: m.createdAt,
+    updatedAt: m.updatedAt, deviceId: m.deviceId,
+  }));
+}
+
 export default function App() {
   const [voice, setVoice] = useState<string>(() => {
     // Default voice Nika; old Kore default migrates once, own pick kept.
@@ -214,7 +247,7 @@ export default function App() {
   const [demoListening, setDemoListening] = useState(false);
   const [userText, setUserText] = useState("");
   const [agentText, setAgentText] = useState("");
-  const [messages, setMessages] = useState<ChatMsg[]>([]);
+  const [messages, setMessages] = useState<ChatMsg[]>(() => toChatMsgs(loadThreadLocal(initialThreadAccount()), 1));
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
   const [railSection, setRailSection] = useState<SettingsSection | null>(() => route.page === "settings" ? route.section : null);
   const [upsyConnected, setUpsyConnected] = useState(false);
@@ -372,7 +405,7 @@ export default function App() {
   const toastIdRef = useRef(1);
   const toastsRef = useRef<ToastItem[]>([]);
   const toastTimersRef = useRef(new Map<number, ReturnType<typeof setTimeout>>());
-  const msgIdRef = useRef(1);
+  const msgIdRef = useRef(messages.length + 1);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const attachStripRef = useRef<HTMLDivElement | null>(null);
@@ -386,6 +419,55 @@ export default function App() {
   typedRef.current = typed;
   const messagesRef = useRef<ChatMsg[]>([]);
   messagesRef.current = messages;
+  const threadAccountRef = useRef(initialThreadAccount());
+  const threadTombstonesRef = useRef<ThreadMessage[]>(
+    loadThreadLocal(threadAccountRef.current).filter((m) => m.deleted),
+  );
+  const threadDirtyRef = useRef(false);
+  const currentThreadAll = useCallback((): ThreadMessage[] => sanitizeThread([
+    ...messagesRef.current.map((m) => ({
+      id: m.uid, role: m.role, text: m.text, createdAt: m.createdAt,
+      updatedAt: m.updatedAt, deviceId: m.deviceId, attachments: m.attachments,
+    })),
+    ...threadTombstonesRef.current,
+  ]), []);
+  const applyThread = useCallback((all: ThreadMessage[], account: string) => {
+    const clean = sanitizeThread(all);
+    threadAccountRef.current = account;
+    threadTombstonesRef.current = clean.filter((m) => m.deleted);
+    saveThreadLocal(account, clean);
+    const prevByUid = new Map(messagesRef.current.map((m) => [m.uid, m.id]));
+    let nextId = msgIdRef.current;
+    setMessages(visibleThreadMessages(clean).map((m) => ({
+      id: prevByUid.get(m.id) ?? nextId++, uid: m.id, role: m.role, text: m.text,
+      attachments: m.attachments, createdAt: m.createdAt,
+      updatedAt: m.updatedAt, deviceId: m.deviceId,
+    })));
+    msgIdRef.current = nextId;
+  }, []);
+  const clearLocalThread = useCallback(() => {
+    threadTombstonesRef.current = [];
+    threadDirtyRef.current = false;
+    try { localStorage.removeItem(threadStorageKey(threadAccountRef.current)); } catch { /* ignore */ }
+    setMessages([]);
+  }, []);
+  // Per-account thread: sign-in adopts the guest thread into the account,
+  // account switch/sign-out loads that account's own thread only.
+  useEffect(() => {
+    if (!github) return;
+    const account = github.user?.login ?? "guest";
+    if (threadAccountRef.current === account) return;
+    const prevAccount = threadAccountRef.current;
+    const nextLocal = loadThreadLocal(account);
+    if (prevAccount === "guest" && account !== "guest") {
+      const merged = mergeThreadMessages(nextLocal, currentThreadAll());
+      try { localStorage.removeItem(threadStorageKey("guest")); } catch { /* ignore */ }
+      threadDirtyRef.current = visibleThreadMessages(merged).length > 0;
+      applyThread(merged, account);
+    } else {
+      applyThread(nextLocal, account);
+    }
+  }, [github, applyThread, currentThreadAll]);
   // Hello homepage (greeting, no thread) is the only surface with the
   // sticky status popup — never chat or Settings (Shifat 19:13).
   const onHomepageRef = useRef(true);
@@ -840,14 +922,24 @@ export default function App() {
   const pushMessage = useCallback((role: "user" | "assistant", raw: string, msgAttachments?: AttachmentMeta[]) => {
     const text = raw.trim();
     if (!text && (!msgAttachments || msgAttachments.length === 0)) return;
+    const nowMs = Date.now();
+    const msg: ChatMsg = {
+      id: msgIdRef.current++, uid: newThreadMessageId(), role, text,
+      attachments: msgAttachments, createdAt: nowMs, updatedAt: nowMs, deviceId: deviceId(),
+    };
+    threadDirtyRef.current = true;
     setMessages((prev) => {
-      const next = [...prev, { id: msgIdRef.current++, role, text, attachments: msgAttachments }];
-      if (next.length > 80) {
-        const evicted = next.slice(0, next.length - 80);
+      const next = [...prev, msg];
+      if (next.length > MAX_THREAD_MESSAGES) {
+        const evicted = next.slice(0, next.length - MAX_THREAD_MESSAGES);
         for (const m of evicted) {
           for (const a of m.attachments ?? []) revokeUrl(a.previewUrl);
+          threadTombstonesRef.current.push({
+            id: m.uid, role: m.role, text: "", createdAt: m.createdAt,
+            updatedAt: nowMs, deviceId: deviceId(), deleted: true,
+          });
         }
-        return next.slice(-80);
+        return next.slice(-MAX_THREAD_MESSAGES);
       }
       return next;
     });
@@ -1154,6 +1246,16 @@ export default function App() {
       void runAutoSyncRef.current("change");
     }, 800);
   }, []);
+
+  // Thread persists locally on every change and auto-syncs to the
+  // account's Vercel vault through the same engine — no Sync tap.
+  useEffect(() => {
+    saveThreadLocal(threadAccountRef.current, currentThreadAll());
+    if (threadDirtyRef.current) {
+      threadDirtyRef.current = false;
+      queueCloudSync(["memory"]);
+    }
+  }, [messages, currentThreadAll, queueCloudSync]);
 
   const touchMemory = useCallback((state: MemoryState) => {
     applyMemory(state);
@@ -2262,9 +2364,13 @@ export default function App() {
               completeSyncJob(kind); continue;
             }
             if (githubRef.current?.user) {
-              const result = await syncAccountMemory(buildSyncedConnectors());
+              const result = await syncAccountMemory(buildSyncedConnectors(), currentThreadAll());
               applyMemory(result.state);
               applySyncedConnectors(result.connectors);
+              const mergedThread = mergeThreadMessages(currentThreadAll(), result.thread);
+              if (threadSignature(mergedThread) !== threadSignature(currentThreadAll())) {
+                applyThread(mergedThread, githubRef.current?.user?.login ?? threadAccountRef.current);
+              }
             } else {
               const secret = await loadSyncSecret();
               if (!secret) { completeSyncJob(kind); continue; }
@@ -2311,7 +2417,7 @@ export default function App() {
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [applyMemory, applySyncedConnectors, buildSyncedConnectors, log]);
+  }, [applyMemory, applySyncedConnectors, applyThread, buildSyncedConnectors, currentThreadAll, log]);
   runAutoSyncRef.current = runAutoSync;
 
   /* 24/7 triggers: minute pull while open, visible/focus/online/pagehide,
@@ -2562,6 +2668,18 @@ export default function App() {
     setAttachments([]);
     if (fileInputRef.current) fileInputRef.current.value = "";
     setFileStatus(null);
+    const clearNow = Date.now();
+    threadTombstonesRef.current = sanitizeThread([
+      ...threadTombstonesRef.current,
+      ...messagesRef.current.map((m) => ({
+        id: m.uid, role: m.role, text: "", createdAt: m.createdAt,
+        updatedAt: clearNow, deviceId: deviceId(), deleted: true,
+      })),
+      clearThreadMarker(threadAccountRef.current, clearNow, deviceId()),
+    ]);
+    threadDirtyRef.current = true;
+    saveThreadLocal(threadAccountRef.current, threadTombstonesRef.current);
+    queueCloudSync(["memory"]);
     setMessages([]);
     setUserText("");
     setAgentText("");
@@ -2689,6 +2807,7 @@ export default function App() {
     `connectors=${servers.map((x) => `${x.name}:${x.paused ? "paused" : x.status}:${x.tools.length} actions`).join(", ") || "none"}; ` +
     `memory=${memory ? `${memory.settings.enabled ? "on" : "off"}, cloud ${memory.settings.cloudEnabled ? "on" : "off"}, ${savedMemoryCount} saved` : "loading"}; ` +
     `schedules=${activeScheduleCount} active, always-on ${memory?.settings.cloud24 ? "on" : "off"}, paused ${memory?.settings.schedulesPaused ? "yes" : "no"}; ` +
+    `thread=${messages.length} messages saved per account; ` +
     `installed=${installed ? "yes" : "no"}; notifications=${notifPerm}`;
 
   /**
@@ -3100,6 +3219,7 @@ export default function App() {
       case "internal_account_delete": {
         if (!confirmed) return park("delete your account cloud data");
         await deleteAccountData();
+        clearLocalThread();
         const cur = memoryRef.current;
         if (cur) applyMemory(await saveMemorySettings({
           ...cur.settings, cloudEnabled: false, cloudMemoryExplicitOff: true,
@@ -4026,7 +4146,7 @@ export default function App() {
                     <section className="settings-section" id="memory" aria-labelledby="memory-heading">
                       <h2 id="memory-heading" className="sr-only">Memory</h2>
                       <div className="settings-detail-stack">
-                        <p className="settings-card-helper">Saved facts stay private. Passwords and full chats are never saved.</p>
+                        <p className="settings-card-helper">Saved facts stay private. Your chat thread syncs to your account; passwords and secrets are never saved.</p>
                         {!memory ? <p className="hint">Loading memory…</p> : (
                           <>
                             <div className="settings-row-list" role="group" aria-label="Memory switches">
@@ -4928,6 +5048,7 @@ export default function App() {
                                       onClick={() => {
                                         void deleteAccountData()
                                           .then(async () => {
+                                            clearLocalThread();
                                             setConfirmDeleteAccount(false);
                                             const cur = memoryRef.current;
                                             if (cur) applyMemory(await saveMemorySettings({
