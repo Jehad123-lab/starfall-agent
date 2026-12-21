@@ -51,11 +51,23 @@ const readme = read("../README.md");
 assert.match(readme, /owner-only/i);
 assert.match(readme, /STARFALL_OWNER_GITHUB_LOGIN/);
 assert.match(readme, /your own Vercel|own free copy/i);
+// Deploy Button provisions the private Blob store during clone/deploy:
+// users must not manually create it in the Storage tab afterward.
+const encodedStores = "%5B%7B%22type%22%3A%22blob%22%2C%22access%22%3A%22private%22%7D%5D";
+assert.match(owner, new RegExp(`stores=${encodedStores}`));
+assert.match(readme, new RegExp(`stores=${encodedStores}`));
+assert.doesNotMatch(readme, /create a private Blob store in your\s+project's Storage tab/i);
+assert.match(readme, /private Blob store[^.]*automatically|automatically[^.]*private Blob store/i);
+assert.match(read("../ARCHITECTURE.md"), /private Blob[^.]*Deploy Button|Deploy Button[^.]*private Blob/i);
+assert.match(app, /private storage[^.]*included|included[^.]*private storage/i);
 
 // Behavior: blocked before connecting own Vercel, allowed after.
 // Hosted instance: owner passes, any other GitHub account is blocked.
-const { isDeploymentOwner, isOwnerProfile, ownerOnlyResponse } =
+const { DEPLOY_OWN_URL, isDeploymentOwner, isOwnerProfile, ownerOnlyResponse } =
   await import("../api/_owner.ts");
+const deployUrl = new URL(DEPLOY_OWN_URL);
+assert.deepEqual(JSON.parse(deployUrl.searchParams.get("stores")),
+  [{ type: "blob", access: "private" }]);
 assert.equal(isDeploymentOwner({ sub: "1", login: "shifatmasud" }, {}), true);
 assert.equal(isDeploymentOwner({ sub: "2", login: "someoneelse" }, {}), false);
 assert.equal(isDeploymentOwner(null, {}), false);
