@@ -2,6 +2,7 @@
 // once, discard the access token, set signed httpOnly session cookie.
 import { githubConfigured, sessionCookie } from "../_auth.js";
 import { ensureAccount } from "../_account.js";
+import { isDeploymentOwner } from "../_owner.js";
 
 async function handler(req: Request): Promise<Response> {
   const url = new URL(req.url);
@@ -44,7 +45,9 @@ async function handler(req: Request): Promise<Response> {
   // Default-on: persistent memory + 24/7 scheduling provisioned for
   // every GitHub account at login. Failure never blocks sign-in; the
   // account API re-provisions on first call.
-  try { await ensureAccount(String(user.id)); } catch { /* re-provisioned later */ }
+  if (isDeploymentOwner({ sub: String(user.id), login: user.login })) {
+    try { await ensureAccount(String(user.id), user.login); } catch { /* re-provisioned later */ }
+  }
   const cookieValue = await sessionCookie({
     sub: String(user.id), login: user.login,
     name: user.name ?? "", avatar: user.avatar_url ?? "",

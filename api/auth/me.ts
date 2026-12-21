@@ -1,5 +1,6 @@
 import { githubConfigured, readSession } from "../_auth.js";
 import { ensureAccount } from "../_account.js";
+import { isDeploymentOwner, DEPLOY_OWN_URL } from "../_owner.js";
 
 async function handler(req: Request): Promise<Response> {
   const user = await readSession(req);
@@ -20,9 +21,10 @@ async function handler(req: Request): Promise<Response> {
     } catch { displayName = ""; }
   }
   let account: unknown = null;
-  if (user && process.env.BLOB_READ_WRITE_TOKEN && process.env.AUTH_SECRET) {
+  const owner = isDeploymentOwner(user);
+  if (user && owner && process.env.BLOB_READ_WRITE_TOKEN) {
     try {
-      const { account: data, created } = await ensureAccount(user.sub);
+      const { account: data, created } = await ensureAccount(user.sub, user.login);
       account = {
         provisioned: true, created,
         defaults: { memory: true, scheduling24: true, quietHours: "21:30-06:30" },
@@ -33,6 +35,8 @@ async function handler(req: Request): Promise<Response> {
   return new Response(JSON.stringify({
     configured: githubConfigured(),
     user: user ? { login: user.login, name: displayName, avatar: user.avatar } : null,
+    owner,
+    deployOwn: DEPLOY_OWN_URL,
     defaults: { memory: true, scheduling24: true, quietHours: "21:30-06:30" },
     account,
   }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
