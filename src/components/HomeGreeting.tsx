@@ -1,5 +1,4 @@
 import { motion, useReducedMotion } from "framer-motion";
-import { shadeTokens } from "../theme";
 
 export interface HomeGreetingUser {
   name?: string | null;
@@ -38,13 +37,9 @@ export function HomeGreeting({ user }: HomeGreetingProps) {
     <motion.div
       layout={reducedMotion ? false : "position"}
       className="empty-state home-greeting"
-      initial={reducedMotion ? false : { opacity: 0, y: 12, filter: "blur(6px)" }}
-      animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-      transition={
-        reducedMotion
-          ? { duration: 0 }
-          : { duration: shadeTokens.Time["3x"] / 1000, ease: [0.22, 1, 0.36, 1] }
-      }
+      // Instant first paint: the cached name must render with no entrance
+      // animation, otherwise every reload jitters (fade+blur+y replay).
+      initial={false}
     >
       <h1 className="home-greeting-title">{greetingText}</h1>
     </motion.div>

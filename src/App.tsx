@@ -82,7 +82,7 @@ import { Button } from "./components/core/Button";
 import { MagneticGlowButton } from "./components/MagneticGlowButton";
 import { McpIcon } from "./components/McpIcon";
 import { MorphIcon } from "./components/MorphIcon";
-import { HomeGreeting } from "./components/HomeGreeting";
+import { HomeGreeting, deriveFirstName } from "./components/HomeGreeting";
 import {
   SettingsView,
   UPSY_API_KEY_SECRET,
@@ -346,12 +346,49 @@ export default function App() {
   const [preferredName, setPreferredName] = useState(() => {
     try { return localStorage.getItem("starfall.preferredName") ?? ""; } catch { return ""; }
   });
+  // Cached greeting first name, read synchronously on first render so a
+  // reload paints "Hello, {name}!" instantly instead of flashing "Hello!"
+  // and shifting width when /api/auth/me resolves. Refreshed in background.
+  const [cachedGreeting, setCachedGreeting] = useState<{ login: string; firstName: string } | null>(() => {
+    try {
+      const raw = localStorage.getItem("starfall.greetingName");
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { login?: unknown; firstName?: unknown };
+      return typeof parsed.login === "string" && typeof parsed.firstName === "string" && parsed.firstName
+        ? { login: parsed.login, firstName: parsed.firstName }
+        : null;
+    } catch { return null; }
+  });
 
   const githubRef = useRef<typeof github>(null);
   useEffect(() => { githubRef.current = github; }, [github]);
   useEffect(() => {
     void fetch("/api/auth/me").then((r) => r.json()).then(setGithub).catch(() => setGithub(null));
   }, []);
+  // Background refresh of the greeting cache once auth resolves. While auth
+  // is still loading (github === null) the cache is left untouched.
+  useEffect(() => {
+    if (!github) return;
+    if (!github.user) {
+      setCachedGreeting(null);
+      try { localStorage.removeItem("starfall.greetingName"); } catch { /* private mode */ }
+      return;
+    }
+    const firstName = deriveFirstName(github.user);
+    if (!firstName) {
+      // Signed in but no profile name: drop any other account's cache.
+      setCachedGreeting((prev) => (prev && prev.login !== github.user!.login ? null : prev));
+      return;
+    }
+    setCachedGreeting((prev) =>
+      prev?.login === github.user!.login && prev.firstName === firstName
+        ? prev
+        : { login: github.user!.login, firstName },
+    );
+    try {
+      localStorage.setItem("starfall.greetingName", JSON.stringify({ login: github.user.login, firstName }));
+    } catch { /* private mode */ }
+  }, [github]);
   const [syncMsg, setSyncMsg] = useState("");
   const [syncBusy, setSyncBusy] = useState(false);
   const [hasSyncCode, setHasSyncCode] = useState(false);
@@ -2352,7 +2389,7 @@ export default function App() {
           <motion.div layout="position" className={`stage-canvas ${hasThread ? "has-thread" : "is-empty"}`}>
             <motion.section layout="position" className={`thread-area ${hasThread ? "has-thread" : "is-empty"}`} aria-label="Conversation">
               {!hasThread ? (
-                <HomeGreeting user={{ name: preferredName.trim() || github?.user?.name, login: github?.user?.login }} />
+                <HomeGreeting user={{ name: preferredName.trim() || github?.user?.name || cachedGreeting?.firstName, login: github?.user?.login }} />
               ) : (
                 <motion.div layout="position" className="thread" role="log" aria-live="polite">
                   {messages.map((m) => (
@@ -3848,7 +3885,7 @@ export default function App() {
                                   customRadius={btnRadius}
                                   className="btn-tap account-action-btn"
                                   style={{ width: "100%", ...BTN_M_STYLE }}
-                                  onClick={() => void fetch("/api/auth/logout", { method: "POST" }).then(() => setGithub({ configured: true, user: null }))}
+                                  onClick={() => void fetch("/api/auth/logout", { method: "POST" }).then(() => { setCachedGreeting(null); try { localStorage.removeItem("starfall.greetingName"); } catch { /* private mode */ } setGithub({ configured: true, user: null }); })}
                                 >
                                   <SignOut size={16} weight="regular" aria-hidden="true" />
                                   <span>Sign out</span>
