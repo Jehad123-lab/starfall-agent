@@ -67,18 +67,19 @@ export const getOutline2px = (color: string) => ({
  * Standing rule (Shifat): vivid light star hues with balanced blur — NEVER dark,
  * black, or deep/muddy edges (yellowDeep removed), no border ring, no clipping.
  * Tuned up from washed-out pastels (#FFB3AB/#A9D1FF/#C2DEFF/#8FF2BE/#FFF3A3) per
- * Shifat feedback ("too much blur", "too colorless") so hues stay airy yet crisp
- * on the dark Shade-DS UI. Exception to Shade-DS tokens per Shifat's explicit order
- * for the two-layer outer glow around the primary voice button.
+ * Shifat feedback ("too much blur", "too colorless") and then lightened ~+0.03–0.04
+ * OKLCH lightness from (#FF7E72/#6FB1FF/#8FC6FF/#4FE39A/#FFE45C) so hues stay vivid,
+ * airy, and readable on the dark Shade-DS UI. Exception to Shade-DS tokens per Shifat's
+ * explicit order for the two-layer outer glow around the primary voice button.
  * Positions clockwise from top: red top, blueLight upper-right, blue right,
  * green bottom, yellow left (no plateau, smooth OKLCH transitions).
  */
 export const geminiBeamColors = {
-  red: "#FF7E72",
-  blue: "#6FB1FF",
-  blueLight: "#8FC6FF",
-  green: "#4FE39A",
-  yellow: "#FFE45C",
+  red: "#FF958A",
+  blue: "#85BDFF",
+  blueLight: "#A6D1FF",
+  green: "#5FF0A7",
+  yellow: "#FFF272",
 } as const;
 
 // Shade-DS Core dark tokens (from shifatmasud/Shade-DS Theme.tsx, MIT)
