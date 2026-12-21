@@ -2,24 +2,36 @@ import { geminiBeamColors, shadeTokens } from "../theme";
 
 /**
  * Full-page single organic turbulence ring ripple (Shifat 2026-12-21 20:55
- * Dhaka): one refractive, colorful glowing iridescent ring with RGB
- * chromatic-aberration dispersion expands from the voice-button click
+ * + 21:00 Dhaka): one refractive, colorful glowing iridescent ring with
+ * RGB chromatic-aberration dispersion expands from the voice-button click
  * origin across the whole page. SVG filter (Shifat confirmed SVG filters
- * are supported everywhere): feTurbulence + feDisplacementMap warps the
- * ring organically; three channel-split copies (red/green/blue strokes,
- * screen-blended, radius-offset) give the dispersion fringes; a masked
- * backdrop-filter band on the ring refracts/saturates the page behind it.
+ * are supported everywhere).
+ *
+ * No solid lines (21:00 correction): the ring is soft displaced glow
+ * only — every band is a wide stroke, warped by feTurbulence +
+ * feDisplacementMap, then softened by feGaussianBlur AFTER the
+ * displacement in the same filter chain, so no crisp edge survives.
+ * Chromatic dispersion is three wide, low-opacity red/green/blue glow
+ * bands radius-offset around the iridescent core glow, screen-blended.
+ * The UI under the ring refracts like water (21:02 correction): a
+ * masked backdrop-filter band runs the page content itself through
+ * feTurbulence + feDisplacementMap, so text/composer wobble as the
+ * crest passes over them. Safari (no backdrop SVG filter) keeps the
+ * blur/saturate fallback; the glow ring still shows everywhere.
  *
  * Perf on weak phones: exactly one ripple at a time (a new click replaces
  * the running one), one rAF loop for ~2x Shade Time 4x, static turbulence
- * (no per-frame filter re-seed), pointer-events none, removed from the DOM
- * when done, skipped entirely under prefers-reduced-motion.
+ * seed (no per-frame noise re-seed; only the displacement scale eases),
+ * pointer-events none, removed from the DOM when done, skipped entirely
+ * under prefers-reduced-motion.
  */
 
-const DURATION_MS = shadeTokens.Time["4x"] * 2; // 800ms from Theme time token
+const DURATION_MS = shadeTokens.Time["4x"] * 3; // 1200ms water-wave travel
 let activeCleanup: (() => void) | null = null;
 
-const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+// Water-wave travel: gentle ease so the crest crosses the UI slowly
+// enough for the refraction under it to be felt (not front-loaded).
+const easeWave = (t: number) => 1 - Math.pow(1 - t, 1.6);
 
 export function spawnPageRipple(originX: number, originY: number): void {
   if (typeof document === "undefined") return;
@@ -31,7 +43,7 @@ export function spawnPageRipple(originX: number, originY: number): void {
   const width = window.innerWidth;
   const height = window.innerHeight;
   const maxRadius =
-    Math.hypot(Math.max(originX, width - originX), Math.max(originY, height - originY)) + 80;
+    Math.hypot(Math.max(originX, width - originX), Math.max(originY, height - originY)) + 120;
 
   const wrap = document.createElement("div");
   wrap.setAttribute("aria-hidden", "true");
@@ -44,13 +56,13 @@ export function spawnPageRipple(originX: number, originY: number): void {
   ].join(";");
 
   // Refractive band: page behind the ring is blurred + saturated, masked
-  // to a soft annulus that travels with the ring (updated per frame).
+  // to a wide soft annulus that travels with the ring (updated per frame).
   const refract = document.createElement("div");
   refract.style.cssText = [
     "position:absolute",
     "inset:0",
-    "backdrop-filter:blur(3px) saturate(1.7) brightness(1.08)",
-    "-webkit-backdrop-filter:blur(3px) saturate(1.7) brightness(1.08)",
+    "-webkit-backdrop-filter:blur(2px) saturate(1.5) brightness(1.06)",
+    "backdrop-filter:url(#pr-refract) saturate(1.45) brightness(1.05)",
   ].join(";");
   wrap.appendChild(refract);
 
@@ -62,7 +74,10 @@ export function spawnPageRipple(originX: number, originY: number): void {
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   svg.style.cssText = "position:absolute;inset:0;display:block";
 
-  // Iridescent Gemini gradient + organic turbulence displacement + glow.
+  // Soft displaced glow only: wide bands, feTurbulence noise displaces
+  // them via feDisplacementMap, feGaussianBlur after displacement melts
+  // every edge. Filter region is the full viewport (userSpaceOnUse) so
+  // the expanding ring is never clipped by a bounding-box region.
   svg.innerHTML = `
     <defs>
       <linearGradient id="pr-iridescent" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -72,25 +87,35 @@ export function spawnPageRipple(originX: number, originY: number): void {
         <stop offset="76%" stop-color="${blue}"/>
         <stop offset="100%" stop-color="${blueLight}"/>
       </linearGradient>
-      <filter id="pr-turbulence" x="-20%" y="-20%" width="140%" height="140%">
-        <feTurbulence type="fractalNoise" baseFrequency="0.006 0.009" numOctaves="2" seed="7" result="noise"/>
-        <feDisplacementMap in="SourceGraphic" in2="noise" scale="58" xChannelSelector="R" yChannelSelector="G"/>
+      <filter id="pr-organic" filterUnits="userSpaceOnUse"
+        x="-160" y="-160" width="${width + 320}" height="${height + 320}"
+        color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency="0.011 0.015"
+          numOctaves="2" seed="7" result="noise"/>
+        <feDisplacementMap id="pr-glow-displace" in="SourceGraphic" in2="noise" scale="14"
+          xChannelSelector="R" yChannelSelector="G" result="displaced"/>
+        <feGaussianBlur in="displaced" stdDeviation="7"/>
       </filter>
-      <filter id="pr-glow" x="-40%" y="-40%" width="180%" height="180%">
-        <feGaussianBlur stdDeviation="10"/>
+      <filter id="pr-refract" filterUnits="userSpaceOnUse"
+        x="-160" y="-160" width="${width + 320}" height="${height + 320}"
+        color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency="0.011 0.015"
+          numOctaves="2" seed="7" result="noise"/>
+        <feDisplacementMap id="pr-page-displace" in="SourceGraphic" in2="noise" scale="0"
+          xChannelSelector="R" yChannelSelector="G"/>
       </filter>
     </defs>
-    <g filter="url(#pr-turbulence)">
-      <circle data-ring="glow" cx="${originX}" cy="${originY}" r="0" fill="none"
-        stroke="url(#pr-iridescent)" stroke-width="26" opacity="0.55" filter="url(#pr-glow)"/>
+    <g filter="url(#pr-organic)">
+      <circle data-ring="halo" cx="${originX}" cy="${originY}" r="0" fill="none"
+        stroke="url(#pr-iridescent)" stroke-width="54" opacity="0"/>
       <circle data-ring="r" cx="${originX}" cy="${originY}" r="0" fill="none"
-        stroke="${red}" stroke-width="3" opacity="0.75" style="mix-blend-mode:screen"/>
+        stroke="${red}" stroke-width="26" opacity="0"/>
       <circle data-ring="g" cx="${originX}" cy="${originY}" r="0" fill="none"
-        stroke="${green}" stroke-width="3" opacity="0.75" style="mix-blend-mode:screen"/>
+        stroke="${green}" stroke-width="26" opacity="0"/>
       <circle data-ring="b" cx="${originX}" cy="${originY}" r="0" fill="none"
-        stroke="${blue}" stroke-width="3" opacity="0.75" style="mix-blend-mode:screen"/>
+        stroke="${blue}" stroke-width="26" opacity="0"/>
       <circle data-ring="core" cx="${originX}" cy="${originY}" r="0" fill="none"
-        stroke="url(#pr-iridescent)" stroke-width="5" opacity="0.95"/>
+        stroke="url(#pr-iridescent)" stroke-width="20" opacity="0"/>
     </g>`;
   wrap.appendChild(svg);
   document.body.appendChild(wrap);
@@ -98,12 +123,14 @@ export function spawnPageRipple(originX: number, originY: number): void {
   const ring = (name: string) =>
     svg.querySelector<SVGCircleElement>(`[data-ring="${name}"]`)!;
   const rings = {
-    glow: ring("glow"),
+    halo: ring("halo"),
     r: ring("r"),
     g: ring("g"),
     b: ring("b"),
     core: ring("core"),
   };
+  const displacement = svg.querySelector("#pr-glow-displace")!;
+  const pageDisplacement = svg.querySelector("#pr-page-displace")!;
 
   let rafId = 0;
   let start = 0;
@@ -117,32 +144,40 @@ export function spawnPageRipple(originX: number, originY: number): void {
   const frame = (now: number) => {
     if (!start) start = now;
     const t = Math.min(1, (now - start) / DURATION_MS);
-    const eased = easeOutCubic(t);
-    const radius = 24 + eased * maxRadius;
-    // Dispersion grows then settles; ring thins as it expands.
-    const split = 2 + Math.sin(t * Math.PI) * 7;
-    const fade = t < 0.55 ? 1 : 1 - (t - 0.55) / 0.45;
+    const eased = easeWave(t);
+    const radius = 10 + eased * maxRadius;
+    // Dispersion grows then settles; glow breathes in, then melts out.
+    const split = 3 + Math.sin(t * Math.PI) * 9;
+    const fadeIn = Math.min(1, t / 0.12);
+    const fadeOut = t < 0.5 ? 1 : 1 - (t - 0.5) / 0.5;
+    const fade = fadeIn * fadeOut;
 
+    // Organic warp grows with the ring so the young ring stays round-ish
+    // and the full-page ring undulates like liquid.
+    displacement.setAttribute("scale", String(14 + eased * 34));
+    // Page content under the crest refracts hardest mid-travel.
+    pageDisplacement.setAttribute("scale", String(Math.sin(t * Math.PI) * 42 * fadeIn));
+
+    rings.halo.setAttribute("r", String(radius));
+    rings.halo.setAttribute("stroke-width", String(54 - eased * 18));
+    rings.halo.setAttribute("opacity", String(0.45 * fade));
     rings.core.setAttribute("r", String(radius));
-    rings.core.setAttribute("stroke-width", String(5 - eased * 3));
-    rings.core.setAttribute("opacity", String(0.95 * fade));
-    rings.glow.setAttribute("r", String(radius));
-    rings.glow.setAttribute("opacity", String(0.55 * fade));
+    rings.core.setAttribute("opacity", String(0.7 * fade));
     rings.r.setAttribute("r", String(radius + split));
     rings.g.setAttribute("r", String(radius));
     rings.b.setAttribute("r", String(Math.max(0, radius - split)));
     for (const channel of [rings.r, rings.g, rings.b]) {
-      channel.setAttribute("opacity", String(0.75 * fade));
+      channel.setAttribute("opacity", String(0.2 * fade));
     }
 
-    const band = 46;
+    const band = 72;
     const mask =
       `radial-gradient(circle at ${originX}px ${originY}px, ` +
-      `transparent ${Math.max(0, radius - band)}px, black ${radius}px, ` +
-      `transparent ${radius + band}px)`;
+      `transparent ${Math.max(0, radius - band)}px, black ${Math.max(0, radius - band * 0.35)}px, ` +
+      `black ${radius + band * 0.35}px, transparent ${radius + band}px)`;
     refract.style.maskImage = mask;
     refract.style.webkitMaskImage = mask;
-    refract.style.opacity = String(fade);
+    refract.style.opacity = String(0.8 * fade);
 
     if (t < 1) {
       rafId = requestAnimationFrame(frame);
