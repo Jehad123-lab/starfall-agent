@@ -3,6 +3,7 @@
 // (fast safety gate). The key is only ever sent to
 // generativelanguage.googleapis.com and is never logged.
 import { decide, type DecideRequest, type DecideResponse } from "../server/decide";
+import { fetchWithTimeout } from "./connecting";
 
 export type { DecideRequest, DecideResponse };
 export { decide };
@@ -12,9 +13,9 @@ const GOOGLE = "https://generativelanguage.googleapis.com/v1beta";
 /** Harmless key check: list one model. Never logs the key. */
 export async function testGeminiKey(apiKey: string): Promise<{ ok: boolean; message: string }> {
   try {
-    const res = await fetch(`${GOOGLE}/models?pageSize=1`, {
+    const res = await fetchWithTimeout(`${GOOGLE}/models?pageSize=1`, {
       headers: { "x-goog-api-key": apiKey },
-    });
+    }, 8_000);
     if (res.ok) {
       return { ok: true, message: "Key works. Voice and smart actions are ready." };
     }

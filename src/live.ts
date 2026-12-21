@@ -30,6 +30,8 @@
 // session has run yet. Shapes above are docs-verified; first real session
 // with the user's own key is the live test. Failures surface honestly in UI.
 
+import { fetchWithTimeout, withTimeout } from "./connecting";
+
 export const LIVE_MODEL = "gemini-4-live";
 export type ThinkingLevel = "MINIMAL" | "LOW";
 
@@ -152,7 +154,7 @@ function bytesFromBase64(data: string): Uint8Array {
 async function mintEphemeralToken(apiKey: string): Promise<string | null> {
   try {
     const now = Date.now();
-    const res = await fetch(`${GOOGLE}/auth_tokens`, {
+    const res = await fetchWithTimeout(`${GOOGLE}/auth_tokens`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
       body: JSON.stringify({
@@ -160,7 +162,7 @@ async function mintEphemeralToken(apiKey: string): Promise<string | null> {
         expireTime: new Date(now + 30 * 60_000).toISOString(),
         newSessionExpireTime: new Date(now + 60_000).toISOString(),
       }),
-    });
+    }, 4_000);
     if (!res.ok) return null;
     const data = (await res.json()) as { name?: string };
     return data.name ?? null;
@@ -218,7 +220,7 @@ export class LiveSession {
       const timer = window.setTimeout(() => {
         try { ws.close(); } catch { /* already closed */ }
         reject(new Error("Voice chat took too long to connect"));
-      }, 10_000);
+      }, 8_000);
       ws.onopen = () => ws.send(this.setupMessage(opts));
       ws.onerror = () => {
         if (!this.setupDone) { window.clearTimeout(timer); reject(new Error("Voice chat connection error")); }
@@ -245,6 +247,7 @@ export class LiveSession {
     this.setupDone = false;
     this.callbacks.onStatus("Connecting voice chat…");
     const token = await mintEphemeralToken(apiKey);
+    if (this.closed) throw new Error("Voice chat stopped while connecting");
     if (token) {
       try {
         this.authRoute = "ephemeral token";
@@ -258,6 +261,7 @@ export class LiveSession {
         this.callbacks.onStatus("Still connecting voice chat…");
       }
     }
+    if (this.closed) throw new Error("Voice chat stopped while connecting");
     this.authRoute = "your key (direct)";
     await this.attempt(
       `${WS_BASE}/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(apiKey)}`,
@@ -352,11 +356,23 @@ export class LiveSession {
 
   /** Mic → 16kHz PCM chunks → realtimeInput. Echo/noise suppression on. */
   async startMic(): Promise<void> {
-    this.micStream = await navigator.mediaDevices.getUserMedia({
+    const micPromise = navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
+    try {
+      this.micStream = await withTimeout(micPromise, 30_000, "Microphone");
+    } catch (err) {
+      // If permission arrives after the deadline, release the mic at once.
+      void micPromise.then((stream) => stream.getTracks().forEach((t) => t.stop())).catch(() => undefined);
+      throw err;
+    }
+    if (this.closed) {
+      this.micStream.getTracks().forEach((t) => t.stop());
+      this.micStream = null;
+      throw new Error("Voice chat stopped while connecting");
+    }
     this.audioCtx ??= new AudioContext();
-    await this.audioCtx.resume();
+    await withTimeout(this.audioCtx.resume(), 5_000, "Speaker");
     const source = this.audioCtx.createMediaStreamSource(this.micStream);
     // ScriptProcessor: deprecated but universally available on weak phones;
     // an AudioWorklet module would need a separate file + CSP allowance.

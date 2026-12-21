@@ -7,13 +7,28 @@
 // confirm for destructive tools. Decision 2 validates before each call.
 // Official MCP SDK is lazy-loaded on first pairing, keeping the lite
 // voice shell small and fast on weak phones.
+import {
+  isAuthError, mcpRouteOrder, proxyHeaders, singleFlight, TimeoutError, withTimeout,
+} from "./connecting";
+
+type McpRequestOptions = { timeout?: number; maxTotalTimeout?: number };
 type McpClient = {
-  connect: (transport: unknown) => Promise<void>;
-  listTools: () => Promise<{ tools: { name: string; description?: string; inputSchema?: unknown }[] }>;
-  callTool: (params: { name: string; arguments: Record<string, unknown> }) =>
-    Promise<{ content?: unknown; isError?: boolean }>;
+  connect: (transport: unknown, options?: McpRequestOptions) => Promise<void>;
+  listTools: (params?: undefined, options?: McpRequestOptions) =>
+    Promise<{ tools: { name: string; description?: string; inputSchema?: unknown }[] }>;
+  callTool: (
+    params: { name: string; arguments: Record<string, unknown> },
+    resultSchema?: undefined,
+    options?: McpRequestOptions,
+  ) => Promise<{ content?: unknown; isError?: boolean }>;
   close: () => Promise<void>;
 };
+
+// Short deadlines: the SDK default is 60s per request, which left the UI
+// on "Connecting…" for up to two minutes across both routes.
+const CONNECT_TIMEOUT_MS = 10_000;
+const LIST_TIMEOUT_MS = 10_000;
+const CALL_TIMEOUT_MS = 90_000;
 
 export type McpScope = "read" | "click" | "type" | "send" | "delete";
 export const ALL_SCOPES: McpScope[] = ["read", "click", "type", "send", "delete"];
@@ -63,6 +78,8 @@ export function inferScope(toolName: string): McpScope {
 export const isDestructive = (scope: McpScope) => scope === "delete" || scope === "send";
 
 const clients = new Map<string, { client: McpClient; identity: string }>();
+const connectInFlight = new Map<string, Promise<McpClient>>();
+const connectGeneration = new Map<string, number>();
 let sdkPromise: Promise<unknown> | null = null;
 /** Preload MCP SDK chunk while user is still speaking — first call feels instant. */
 export function preloadMcpSdk(): void {
@@ -81,7 +98,16 @@ async function connect(server: McpServerConfig): Promise<McpClient> {
   const identity = JSON.stringify([server.url, server.token, server.headers, server.proxyUrl]);
   const existing = clients.get(server.id);
   if (existing?.identity === identity) return existing.client;
+  // Duplicate taps / startup + Settings hydration share one attempt.
+  return singleFlight(connectInFlight, `${server.id}\n${identity}`, () =>
+    connectOnce(server, identity));
+}
+
+async function connectOnce(server: McpServerConfig, identity: string): Promise<McpClient> {
+  const existing = clients.get(server.id);
+  if (existing?.identity === identity) return existing.client;
   if (existing) await disconnectMcp(server.id);
+  const generation = connectGeneration.get(server.id) ?? 0;
   if (!server.url) throw new Error("Paste the connector link first.");
   let url: URL;
   try { url = new URL(server.url); } catch { throw new Error("That link does not look right."); }
@@ -102,37 +128,56 @@ async function connect(server: McpServerConfig): Promise<McpClient> {
   const attempt = async (target: URL, hdrs: Record<string, string>) => {
     const transport = new StreamableHTTPClientTransport(target, {
       requestInit: Object.keys(hdrs).length ? { headers: hdrs } : undefined,
+      reconnectionOptions: {
+        maxReconnectionDelay: 5_000,
+        initialReconnectionDelay: 500,
+        reconnectionDelayGrowFactor: 1.5,
+        maxRetries: 2,
+      },
     });
     const client = new Client({ name: "starfall-pwa", version: "0.3.0" }, { capabilities: {} }) as unknown as McpClient;
-    await client.connect(transport); // initialize handshake + session handling by SDK
+    try {
+      // initialize handshake + session handling by SDK, on a short deadline.
+      await withTimeout(
+        client.connect(transport, { timeout: CONNECT_TIMEOUT_MS, maxTotalTimeout: CONNECT_TIMEOUT_MS }),
+        CONNECT_TIMEOUT_MS + 2_000,
+        "Connector",
+        () => { void transport.close().catch(() => undefined); },
+      );
+    } catch (err) {
+      await transport.close().catch(() => undefined);
+      throw err;
+    }
     return client;
   };
   const proxyTarget = () => server.proxyUrl
     ? new URL(`${server.proxyUrl.replace(/\/$/, "")}?target=${encodeURIComponent(url.toString())}`)
     : new URL(`/api/mcp?url=${encodeURIComponent(url.toString())}`, window.location.origin);
-  // Direct-first for speed; relay retry handles no-CORS servers.
-  const proxyFirst = Boolean(server.proxyUrl);
-  const routes: { target: URL; label: string }[] = proxyFirst
-    ? [{ target: proxyTarget(), label: "via Starfall proxy" }, { target: url, label: "direct" }]
-    : [{ target: url, label: "direct" }, { target: proxyTarget(), label: "via Starfall proxy" }];
+  // Relay first for remote servers (most send no CORS headers, so a direct
+  // attempt is a doomed preflight); direct second, localhost direct only.
+  const routes = mcpRouteOrder(isLocalhost).map((route) => route === "proxy"
+    ? { target: proxyTarget(), label: "via Starfall proxy", hdrs: proxyHeaders(headers) }
+    : { target: url, label: "direct", hdrs: headers });
   let lastErr: unknown = null;
   for (const route of routes) {
     try {
-      const client = await attempt(route.target, headers);
+      const client = await attempt(route.target, route.hdrs);
+      if ((connectGeneration.get(server.id) ?? 0) !== generation) {
+        // Paused/disconnected while connecting: do not cache a live session.
+        await client.close().catch(() => undefined);
+        throw new Error("Connector paused.");
+      }
       server.route = route.label;
       clients.set(server.id, { client, identity });
       return client;
     } catch (err) {
       lastErr = err;
-      const msg = err instanceof Error ? err.message : String(err);
-      if (/401|403|unauthorized/i.test(msg) && route.label === "direct" && !proxyFirst) {
-        // Auth error is real, not CORS — but proxy may carry headers better; try it once.
-        continue;
-      }
+      // A real auth answer will be identical on the other route: fail fast
+      // with the sign-in message instead of burning a second deadline.
+      if (isAuthError(err)) break;
     }
   }
-  const msg = lastErr instanceof Error ? lastErr.message : String(lastErr);
-  if (/401|403|unauthorized/i.test(msg)) {
+  if (isAuthError(lastErr)) {
     throw new Error("This connector needs sign-in. Add an access code in More options, or use Sign in below.");
   }
   throw new Error("Could not reach this connector. Check the link and try again.");
@@ -140,6 +185,7 @@ async function connect(server: McpServerConfig): Promise<McpClient> {
 }
 
 export async function disconnectMcp(serverId: string): Promise<void> {
+  connectGeneration.set(serverId, (connectGeneration.get(serverId) ?? 0) + 1);
   const entry = clients.get(serverId);
   clients.delete(serverId);
   try { await entry?.client.close(); } catch { /* already gone */ }
@@ -148,7 +194,12 @@ export async function disconnectMcp(serverId: string): Promise<void> {
 /** Dynamic tools/list discovery via the official SDK. */
 export async function listMcpTools(server: McpServerConfig): Promise<McpToolInfo[]> {
   const client = await connect(server);
-  const listed = await client.listTools();
+  const listed = await withTimeout(
+    client.listTools(undefined, { timeout: LIST_TIMEOUT_MS, maxTotalTimeout: LIST_TIMEOUT_MS }),
+    LIST_TIMEOUT_MS + 2_000,
+    "Connector",
+    () => { void disconnectMcp(server.id); },
+  );
   return listed.tools.map((tool) => ({
     name: tool.name,
     description: tool.description ?? "",
@@ -167,16 +218,29 @@ export async function callMcpTool(
 ): Promise<string> {
   try {
     const client = await connect(server);
-    const result = await client.callTool({ name: toolName, arguments: args });
+    const result = await client.callTool(
+      { name: toolName, arguments: args }, undefined,
+      { timeout: CALL_TIMEOUT_MS, maxTotalTimeout: CALL_TIMEOUT_MS },
+    );
     const content = (result.content ?? []) as { type: string; text?: string }[];
     const text = content.filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n").trim();
     if (result.isError) throw new Error(text || "That action reported an error.");
     return text || "Done.";
   } catch (err) {
+    if (isAuthError(err)) {
+      throw new Error("This connector needs sign-in. Add an access code in More options, or use Sign in below.");
+    }
+    if (err instanceof TimeoutError || /timed out|timeout/i.test(err instanceof Error ? err.message : "")) {
+      // The action may already have run: never retry a timed-out call.
+      throw new Error("That action took too long, so I stopped waiting. It may still finish on the connector.");
+    }
     // One reconnect attempt — sessions die, connectors should recover quietly.
     await disconnectMcp(server.id);
     const client = await connect(server);
-    const result = await client.callTool({ name: toolName, arguments: args });
+    const result = await client.callTool(
+      { name: toolName, arguments: args }, undefined,
+      { timeout: CALL_TIMEOUT_MS, maxTotalTimeout: CALL_TIMEOUT_MS },
+    );
     const content = (result.content ?? []) as { type: string; text?: string }[];
     const text = content.filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n").trim();
     if (result.isError) throw new Error(text || (err instanceof Error ? err.message : "Action error"));

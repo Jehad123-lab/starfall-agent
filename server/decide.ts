@@ -11,6 +11,8 @@
 // with header x-goog-api-key (from Google's blog/guides; not live-verified in this
 // build because no API key was available — failures fall back honestly).
 
+import { fetchWithTimeout } from "../src/connecting";
+
 export interface IntentState {
   gazeTarget: string | null;
   gazePoint: { x: number; y: number };
@@ -206,11 +208,11 @@ export async function decide(req: DecideRequest, apiKey: string | undefined): Pr
   };
 
   try {
-    const res = await fetch("https://generativelanguage.googleapis.com/v1beta/decisions", {
+    const res = await fetchWithTimeout("https://generativelanguage.googleapis.com/v1beta/decisions", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
       body: JSON.stringify(body),
-    });
+    }, 12_000);
     if (!res.ok) throw new Error(`Decisions API HTTP ${res.status}`);
     const data = (await res.json()) as {
       answers?: Record<

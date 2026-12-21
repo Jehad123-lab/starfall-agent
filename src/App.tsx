@@ -527,6 +527,7 @@ export default function App() {
   const serversRef = useRef(servers);
   const serversHydratedRef = useRef(false);
   const connectionAttemptsRef = useRef(new Map<string, number>());
+  const testInFlightRef = useRef(new Set<string>());
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
   const busyRef = useRef(false);
@@ -599,8 +600,15 @@ export default function App() {
       if (!options.quiet) log(`${current.name} is paused. Resume to connect.`, "mcp");
       return false;
     }
-    const attempt = beginConnectionAttempt(current.id);
     const identity = connectorConfigKey(current);
+    // One attempt at a time: a second tap/hydration must not invalidate
+    // the attempt already running (that kept the pill on Connecting…).
+    // Status alone cannot tell: OAuth/sync mark Connecting before starting.
+    const flightKey = `${current.id}\n${identity}`;
+    if (testInFlightRef.current.has(flightKey)) return false;
+    testInFlightRef.current.add(flightKey);
+    try {
+    const attempt = beginConnectionAttempt(current.id);
     const stillCurrent = () => {
       const live = serversRef.current.find((x) => x.id === current.id);
       return Boolean(live)
@@ -640,12 +648,15 @@ export default function App() {
       }));
       log(`${current.name}: ${msg}`, "mcp");
       if (!options.quiet) playUiSound("error");
-      if (/auth|token|oauth|401|403|unauthorized/i.test(msg) && current.url) {
+      if (/auth|token|oauth|401|403|unauthorized|sign-in/i.test(msg) && current.url) {
         void discoverOAuth(current.url).then((d) => {
           if (d) setOauthReadyIds((ids) => (ids.includes(current.id) ? ids : [...ids, current.id]));
         }).catch(() => {});
       }
       return false;
+    }
+    } finally {
+      testInFlightRef.current.delete(flightKey);
     }
   }, [beginConnectionAttempt, log, updateServers]);
 
@@ -1368,7 +1379,7 @@ export default function App() {
 
   const startLive = useCallback(async () => {
     const key = keyRef.current;
-    if (!key) return;
+    if (!key || liveRef.current) return;
     preloadMcpSdk();
     setLiveState("connecting");
     setUserText(""); setAgentText("");
@@ -1444,7 +1455,10 @@ export default function App() {
         voice, thinking, declarations,
         memorySummary: summary,
       });
+      if (liveRef.current !== session) { session.close(); return; }
+      setStatus("Allow the microphone so Starfall can hear you…");
       await session.startMic();
+      if (liveRef.current !== session) { session.close(); return; }
       setLiveAuth(session.authRoute);
       setLiveState("live");
       void acquireWakeLock().then((lock) => { wakeLockRef.current = lock; });
@@ -1469,6 +1483,7 @@ export default function App() {
         void sendAttachmentsAndText(queuedText, queued, "live");
       }
     } catch (err) {
+      if (liveRef.current !== session) { session.close(); return; }
       const msg = err instanceof Error ? err.message : "could not connect";
       session.close();
       liveRef.current = null;
