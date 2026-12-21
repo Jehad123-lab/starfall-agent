@@ -256,7 +256,7 @@
   gap: var(--shade-space-s);
 }
 
-.settings-input {
+.settings-card .settings-input, .settings-disclosure-body .settings-input {
   flex: 1;
   min-width: 0;
   min-height: var(--shade-space-5xl);
@@ -271,7 +271,7 @@
   box-shadow: var(--shade-border-1px-content3);
 }
 
-.settings-input:focus-visible {
+.settings-card .settings-input:focus-visible, .settings-disclosure-body .settings-input:focus-visible {
   outline: var(--shade-outline-1px-focus);
   outline-offset: var(--shade-outline-offset);
 }
@@ -386,4 +386,24 @@
 }
 .settings-disclosure-body {
   border-radius: 0 0 var(--shade-radius-xl) var(--shade-radius-xl);
+}
+
+/* Flush children have distance 0, so their radius = outer radius exactly;
+   but their hover background would paint over the parent's inset 1px
+   custom border at the corners. Re-paint the exact 1px border above
+   children (pointer-events none) so the corner line stays unbroken. */
+.settings-row-list,
+.settings-card {
+  position: relative;
+}
+.settings-row-list:not(:focus-within)::after,
+.settings-card:not(:focus-within)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: none;
+  box-shadow: inset 0 0 1px 0 var(--shade-base-content-3);
+  pointer-events: none;
+  z-index: 1;
 }

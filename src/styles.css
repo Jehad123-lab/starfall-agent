@@ -392,8 +392,9 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 /* ---- Notices ---- */
 .banner {
   margin-top: var(--shade-space-m);
-  padding: var(--shade-space-m) var(--shade-space-l);
-  border-radius: var(--shade-radius-l);
+  /* Outer Radius XL, inset Space M: inner = XL - M (concentric). */
+  padding: var(--shade-space-m);
+  border-radius: var(--shade-radius-xl);
   border: none;
   box-shadow: var(--shade-border-1px-content3);
   color: var(--shade-base-content-2);
@@ -493,7 +494,8 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 .msg.user {
   align-self: flex-end;
   max-width: min(82%, 500px);
-  padding: var(--shade-space-s) var(--shade-space-l);
+  /* Inset Space M on every side: nested chip inner = XL - M. */
+  padding: var(--shade-space-m);
   border-radius: var(--shade-radius-xl) var(--shade-radius-xl) var(--shade-radius-s) var(--shade-radius-xl);
   background: var(--shade-base-surface-2);
   color: var(--shade-base-content-1);
@@ -539,7 +541,8 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   min-width: 0;
   max-width: 100%;
   padding: var(--shade-space-xs) var(--shade-space-s) var(--shade-space-xs) var(--shade-space-xs);
-  border-radius: var(--shade-radius-l);
+  /* Inner = bubble Radius XL - Space M inset. */
+  border-radius: var(--shade-radius-child-xl-m);
   background: var(--shade-base-surface-2);
   border: none;
   box-shadow: var(--shade-border-1px-content2);
@@ -547,7 +550,8 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 .msg-attach-thumb {
   width: var(--shade-height-m);
   height: var(--shade-height-m);
-  border-radius: var(--shade-radius-child-l-xs);
+  /* Inner = chip radius (XL-M) - Space XS inset = 0. */
+  border-radius: 0;
   object-fit: cover;
   flex: none;
   display: block;
@@ -570,9 +574,10 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   justify-content: space-between;
   gap: var(--shade-space-m);
   flex-wrap: wrap;
-  padding: var(--shade-space-m) var(--shade-space-l);
+  /* Outer Radius XL, inset Space M: inner = XL - M (concentric). */
+  padding: var(--shade-space-m);
   margin: 0 var(--shade-space-xs);
-  border-radius: var(--shade-radius-l);
+  border-radius: var(--shade-radius-xl);
   background: var(--shade-base-surface-2);
   border: none;
   box-shadow: var(--shade-border-1px-content3);
@@ -635,7 +640,8 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 .attach-thumb {
   width: var(--shade-height-s);
   height: var(--shade-height-s);
-  border-radius: var(--shade-radius-child-l-xs);
+  /* Elliptical concentric: rx = L - Space S (left inset), ry = L - Space XS (top inset). */
+  border-radius: var(--shade-radius-child-l-s) / var(--shade-radius-child-l-xs);
   object-fit: cover;
   flex: none;
   display: block;
@@ -644,7 +650,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 .attach-icon {
   width: var(--shade-height-s);
   height: var(--shade-height-s);
-  border-radius: var(--shade-radius-child-l-xs);
+  border-radius: var(--shade-radius-child-l-s) / var(--shade-radius-child-l-xs);
   flex: none;
   display: inline-grid;
   place-items: center;
@@ -1270,7 +1276,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   align-items: center;
   gap: var(--shade-space-l);
   margin: var(--shade-space-xl) 0 var(--shade-space-l);
-  padding: var(--shade-space-l);
+  padding: var(--shade-space-m);
   border-radius: var(--shade-radius-xl);
   background: var(--shade-base-surface-2);
   border: none;
@@ -1492,7 +1498,7 @@ details.more[open] > summary .disclosure-icon {
   flex-direction: column;
   gap: var(--shade-space-l);
   margin-top: var(--shade-space-l);
-  padding: var(--shade-space-l);
+  padding: var(--shade-space-m);
   border-radius: var(--shade-radius-xl);
   background: var(--shade-base-surface-2);
   border: none;
@@ -1553,8 +1559,9 @@ select {
   height: var(--shade-height-m);
   min-height: var(--shade-height-m);
   padding: var(--shade-space-s) var(--shade-space-l);
-  /* Nested in XL card: concentric child radius, never parent radius. */
-  border-radius: var(--shade-radius-s);
+  /* Standalone: Radius L, same as adjacent buttons. Inputs nested in
+     XL cards use .settings-input (inner = XL - Space M) instead. */
+  border-radius: var(--shade-radius-l);
   border: none;
   box-shadow: var(--shade-border-1px-content3);
   background: var(--shade-base-surface-1);

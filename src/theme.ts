@@ -308,8 +308,7 @@ export const getShadeCssVars = (resolved: ShadeResolvedTheme = "dark"): Record<s
 
     // Focus outlines
     "--shade-outline-1px-focus": getOutline1px(Focus.Content[1]).outline,
-    "--shade-outline-2px-focus": getOutline2px(Focus.Content[1]).outline,
-    "--shade-outline-offset": getOutline2px(Focus.Content[1]).outlineOffset,
+    "--shade-outline-offset": getOutline1px(Focus.Content[1]).outlineOffset,
 
     "--shade-drop-1": shadeSharedTokens.Drop[1],
     "--shade-drop-2": shadeSharedTokens.Drop[2],

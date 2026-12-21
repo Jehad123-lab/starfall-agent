@@ -2381,7 +2381,7 @@ export default function App() {
 
         {updateReady && (
           <div className="banner" role="status">Update ready.
-            <Button variant="primary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => window.location.reload()}>
+            <Button variant="primary" size="M" customRadius={shadeTokens.Radius.XL - shadeTokens.Space.M} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => window.location.reload()}>
               <ArrowsClockwise size={16} weight="regular" aria-hidden="true" />
               <span>Refresh</span>
             </Button>
@@ -2467,8 +2467,8 @@ export default function App() {
                 <div className="confirm-bar" role="alert">
                   <span>Allow <strong>{pending.tool.replaceAll("_", " ")}</strong> on {pending.server.name}?</span>
                   <div className="row">
-                    <Button variant="primary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => void confirmPending()}>Allow</Button>
-                    <Button variant="outline" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={cancelPending}>Cancel</Button>
+                    <Button variant="primary" size="M" customRadius={shadeTokens.Radius.XL - shadeTokens.Space.M} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => void confirmPending()}>Allow</Button>
+                    <Button variant="outline" size="M" customRadius={shadeTokens.Radius.XL - shadeTokens.Space.M} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={cancelPending}>Cancel</Button>
                   </div>
                 </div>
               )}
@@ -3077,12 +3077,12 @@ export default function App() {
                         <div className="confirm-bar" role="alert" style={{ marginTop: shadeTokens.Space.M }}>
                           <span>Run <strong>{pendingSchedRun.actionText}</strong>?</span>
                           <div className="row">
-                            <Button type="button" variant="primary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => {
+                            <Button type="button" variant="primary" size="M" customRadius={shadeTokens.Radius.XL - shadeTokens.Space.M} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => {
                               const run = pendingSchedRun;
                               setPendingSchedRun(null);
                               void runScheduleRef.current(run, true);
                             }}>Allow</Button>
-                            <Button type="button" variant="outline" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => setPendingSchedRun(null)}>Cancel</Button>
+                            <Button type="button" variant="outline" size="M" customRadius={shadeTokens.Radius.XL - shadeTokens.Space.M} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => setPendingSchedRun(null)}>Cancel</Button>
                           </div>
                         </div>
                       )}
