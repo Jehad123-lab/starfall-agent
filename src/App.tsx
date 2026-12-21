@@ -2259,21 +2259,31 @@ export default function App() {
 
   useEffect(() => {
     if (!panelOpen) {
-      document.body.style.overflow = "";
-      if (returnFocusRef.current) {
-        returnFocusRef.current = false;
-        menuBtnRef.current?.focus({ preventScroll: true });
-      }
-      return;
+      // Restore scroll + focus only after the close slide finishes
+      // (Shade Subtle-2): doing it instantly flashed the scrollbar and
+      // the menu focus ring while the rail was still moving.
+      const timer = window.setTimeout(() => {
+        document.body.style.overflow = "";
+        if (returnFocusRef.current) {
+          returnFocusRef.current = false;
+          menuBtnRef.current?.focus({ preventScroll: true });
+        }
+      }, shadeTokens.Time.Subtle[2]);
+      return () => window.clearTimeout(timer);
     }
     const mq = window.matchMedia("(min-width: 881px)");
     if (mq.matches) {
       setPanelOpen(false);
       return;
     }
+    // Warm the lazy Settings chunk while the drawer slides so tapping a
+    // section never reveals a blank page under the lifting scrim.
+    void loadSettings();
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const raf = window.requestAnimationFrame(() => panelCloseRef.current?.focus({ preventScroll: true }));
+    // Focus after the open slide settles: focusing mid-slide dragged the
+    // focus ring along with the rail (visible jitter/flash).
+    const raf = window.setTimeout(() => panelCloseRef.current?.focus({ preventScroll: true }), shadeTokens.Time.Subtle[2]);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -2310,36 +2320,34 @@ export default function App() {
     window.addEventListener("keydown", onKeyDown);
     mq.addEventListener("change", onMediaChange);
     return () => {
-      window.cancelAnimationFrame(raf);
+      window.clearTimeout(raf);
       window.removeEventListener("keydown", onKeyDown);
       mq.removeEventListener("change", onMediaChange);
-      document.body.style.overflow = prevOverflow;
+      // Overflow restore is owned by the close branch timer above (after
+      // the slide); restoring here cut the dim/scrollbar in mid-motion.
+      void prevOverflow;
     };
   }, [panelOpen]);
 
   const transitionToRoute = useCallback((next: Route, source: "navigate" | "history") => {
     const prev = routeRef.current;
     returnFocusRef.current = false;
-    if (panelOpenRef.current) {
-      // Close drawer instantly: its slide transition fighting the page
-      // view-transition snapshot is the main jitter source on weak phones.
-      document.querySelectorAll<HTMLElement>(".rail, .panel-scrim").forEach((el) => {
-        el.style.transition = "none";
-        requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = ""; }));
-      });
+    const panelWasOpen = panelOpenRef.current;
+    if (panelWasOpen && sidePanelRef.current?.contains(document.activeElement)) {
+      (document.activeElement as HTMLElement).blur();
     }
-    setPanelOpen(false);
-    document.body.style.overflow = "";
-    if (routesEqual(prev, next)) return;
+    const animate = canUseViewTransition();
+    const isDesktop = typeof window !== "undefined"
+      && Boolean(window.matchMedia?.("(min-width: 881px)").matches);
+    if (routesEqual(prev, next)) {
+      setPanelOpen(false);
+      return;
+    }
 
     if (source === "navigate") {
       unlockUiSounds();
       playUiSound("navigate");
     }
-
-    const animate = canUseViewTransition();
-    const isDesktop = typeof window !== "undefined"
-      && Boolean(window.matchMedia?.("(min-width: 881px)").matches);
 
     // ONE animateView owns every route morph. Root cause of "instant
     // transitions": .old()/.new() alone never opted the root layer in
@@ -2348,6 +2356,7 @@ export default function App() {
     // interrupted/skipped the first. Now: single transition, .layout()
     // opt-in, matched timing, blur fade in/out only — no slide/morph.
     const applyRoute = () => {
+      setPanelOpen(false);
       setRoute(next);
       if (next.page === "settings") {
         setRailSection(next.section);
@@ -2355,7 +2364,12 @@ export default function App() {
         setRailSection(null);
       }
     };
-    if (!animate) {
+    if (!animate || (panelWasOpen && !isDesktop)) {
+      // Navigating from the open drawer: swap the page beneath the dim
+      // scrim while rail + scrim slide/dim out together (CSS, Shade
+      // Subtle-2). The scrim masks the page swap, so there is no jump
+      // cut and no view-transition snapshot fighting the drawer — the
+      // old kill-transition + root snapshot was the flash/jitter.
       applyRoute();
       return;
     }
@@ -2426,6 +2440,11 @@ export default function App() {
   const closePanel = (restoreFocus = false) => {
     returnFocusRef.current = restoreFocus;
     if (panelOpenRef.current) playUiSound("panelClose");
+    // Drop rail focus before the slide so its ring doesn't travel with
+    // the drawer; focus returns to the menu button after it settles.
+    if (sidePanelRef.current?.contains(document.activeElement)) {
+      (document.activeElement as HTMLElement).blur();
+    }
     setPanelOpen(false);
   };
 
@@ -3111,9 +3130,9 @@ export default function App() {
             aria-label="Close sidebar"
             title="Close sidebar"
           >
-            <MorphIcon iconKey={panelOpen ? "open" : "closed"} size={20} rotate={10}>
-              <SidebarSimple size={20} weight={panelOpen ? "fill" : "regular"} aria-hidden="true" />
-            </MorphIcon>
+            {/* Static icon: morphing on panelOpen ran scale/rotate during
+                the drawer slide and read as jitter. */}
+            <SidebarSimple size={20} weight="fill" aria-hidden="true" />
           </Button>
         </div>
 
@@ -3346,9 +3365,7 @@ export default function App() {
               aria-expanded={panelOpen}
               aria-controls="side-panel"
             >
-              <MorphIcon iconKey={panelOpen ? "open" : "closed"} size={20} rotate={10}>
-                <SidebarSimple size={20} weight={panelOpen ? "fill" : "regular"} aria-hidden="true" />
-              </MorphIcon>
+              <SidebarSimple size={20} weight="regular" aria-hidden="true" />
             </Button>
           </div>
           {topStatusLabel && (

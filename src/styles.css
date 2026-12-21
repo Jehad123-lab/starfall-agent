@@ -114,18 +114,30 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   background: var(--shade-base-surface-1);
 }
 
-/* Scrim: static dim only — no fade/blur animation (page-morph only). */
+/* Scrim dims in lockstep with the rail slide (same Shade Subtle-2 time +
+   drawer ease): instant full-dim on open / instant vanish on close read
+   as a flash while the rail was still moving (Shifat 2026-12-21 sidebar
+   jitter). Opacity only, never blur; visibility flips after the close
+   slide finishes so the dim never cuts out mid-motion. */
 .panel-scrim {
   position: fixed;
   inset: 0;
   z-index: var(--z-scrim);
   background: var(--shade-scrim);
+  opacity: 0;
   visibility: hidden;
   pointer-events: none;
+  transition:
+    opacity var(--shade-time-subtle-2) cubic-bezier(0.32, 0.72, 0, 1),
+    visibility 0s linear var(--shade-time-subtle-2);
 }
 .panel-scrim.is-open {
+  opacity: 1;
   visibility: visible;
   pointer-events: auto;
+  transition:
+    opacity var(--shade-time-subtle-2) cubic-bezier(0.32, 0.72, 0, 1),
+    visibility 0s;
 }
 
 /* Drawer <= 82vw and <= 300px (RCA-17) */
@@ -149,13 +161,24 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   border: none;
   overflow-y: auto;
   overscroll-behavior: contain;
-  transform: translateX(-100%);
+  /* Compositor-only slide: translate3d + will-change keeps the drawer on
+     its own layer so weak phones don't repaint the page under it each
+     frame; drawer ease (gentler start than the page ease) avoids the
+     front-loaded jump; visibility hides only after the close slide ends. */
+  transform: translate3d(-100%, 0, 0);
   visibility: hidden;
-  transition: transform var(--shade-time-subtle-2) cubic-bezier(0.22, 1, 0.36, 1), visibility var(--shade-time-subtle-2) ease;
+  will-change: transform;
+  backface-visibility: hidden;
+  transition:
+    transform var(--shade-time-subtle-2) cubic-bezier(0.32, 0.72, 0, 1),
+    visibility 0s linear var(--shade-time-subtle-2);
 }
 .rail.is-open {
-  transform: translateX(0);
+  transform: translate3d(0, 0, 0);
   visibility: visible;
+  transition:
+    transform var(--shade-time-subtle-2) cubic-bezier(0.32, 0.72, 0, 1),
+    visibility 0s;
 }
 
 .rail-head {
@@ -1568,6 +1591,8 @@ select {
     padding: var(--shade-space-l);
     transform: none;
     visibility: visible;
+    will-change: auto;
+    transition: none;
   }
   .rail-head {
     padding: 0 var(--shade-space-s) var(--shade-space-s) var(--shade-space-l);
