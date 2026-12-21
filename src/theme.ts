@@ -62,22 +62,22 @@ export const getOutline2px = (color: string) => ({
 });
 
 /**
- * Light-only Google Gemini star palette (high-lightness airy tints derived from
- * the 2025+ soft rounded spark logo hues — Wikimedia Google_Gemini_icon_2025.svg).
- * Standing rule (Shifat): sample ONLY light/bright star hues — NEVER dark, black,
- * or deep/muddy edges (yellowDeep removed). Glow and beam must feel light and
- * seamless on the dark Shade-DS UI.
- * Exception to Shade-DS tokens per Shifat's explicit order for the animated
- * Gemini border beam and soft two-layer outer glow around the primary voice button.
+ * Light-only pastel Google Gemini star palette (high-lightness airy tints derived
+ * from the 2025+ soft rounded spark logo hues — Wikimedia Google_Gemini_icon_2025.svg).
+ * Standing rule (Shifat): sample ONLY light/bright pastel star hues — NEVER dark,
+ * black, or deep/muddy edges (yellowDeep removed). The outer blurry glow must
+ * feel light, airy, and seamless on the dark Shade-DS UI (no border beam/ring).
+ * Exception to Shade-DS tokens per Shifat's explicit order for the soft
+ * two-layer outer blurry light glow around the primary voice button.
  * Positions clockwise from top: red top, blueLight upper-right, blue right,
  * green bottom, yellow left (no plateau, smooth OKLCH transitions).
  */
 export const geminiBeamColors = {
-  red: "#FF8D85",
-  blue: "#7CB6FF",
-  blueLight: "#9BC8FF",
-  green: "#6BEBA6",
-  yellow: "#FFF085",
+  red: "#FFB3AB",
+  blue: "#A9D1FF",
+  blueLight: "#C2DEFF",
+  green: "#8FF2BE",
+  yellow: "#FFF3A3",
 } as const;
 
 // Shade-DS Core dark tokens (from shifatmasud/Shade-DS Theme.tsx, MIT)
@@ -434,7 +434,7 @@ export const getShadeCssVars = (): Record<string, string> => {
     "--shade-data-weight": String(Type.Expressive.Data.fontWeight),
     "--shade-data-ls": Type.Expressive.Data.letterSpacing,
 
-    // Gemini light-only border beam & glow stops (exception to Shade-DS; light airy star tints only, never dark/black/deep)
+    // Gemini light-only outer blurry glow stops (exception to Shade-DS; light airy pastel star tints only, never dark/black/deep)
     "--gemini-red": geminiBeamColors.red,
     "--gemini-blue": geminiBeamColors.blue,
     "--gemini-blue-light": geminiBeamColors.blueLight,

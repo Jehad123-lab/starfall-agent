@@ -50,15 +50,15 @@ function useMediaQuery(query: string): boolean {
  * 2. Magnetic hover proximity: fine mouse pointers within proximityRadius gently
  *    pull the inner mover via rAF damped spring capped at maxOffset. Center is
  *    measured on the stationary anchor to avoid jitter loops or layout shifts.
- * 3. Gemini border beam: masked 2px conic-gradient ring (.mwb-beam) plus a
- *    seamless two-layer light outer glow (.mwb-scale::before wide 32px blur,
- *    .mwb-scale::after nearer 16px blur; explicit Shifat exception to
- *    no-idle-shadow for this button only). Uses ONLY light airy Gemini star
- *    tints (never dark/black/deep edges; yellowDeep removed) blended smoothly
- *    in OKLCH with no plateaus or muddy midpoints. Lives inside .mwb-scale
- *    (isolation: isolate, overflow: visible) so magnetic pull and press
- *    scaling carry beam and glow together unclipped while SVG watery distortion
- *    stays isolated to .mwb-disc.
+ * 3. Outer blurry light glow: seamless two-layer pastel Gemini halo behind the
+ *    disc (.mwb-scale::before wide 48px blur at -40px inset, .mwb-scale::after
+ *    nearer 28px blur at -20px inset; explicit Shifat exception to
+ *    no-idle-shadow for this button only). No border beam or ring. Uses ONLY
+ *    light airy pastel Gemini star tints (never dark/black/deep edges;
+ *    yellowDeep removed) blended smoothly in OKLCH with no plateaus or muddy
+ *    midpoints. Lives inside .mwb-scale (isolation: isolate, overflow: visible)
+ *    so magnetic pull and press scaling carry the glow together unclipped while
+ *    SVG watery distortion stays isolated to .mwb-disc.
  */
 export const MagneticWaterButton = React.forwardRef<HTMLButtonElement, MagneticWaterButtonProps>(({
   proximityRadius = DEFAULT_PROXIMITY_RADIUS,
@@ -343,7 +343,6 @@ export const MagneticWaterButton = React.forwardRef<HTMLButtonElement, MagneticW
       )}
       <span ref={moverRef} className="mwb-mover">
         <span className="mwb-scale">
-          <span className="mwb-beam" aria-hidden="true" />
           {wave && (
             <span
               key={wave.key}

@@ -738,12 +738,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   height: var(--shade-height-l);
 }
 
-/* ---- Primary circle watery click + magnetic proximity + Gemini border beam ---- */
-@property --angle {
-  syntax: "<angle>";
-  initial-value: 0deg;
-  inherits: false;
-}
+/* ---- Primary circle watery click + magnetic proximity + outer blurry light glow ---- */
 .mwb-anchor {
   position: relative;
   flex: none;
@@ -788,18 +783,10 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
     var(--gemini-green) 180deg,
     var(--gemini-yellow) 270deg,
     var(--gemini-red) 360deg;
-  --mwb-gemini-tail-stops:
-    transparent 0deg 110deg,
-    var(--gemini-red) 170deg,
-    var(--gemini-blue-light) 228deg,
-    var(--gemini-blue) 248deg,
-    var(--gemini-green) 300deg,
-    var(--gemini-yellow) 332deg,
-    transparent 360deg;
 }
 @supports (color: color-mix(in oklch, red, blue)) {
   .mwb-scale {
-    /* Seamless light-only Gemini stops with OKLCH intermediates (no dark/muddy midpoints, no plateaus) */
+    /* Seamless pastel Gemini stops with OKLCH intermediates (no dark/muddy midpoints, no plateaus) */
     --mwb-gemini-stops:
       var(--gemini-red) 0deg,
       color-mix(in oklch, var(--gemini-red) 67%, var(--gemini-blue-light)) 28deg,
@@ -815,25 +802,9 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
       color-mix(in oklch, var(--gemini-yellow) 67%, var(--gemini-red)) 300deg,
       color-mix(in oklch, var(--gemini-yellow) 33%, var(--gemini-red)) 330deg,
       var(--gemini-red) 360deg;
-    --mwb-gemini-tail-stops:
-      transparent 0deg 110deg,
-      color-mix(in oklch, var(--gemini-red) 0%, transparent) 110deg,
-      color-mix(in oklch, var(--gemini-red) 45%, transparent) 140deg,
-      var(--gemini-red) 170deg,
-      color-mix(in oklch, var(--gemini-red) 60%, var(--gemini-blue-light)) 190deg,
-      color-mix(in oklch, var(--gemini-red) 25%, var(--gemini-blue-light)) 210deg,
-      var(--gemini-blue-light) 228deg,
-      var(--gemini-blue) 246deg,
-      color-mix(in oklch, var(--gemini-blue) 60%, var(--gemini-green)) 264deg,
-      color-mix(in oklch, var(--gemini-blue) 25%, var(--gemini-green)) 282deg,
-      var(--gemini-green) 300deg,
-      color-mix(in oklch, var(--gemini-green) 55%, var(--gemini-yellow)) 316deg,
-      var(--gemini-yellow) 332deg,
-      color-mix(in oklch, var(--gemini-yellow) 45%, transparent) 346deg,
-      color-mix(in oklch, var(--gemini-yellow) 0%, transparent) 360deg;
   }
 }
-/* Two-layer light outer Gemini glow (explicit Shifat exception to no-idle-shadow, voice button only; unclipped by composer/ancestors) */
+/* Two-layer pastel outer blurry light glow only (no border ring; explicit Shifat exception to no-idle-shadow, voice button only; unclipped by composer/ancestors) */
 .mwb-scale::before,
 .mwb-scale::after {
   content: "";
@@ -842,18 +813,19 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   border-radius: var(--shade-radius-full);
   background: conic-gradient(from 0deg, var(--mwb-gemini-stops));
   pointer-events: none;
+  animation: mwb-glow-spin calc(var(--shade-time-4x) * 20) linear infinite;
 }
-/* Wide super-blurred halo (32px blur, -24px inset, 0.15 opacity) for seamless airy falloff */
+/* Wide super-blurred halo (48px blur, -40px inset, 0.3 opacity) feathering seamlessly into #121212 */
 .mwb-scale::before {
-  inset: calc(-1 * var(--shade-space-xl));
-  filter: blur(var(--shade-space-2xl));
-  opacity: calc(var(--shade-opacity-light) - var(--shade-opacity-subtle) / 2);
+  inset: calc(-1 * var(--shade-space-3xl));
+  filter: blur(var(--shade-space-5xl));
+  opacity: calc(var(--shade-opacity-light) + var(--shade-opacity-subtle));
 }
-/* Nearer soft halo (16px blur, -12px inset, 0.1 opacity) bridging beam ring into wide glow */
+/* Nearer soft halo (28px blur, -20px inset, 0.2 opacity) adding airy pastel warmth around the white disc */
 .mwb-scale::after {
-  inset: calc(-1 * var(--shade-space-m));
-  filter: blur(var(--shade-space-l));
-  opacity: var(--shade-opacity-subtle);
+  inset: calc(-1 * (var(--shade-space-l) + var(--shade-space-xs)));
+  filter: blur(calc(var(--shade-space-xl) + var(--shade-space-xs)));
+  opacity: var(--shade-opacity-light);
 }
 @media (hover: hover) and (pointer: fine) {
   .mwb-mover:has(.mwb-btn:not(:disabled):hover) .mwb-scale {
@@ -863,62 +835,15 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 .mwb-mover:has(.mwb-btn:not(:disabled):active) .mwb-scale {
   transform: scale(0.94);
 }
-.mwb-beam {
-  position: absolute;
-  inset: calc(-1 * var(--shade-space-2xs));
-  z-index: 0;
-  border-radius: var(--shade-radius-full);
-  padding: var(--shade-space-2xs);
-  border: none;
-  overflow: hidden;
-  pointer-events: none;
-  isolation: isolate;
-  /* #000 values are alpha mask channels (not painted UI colors) */
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  mask-composite: exclude;
-}
-.mwb-beam::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: conic-gradient(from var(--angle, 0deg), var(--mwb-gemini-stops));
-  opacity: calc(var(--shade-opacity-medium) - var(--shade-opacity-subtle) / 2);
-}
-.mwb-beam::after {
-  content: "";
-  position: absolute;
-  inset: -25%;
-  background: conic-gradient(from var(--angle, 0deg), var(--mwb-gemini-tail-stops));
-  filter: brightness(1.1) saturate(1.06);
-  animation: mwb-beam-spin calc(var(--shade-time-4x) * 10) linear infinite;
-}
 @supports (background: conic-gradient(in oklch, red, blue)) {
   .mwb-scale::before,
   .mwb-scale::after {
     background: conic-gradient(from 0deg in oklch, var(--mwb-gemini-stops));
   }
-  .mwb-beam::before {
-    background: conic-gradient(from var(--angle, 0deg) in oklch, var(--mwb-gemini-stops));
-  }
-  .mwb-beam::after {
-    background: conic-gradient(from var(--angle, 0deg) in oklch, var(--mwb-gemini-tail-stops));
-  }
-}
-.mwb-mover:has(.mwb-btn:disabled) .mwb-beam {
-  opacity: var(--shade-opacity-disabled);
 }
 .mwb-mover:has(.mwb-btn:disabled) .mwb-scale::before,
 .mwb-mover:has(.mwb-btn:disabled) .mwb-scale::after {
   opacity: calc(var(--shade-opacity-subtle) / 2);
-}
-.mwb-mover:has(.mwb-btn:disabled) .mwb-beam::after {
   animation-play-state: paused;
 }
 .mwb-disc {
@@ -941,7 +866,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   position: relative;
   z-index: 1;
 }
-@keyframes mwb-beam-spin {
+@keyframes mwb-glow-spin {
   to {
     transform: rotate(360deg);
   }
@@ -1524,12 +1449,6 @@ select {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;
-  }
-  .mwb-beam::before {
-    opacity: var(--shade-opacity-high);
-  }
-  .mwb-beam::after {
-    display: none;
   }
 }
 
