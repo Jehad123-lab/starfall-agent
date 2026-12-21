@@ -6,7 +6,11 @@
      runtime on the load path. Re-render: npm run loader:render
      Metallic material with reflected Gemini glow lights, no backglow
      (Shifat 2026-12-21 21:38 Dhaka): polished metal, dark studio env
-     so red/yellow/blue/green panels reflect as colored streaks. -->
+     so red/yellow/blue/green panels reflect as colored streaks.
+     Studio-metal texture pass (21:43 Dhaka, "too much white washed"):
+     gunmetal base + procedural brushed-metal roughness/bump/color maps,
+     thin softbox strip lights in a near-black studio, sharp PMREM
+     (low blur) so reflections stay streaks, not a white wash. -->
 <html><head><meta charset="utf-8"><style>html,body{margin:0;background:transparent}canvas{display:block}</style>
 <script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
 </head><body>
@@ -23,7 +27,7 @@ renderer.setClearColor(0x000000, 0);
 renderer.setPixelRatio(1);
 renderer.setSize(FRAME * COLS, FRAME * ROWS);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
+renderer.toneMappingExposure = 1.05;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = false;
 document.body.appendChild(renderer.domElement);
@@ -34,27 +38,82 @@ const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
 camera.position.set(0, 0, 7.2);
 camera.lookAt(0, 0, 0);
 
-{ // blurry Gemini environment reflections
+{ // dark photo-studio: thin colored softbox strips, near-black room.
+  // Sharp PMREM blur keeps reflections as streaks on the metal instead
+  // of blending into a uniform white wash (the 21:43 RCA).
   const env = new THREE.Scene();
-  env.background = new THREE.Color("#23252a");
+  env.background = new THREE.Color("#0a0b0d");
   const panel = (hex, x, y, w, h, i) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
       new THREE.MeshBasicMaterial({ color:new THREE.Color(hex).multiplyScalar(i), side:THREE.DoubleSide }));
     m.position.set(x, y, 2); m.lookAt(0, 0, 0); env.add(m);
   };
-  panel(sat.red, 0, 6, 9, 4.5, 7);
-  panel(sat.yellow, -6, 0, 4.5, 9, 6.2);
-  panel(sat.blue, 6, 0, 4.5, 9, 7);
-  panel(sat.green, 0, -6, 9, 4.5, 6.2);
-  panel(sat.red, -3.2, 3.2, 5, 5, 3.4);
-  panel(sat.blue, 3.2, 3.2, 5, 5, 3.4);
-  panel(sat.yellow, -3.2, -3.2, 5, 5, 3);
-  panel(sat.green, 3.2, -3.2, 5, 5, 3);
-  panel("#ffffff", 0, 0, 1.6, 1.6, 1.8);
+  // Gemini glow softbox strips: red top, yellow left, blue right, green bottom.
+  panel(sat.red,    0,  6, 10, 1.1, 5.5);
+  panel(sat.yellow, -6, 0, 1.1, 10, 4.6);
+  panel(sat.blue,    6, 0, 1.1, 10, 5.5);
+  panel(sat.green,   0, -6, 10, 1.1, 4.6);
+  // Dim studio backdrop behind camera: charcoal gradient + soft Gemini
+  // glows, so the flat front face reflects a studio, not black or white.
+  {
+    const c = document.createElement("canvas"); c.width = c.height = 512;
+    const g = c.getContext("2d");
+    const grad = g.createRadialGradient(256, 200, 40, 256, 256, 380);
+    grad.addColorStop(0, "#9aa3b0"); grad.addColorStop(0.55, "#3a414c"); grad.addColorStop(1, "#0a0b0d");
+    g.fillStyle = grad; g.fillRect(0, 0, 512, 512);
+    const glow = (hex, x, y) => {
+      const rg = g.createRadialGradient(x, y, 0, x, y, 190);
+      rg.addColorStop(0, hex); rg.addColorStop(1, "rgba(0,0,0,0)");
+      g.globalAlpha = 0.26; g.fillStyle = rg; g.fillRect(0, 0, 512, 512); g.globalAlpha = 1;
+    };
+    glow(sat.red, 256, 30); glow(sat.yellow, 30, 256); glow(sat.blue, 482, 256); glow(sat.green, 256, 482);
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(16, 16),
+      new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }));
+    m.material.color.multiplyScalar(1.9);
+    m.position.set(0, 0, 4); m.lookAt(0, 0, 0); env.add(m);
+  }
+  // Dim neutral studio strips for metal definition (never a white flood).
+  panel("#cfd6e4", -3.4, 3.4, 0.55, 6, 1.5);
+  panel("#cfd6e4",  3.4, 3.4, 0.55, 6, 1.5);
+  panel("#8b93a3",  0, -3.8, 6, 0.5, 0.8);
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(env, 0.9).texture;
+  scene.environment = pmrem.fromScene(env, 0.035).texture;
   pmrem.dispose();
 }
+
+// Procedural brushed studio-metal texture (deterministic): fine vertical
+// grain + soft patina blotches. Drives color, roughness and bump so the
+// flat face reads as real metal, not flat white plastic.
+function brushedMetal(base, streakDark, streakLight, blotch) {
+  const c = document.createElement("canvas"); c.width = c.height = 512;
+  const g = c.getContext("2d");
+  g.fillStyle = base; g.fillRect(0, 0, 512, 512);
+  let seed = 1234567;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 26; i++) { // patina blotches
+    const x = rand() * 512, y = rand() * 512, r = 60 + rand() * 170;
+    const grad = g.createRadialGradient(x, y, 0, x, y, r);
+    grad.addColorStop(0, blotch); grad.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = grad; g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  for (let i = 0; i < 5200; i++) { // brushed grain
+    const x = rand() * 512, y = rand() * 512, len = 30 + rand() * 220;
+    g.strokeStyle = rand() > 0.5 ? streakLight : streakDark;
+    g.globalAlpha = 0.03 + rand() * 0.1;
+    g.lineWidth = rand() > 0.85 ? 2 : 1;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rand() - 0.5) * 3, y + len); g.stroke();
+  }
+  g.globalAlpha = 1;
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1.6, 1.6); tex.offset.set(0.5, 0.5);
+  tex.anisotropy = 8;
+  return tex;
+}
+const metalColor = brushedMetal("#ccd2da", "rgba(38,42,50,1)", "rgba(235,240,248,1)", "rgba(52,58,68,0.16)");
+metalColor.colorSpace = THREE.SRGBColorSpace;
+const metalRough = brushedMetal("#5f5f5f", "rgba(20,20,20,1)", "rgba(150,150,150,1)", "rgba(120,120,120,0.4)");
 
 const outline = [[50,8],[60,40],[92,50],[60,60],[50,92],[40,60],[8,50],[40,40]];
 const shape = new THREE.Shape();
@@ -69,10 +128,13 @@ const geometry = new THREE.ExtrudeGeometry(shape, {
 geometry.center();
 
 const material = new THREE.MeshPhysicalMaterial({
-  color: new THREE.Color("#d7dbe2"),
-  metalness:1, roughness:0.16,
-  clearcoat:0.6, clearcoatRoughness:0.12,
-  envMapIntensity:1.35, specularIntensity:1,
+  color: new THREE.Color("#d3d9e1"), // gunmetal, never near-white
+  map: metalColor,
+  metalness:1, roughness:1, roughnessMap: metalRough, // ~0.3 brushed
+  bumpMap: metalRough, bumpScale:0.25,
+  anisotropy:0.65,
+  clearcoat:0.25, clearcoatRoughness:0.3,
+  envMapIntensity:1.15, specularIntensity:1,
 });
 const logo = new THREE.Group();
 logo.add(new THREE.Mesh(geometry, material));
@@ -85,8 +147,8 @@ const light = (hex, x, y, i) => {
   const p = new THREE.PointLight(new THREE.Color(hex), i, 30);
   p.position.set(x, y, 5); scene.add(p);
 };
-light(sat.red, 0, 5, 32); light(sat.yellow, -5, 0, 25);
-light(sat.blue, 5, 0, 32); light(sat.green, 0, -5, 25);
+light(sat.red, 0, 5, 7); light(sat.yellow, -5, 0, 5);
+light(sat.blue, 5, 0, 7); light(sat.green, 0, -5, 5);
 
 // One horizontal turn across the sheet, row-major.
 renderer.setScissorTest(true);
