@@ -687,6 +687,7 @@ export interface AccountSyncResult {
  */
 export async function syncAccountMemory(
   localConnectors: SyncedConnector[] = [], localThread: ThreadMessage[] = [],
+  toolIndex?: { updatedAt: number; cards: unknown[] },
 ): Promise<AccountSyncResult> {
   const state = await loadMemory();
   const getRes = await fetch("/api/account", { credentials: "same-origin" });
@@ -734,6 +735,7 @@ export async function syncAccountMemory(
       },
       records: merged, schedules: mergedSchedules, messages: mergedMessages,
       connectors: mergedConnectors, thread: mergedThread,
+      ...(toolIndex ? { toolIndex } : {}),
     }),
   });
   if (!putRes.ok) throw new Error(`Could not save your synced memory (${putRes.status}). Everything on this device is safe.`);

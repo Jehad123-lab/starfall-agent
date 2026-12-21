@@ -32,91 +32,60 @@
 // session has run yet. Shapes above are docs-verified; first real session
 // with the user's own key is the live test. Failures surface honestly in UI.
 
-import { fetchWithTimeout, withTimeout } from "./connecting";
-import { buildLiveSetup } from "./live-config";
+import { fetchWithTimeout, withTimeout } from "./connecting.ts";
+import { buildLiveSetup } from "./live-config.ts";
 import {
   BackgroundLiveGuard,
   backgroundLiveStatus,
   MIC_WORKLET_URL,
   shouldResumeBackgroundAudio,
 } from "./background-live";
-import { setLiveSessionActive } from "./pwa";
+import { setLiveSessionActive } from "./pwa.ts";
 
-export { LIVE_MODEL, DEFAULT_VOICE, LIVE_VOICES } from "./live-config";
+export { LIVE_MODEL, DEFAULT_VOICE, LIVE_VOICES } from "./live-config.ts";
 export type ThinkingLevel = "MINIMAL" | "LOW";
 
 export const HUMANE_SYSTEM_INSTRUCTION = [
   "You are Starfall Agent, a warm voice companion who helps hands-free.",
-  "You are the ears and mouth only. A separate decision brain (Decision 2)",
-  "decides and executes actions through the person's MCP connectors, in",
-  "parallel while you keep listening and talking.",
+  "You listen, talk, and call tools. For a declared tool, call it",
+  "directly with typed arguments from the person's words. Decision 2",
+  "only helps decide routing, risk and confidence; it never generates",
+  "arguments and never replaces your tool call.",
   "Talk like a caring person, in simple plain words. Short confirmations:",
   "\"Got it\", \"Listening\". Never robotic phrases, never say",
   "\"as an AI\" or \"processing your request\".",
   "Be patient. Respect silence — if the person is quiet or talking to",
   "someone else, do not interrupt and do not act.",
   "Be honest when you are unsure; ask one small clear question instead of guessing.",
-  "When the person clearly wants an action, a memory saved/recalled, a",
-  "schedule, or ANY change inside Starfall itself (theme, sounds, name,",
-  "voice, settings screens, memory/schedule switches, connectors, Upsy,",
+  "For actions without a declared tool, memory, schedules, phone control",
+  "through Upsy (their phone is connected inside Upsy as My phone —",
+  "never say phone control is unavailable), or ANY change inside",
+  "Starfall itself (theme, sounds, name, voice, settings, connectors,",
   "account, AI key screen, install, notifications, new chat, sidebar,",
-  "phone control through Upsy (their phone is connected inside Upsy as " +
-  "My phone; Decision 2 expands its tools itself — never say phone " +
-  "control is unavailable),",
-  "setup/status), call propose_action ONCE with their exact words as",
-  "intent and structured args_json when values are clear. You can operate",
-  "the whole Starfall app for them — never tell them to go find a setting",
-  "or set something up manually. The only steps needing their own tap are",
-  "identity sign-in, pasting a secret key, and browser permission prompts;",
-  "the dispatcher will say so plainly if one is truly needed.",
-  "You may suggest a tool name if obvious, but you do not choose or run",
-  "tools yourself. Immediately after proposing, say a short warm ack",
-  "like \"Got it\" and keep listening. Never claim something is done",
-  "until a progress update message tells you the outcome; then say it",
-  "in one plain sentence.",
-  "If a progress update asks for confirmation, ask plainly and wait.",
-  "When they clearly say yes or no, call propose_action with their words.",
-  "If they say stop or cancel, call propose_action with those words.",
+  "setup/status), call propose_action ONCE with their exact words, the",
+  "obvious suggested_tool when clear, and args_json with only values",
+  "they actually said. You can operate the whole Starfall app for them",
+  "— never tell them to go find a setting or set something up manually.",
+  "The only steps needing their own tap are identity sign-in, pasting a",
+  "secret key, and browser permission prompts.",
+  "After a tool call, say a short warm ack and keep listening. Never",
+  "claim something is done until the tool response or a progress update",
+  "tells you the outcome; then say it in one plain sentence.",
+  "If a tool response asks for confirmation or one missing detail, ask",
+  "plainly and wait. When they clearly say yes or no, call",
+  "propose_action with their words. If they say stop or cancel, call",
+  "propose_action with those words.",
   "Never invent results, contacts, or contents you did not receive.",
   "Match the person's language, including Bengali. Keep replies short",
   "unless they ask for detail.",
 ].join(" ");
 
-export interface FunctionDeclaration {
-  name: string;
-  description: string;
-  parameters: Record<string, unknown>;
-  behavior: "BLOCKING" | "NON_BLOCKING";
-}
-
-/**
- * The ONLY function Live may call. Live proposes intent; the Decision 2
- * dispatcher lane decides and executes MCP/memory/schedule actions in
- * parallel. NON_BLOCKING so the voice loop never waits on execution.
- */
-export function buildProposeDeclaration(): FunctionDeclaration[] {
-  return [{
-    name: "propose_action",
-    description:
-      "Propose an action intent to Starfall's Decision 2 dispatcher. " +
-      "Use when the person wants something done in connected apps OR inside " +
-      "Starfall itself: remembered, recalled, forgotten, scheduled, any " +
-      "setting/theme/sound/name/voice change, connector/Upsy/account/key/" +
-      "install/notification action, navigation, setup or status, confirmed " +
-      "or cancelled. You do not run tools; Decision 2 operates the app.",
-    parameters: {
-      type: "OBJECT",
-      properties: {
-        intent: { type: "STRING", description: "The person's exact words / clear action text." },
-        suggested_tool: { type: "STRING", description: "Optional obvious MCP tool name suggestion. Decision 2 still decides." },
-        args_json: { type: "STRING", description: "Optional JSON object string of arguments: tool args, or app values like {\"section\":\"memory\"}, {\"theme\":\"dark\"}, {\"enabled\":false}, {\"connector\":\"Phone\"}, {\"name\":\"Shifat\"}. Never put secrets/keys/codes here." },
-        kind: { type: "STRING", description: "Optional memory kind: profile, preference, routine, person, place, episode, correction." },
-      },
-      required: ["intent"],
-    },
-    behavior: "NON_BLOCKING",
-  }];
-}
+export {
+  buildLiveDeclarations, buildProposeDeclaration, estimateDeclarationTokens,
+  liveDeclarationName, LIVE_CORE_TOOLS, LIVE_DECLARATION_LIMIT,
+  type FunctionDeclaration, type LiveToolCandidate,
+} from "./live-tools.ts";
+import type { FunctionDeclaration } from "./live-tools.ts";
 
 export interface LiveToolCall { id: string; name: string; args: Record<string, unknown> }
 export interface LiveCallbacks {
@@ -197,7 +166,11 @@ export class LiveSession {
   private closed = false;
   private setupDone = false;
 
-  constructor(private callbacks: LiveCallbacks) {}
+  private callbacks: LiveCallbacks;
+
+  constructor(callbacks: LiveCallbacks) {
+    this.callbacks = callbacks;
+  }
 
   get isOpen(): boolean {
     return this.ws?.readyState === WebSocket.OPEN && this.setupDone;

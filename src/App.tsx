@@ -1298,15 +1298,27 @@ export default function App() {
   }, [ensureKeyLoaded, onDispatchEvent, toolCandidates]);
 
   /**
-   * Live 1 calls tools. Native core declarations carry typed arguments
-   * and execute through the validating executor (Decision 2 advice is
-   * async and never blocks obvious safe calls). propose_action is the
-   * long-tail/internal lane: the local index retrieves candidates,
-   * Decision 2 advises only when ambiguity/risk warrants it, and the
-   * planner validates arguments before execution.
+   * Exact sequence: Live hears and replies (never blocks) while
+   * Decision 2 chooses the tool from the cloud-index shortlist in
+   * parallel. The chosen schema is injected back to Live, Live emits
+   * execute_chosen (or a native core call) with typed arguments, and
+   * the executor validates schema/permissions/spoken-yes before MCP
+   * execution. Decision 2 never generates arguments or executes.
    */
   const handleLiveToolCall = useCallback(async (call: LiveToolCall): Promise<Record<string, unknown>> => {
     const heard = userTextRef.current.trim();
+    if (call.name === "execute_chosen") {
+      const tool = String(call.args.tool ?? "");
+      let chosenArgs: Record<string, unknown> = {};
+      if (call.args.arguments && typeof call.args.arguments === "object") {
+        chosenArgs = call.args.arguments as Record<string, unknown>;
+      } else if (typeof call.args.arguments === "string") {
+        try { chosenArgs = JSON.parse(call.args.arguments) as Record<string, unknown>; }
+        catch { chosenArgs = {}; }
+      }
+      if (!tool) return { error: "No tool was chosen. Nothing ran." };
+      return getDispatcher().runLiveToolCall(tool, chosenArgs, heard || tool.replaceAll("_", " "));
+    }
     if (call.name !== "propose_action") {
       if (/^(stop|cancel|never mind)\b/i.test(heard)) getDispatcher().cancelAll();
       return getDispatcher().runLiveToolCall(
@@ -1317,21 +1329,28 @@ export default function App() {
     if (!text) return { error: "I did not catch that. Could you say it again?" };
     if (/^(stop|cancel|never mind)\b/i.test(text)) getDispatcher().cancelAll();
     let toolArgs: Record<string, unknown> = {};
-    let argsParseFailed = false;
     if (args.args_json) {
       try { toolArgs = JSON.parse(args.args_json) as Record<string, unknown>; }
-      catch { argsParseFailed = true; }
+      catch { toolArgs = {}; }
     }
-    // Invalid args_json never becomes an empty-args tool call: the
-    // planner rebuilds typed arguments from the intent or clarifies.
-    getDispatcher().dispatch({
+    const choice = await getDispatcher().chooseTool({
       text, suggestedTool: args.suggested_tool, args: toolArgs,
       kind: args.kind, source: "live", heardAt: Date.now(),
     });
+    if ("clarify" in choice) {
+      return { status: "needs_detail", question: choice.clarify,
+        instruction: "Ask that one short question warmly, then keep listening. Nothing ran." };
+    }
     return {
-      status: "dispatched",
-      ...(argsParseFailed ? { note: "Arguments will be rebuilt from the request before anything runs." } : {}),
-      instruction: "Say a short warm ack like Got it, keep listening. The executor is validating and running it; progress updates will tell you the outcome. Do not claim done yet.",
+      status: "chosen",
+      chosen_tool: choice.tool,
+      server: choice.serverName,
+      schema: choice.schema,
+      destructive: choice.destructive,
+      instruction:
+        `Decision chose ${choice.tool}. Its argument schema is: ${choice.schema}. ` +
+        `Now call execute_chosen with tool="${choice.tool}" and typed arguments ` +
+        `from what the person said. Do not claim done until the result returns.`,
     };
   }, [getDispatcher]);
 
