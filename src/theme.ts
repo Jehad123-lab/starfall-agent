@@ -293,6 +293,7 @@ export const getShadeCssVars = (): Record<string, string> => {
     "--shade-border-1px-surface3": getBorder1px(Base.Surface[3]).boxShadow,
     "--shade-border-1px-content3": getBorder1px(Base.Content[3]).boxShadow,
     "--shade-border-1px-content2": getBorder1px(Base.Content[2]).boxShadow,
+    "--shade-border-1px-accent": getBorder1px(Accent.Surface[1]).boxShadow,
     "--shade-border-1px-focus": getBorder1px(Focus.Content[1]).boxShadow,
     "--shade-border-1px-success": getBorder1px(Success.Content[1]).boxShadow,
     "--shade-border-1px-error": getBorder1px(Error.Content[1]).boxShadow,

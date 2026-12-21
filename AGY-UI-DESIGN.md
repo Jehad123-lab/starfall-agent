@@ -72,8 +72,8 @@ Plain CSS `border`, `border-top/right/bottom/left`, and `border-color` declarati
    ```ts
    { border: "none", boxShadow: `0 0 1px 0px ${color}, inset 0 0 1px 0px ${color}` }
    ```
-   Injected as CSS vars: `--shade-border-1px-surface3`, `--shade-border-1px-content3`, `--shade-border-1px-content2`, `--shade-border-1px-focus`, `--shade-border-1px-success`, `--shade-border-1px-error`.
-   Applied to: `.composer`, `.composer:focus-within` (`Content.3`), `.composer:has(textarea:focus-visible)` (`Focus.Content.1`), `.banner`, `.confirm-bar`, `.msg-attach-chip`, `.attach-chip`, `.settings-tab-pill`, `.switch-track` (`Success.Content.1` when on), `.pill`, `input`, `select`, `.account-avatar`, `.account-profile-avatar`, and `Button` `outline`/`destructive` variants.
+   Injected as CSS vars: `--shade-border-1px-surface3`, `--shade-border-1px-content3`, `--shade-border-1px-content2`, `--shade-border-1px-accent`, `--shade-border-1px-focus`, `--shade-border-1px-success`, `--shade-border-1px-error`.
+   Applied to: `.composer`, `.composer:focus-within` (`Content.3`), `.composer:has(textarea:focus-visible)` (`Focus.Content.1`), `.banner`, `.confirm-bar`, `.msg-attach-chip`, `.attach-chip`, `.settings-tab-pill`, `.switch-track` (`Success.Content.1` when on), `.pill`, `input`, `select`, `.account-avatar`, `.account-profile-avatar`, `.mwb-ring` (`Accent.Surface.1`), and `Button` `outline`/`destructive` variants.
    - **Bug fix in `Button.tsx`**: `getButtonShadow()` previously returned `'none'` and was passed to Framer Motion's `animate={{ boxShadow: getButtonShadow() }}`, overwriting `getBorder1px`'s `boxShadow` at runtime. Updated `getButtonShadow()` to return the exact `getBorder1px` `boxShadow` for `outline` and `destructive` variants (and `'none'` for `primary`/`secondary`/`tertiary`).
 2. **Single-edge `getBorder1pxEdge(color, edge)`** (single-edge variant of exact `getBorder1px` — outer + inset `1px` blur with `-1px` spread and `±2px` offset, zero corner/side bleed, zero CSS border):
    ```ts
@@ -126,6 +126,13 @@ grain, heavy 3D chrome.
 Image generated with the environment image tool (model name not disclosed by
 the tool, so Nano Banana use is unverified), optimized to
 `src/assets/starfall-empty.webp` via build script (720px, 2.5 kB, empty-state only).
+
+## Primary circle feel (`MagneticWaterButton`)
+Wraps Shade-DS `Button` as a single persistent instance in `.composer-action-slot` (so Send→Talk and Talk→Stop state swaps never clip an active ripple or drop focus). Zero layout shift, zero idle drop shadows, zero plain CSS borders.
+
+- **Watery click** (mouse, touch, keyboard Enter/Space): On press, mounts an ephemeral `feTurbulence` (`numOctaves={1}`, `colorInterpolationFilters="sRGB"`) + `feDisplacementMap` filter scoped to the button (`x="-25%" y="-25%" width="150%" height="150%"`) and applies it **only to the background disc layer** (`.mwb-disc`, `Accent.Surface.1`) so the icon stays sharp. Displacement scale rises and settles back to `0` over `Time.4x + Time.1x/2` (`450ms`), paired with an expanding `.mwb-ring` (`getBorder1px(Accent.Surface.1)`, `transform`/`opacity` only, `Opacity.Medium → 0`). Both `<svg>` filter and ring unmount immediately after `450ms` for zero idle cost on low-end phones.
+- **Magnetic hover proximity** (`pointer: fine` mouse only): Listens passively on `window` and measures the stationary `.mwb-anchor` center (preventing jitter loops). Within `72px` radius, translates `.mwb-mover` via a `requestAnimationFrame` damped spring (`stiffness: 320, damping: 24`) capped at `6px` (`4u(1-u)` smooth radial curve so edges never snap), stopping the loop when settled and clearing `transform` at rest. Touch pointers are unaffected.
+- **Reduced motion**: Under `prefers-reduced-motion: reduce`, both the SVG distortion/ring and magnetic proximity listeners are disabled.
 
 ## ROI removal rule (Shifat 2026-12-20)
 "If ROI is less than expected, remove that — this is our ui design."

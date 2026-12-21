@@ -736,6 +736,79 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   height: var(--shade-height-l);
 }
 
+/* ---- Primary circle watery click + magnetic proximity wrapper ---- */
+.mwb-anchor {
+  position: relative;
+  flex: none;
+  width: var(--shade-height-l);
+  height: var(--shade-height-l);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.mwb-svg-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.mwb-mover {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.mwb-scale {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform var(--shade-time-1x) cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (hover: hover) and (pointer: fine) {
+  .mwb-mover:has(.mwb-btn:not(:disabled):hover) .mwb-scale {
+    transform: scale(1.03);
+  }
+}
+.mwb-mover:has(.mwb-btn:not(:disabled):active) .mwb-scale {
+  transform: scale(0.94);
+}
+.mwb-disc {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--shade-radius-full);
+  background: var(--shade-accent-surface-1);
+  pointer-events: none;
+}
+.mwb-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--shade-radius-full);
+  border: none;
+  box-shadow: var(--shade-border-1px-accent);
+  pointer-events: none;
+  animation: mwb-water-ring calc(var(--shade-time-4x) + var(--shade-time-1x) / 2) cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.mwb-btn {
+  position: relative;
+  z-index: 1;
+}
+@keyframes mwb-water-ring {
+  0% {
+    transform: scale(0.96);
+    opacity: var(--shade-opacity-medium);
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
 .starter-chips {
   display: flex;
   flex-wrap: wrap;

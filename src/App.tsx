@@ -76,6 +76,7 @@ import {
   type PendingAttachment,
 } from "./attachments";
 import { Button } from "./components/core/Button";
+import { MagneticWaterButton } from "./components/MagneticWaterButton";
 import { McpIcon } from "./components/McpIcon";
 import { shadeTokens } from "./theme";
 
@@ -2214,24 +2215,24 @@ export default function App() {
                   />
                 </div>
                 <div className="composer-action-slot">
-                  {activeWorking ? (
-                    <Button type="button" variant="primary" size="L" customRadius="full" className="composer-btn" onClick={stopActive} aria-label="Stop" title="Stop">
-                      <Stop size={20} weight="fill" aria-hidden="true" />
-                    </Button>
-                  ) : typed.trim() ? (
-                    <>
-                      <Button type="button" variant="tertiary" size="M" customRadius="full" customColor={shadeTokens.Base.Content[2]} className="composer-btn-mic" onClick={startTalking} aria-label="Talk" title="Talk">
-                        <Microphone size={18} weight="fill" aria-hidden="true" />
-                      </Button>
-                      <Button type="button" variant="primary" size="L" customRadius="full" className="composer-btn" onClick={sendTyped} aria-label="Send" title="Send">
-                        <ArrowUp size={20} weight="regular" aria-hidden="true" />
-                      </Button>
-                    </>
-                  ) : (
-                    <Button type="button" variant="primary" size="L" customRadius="full" className="composer-btn" onClick={startTalking} aria-label="Talk" title="Talk">
-                      <Microphone size={20} weight="fill" aria-hidden="true" />
+                  {!activeWorking && typed.trim() && (
+                    <Button type="button" variant="tertiary" size="M" customRadius="full" customColor={shadeTokens.Base.Content[2]} className="composer-btn-mic" onClick={startTalking} aria-label="Talk" title="Talk">
+                      <Microphone size={18} weight="fill" aria-hidden="true" />
                     </Button>
                   )}
+                  <MagneticWaterButton
+                    type="button"
+                    className="composer-btn"
+                    onClick={activeWorking ? stopActive : typed.trim() ? sendTyped : startTalking}
+                    aria-label={activeWorking ? "Stop" : typed.trim() ? "Send" : "Talk"}
+                    title={activeWorking ? "Stop" : typed.trim() ? "Send" : "Talk"}
+                  >
+                    {activeWorking
+                      ? <Stop size={20} weight="fill" aria-hidden="true" />
+                      : typed.trim()
+                        ? <ArrowUp size={20} weight="regular" aria-hidden="true" />
+                        : <Microphone size={20} weight="fill" aria-hidden="true" />}
+                  </MagneticWaterButton>
                 </div>
               </div>
               {!hasThread && (
