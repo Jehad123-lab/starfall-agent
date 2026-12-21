@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import { animateLayout, animateView } from "framer-motion/dom";
+import { flushSync } from "react-dom";
 import { useReducedMotion } from "framer-motion";
 import { ArrowLeft } from "@phosphor-icons/react/dist/csr/ArrowLeft";
 import { Brain } from "@phosphor-icons/react/dist/csr/Brain";
@@ -167,10 +168,18 @@ export function SettingsView({
         update();
         return;
       }
-      const dx = direction === "forward" ? 16 : -16;
-      void animateView(update, { duration: shadeTokens.Time["2x"] / 1000 })
-        .old({ opacity: 0, transform: `translateX(${-dx}px)` })
-        .new({ opacity: [0, 1], transform: [`translateX(${dx}px)`, "translateX(0px)"] });
+      const dx = direction === "forward" ? 12 : -12;
+      // flushSync: async React update inside VT = snapshot mismatch jitter.
+      // Fade always paired with blur (3px, weak-phone cheap), matched timing.
+      void animateView(() => flushSync(update), { interrupt: "immediate" })
+        .old(
+          { opacity: [1, 0], filter: ["blur(0px)", "blur(2px)"], transform: ["translateX(0px)", `translateX(${-dx}px)`] },
+          { duration: shadeTokens.Time.Subtle[2] / 1000, ease: [0.22, 1, 0.36, 1] },
+        )
+        .new(
+          { opacity: [0, 1], filter: ["blur(2px)", "blur(0px)"], transform: [`translateX(${dx}px)`, "translateX(0px)"] },
+          { duration: shadeTokens.Time.Subtle[2] / 1000, ease: [0.22, 1, 0.36, 1] },
+        );
     },
     [reducedMotion],
   );
@@ -195,9 +204,9 @@ export function SettingsView({
 
   useEffect(() => {
     if (detail !== null) {
-      headingRef.current?.focus();
+      headingRef.current?.focus({ preventScroll: true });
     } else if (lastRowIdRef.current) {
-      rowRefs.current[lastRowIdRef.current]?.focus();
+      rowRefs.current[lastRowIdRef.current]?.focus({ preventScroll: true });
     }
   }, [detail]);
 

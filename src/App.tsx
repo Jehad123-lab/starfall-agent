@@ -192,7 +192,7 @@ const argsKey = (args: Record<string, unknown>) =>
 
 const MOTION_EASE = [0.22, 1, 0.36, 1] as const;
 const VIEW_OUT_S = shadeTokens.Time.Subtle[2] / 1000;
-const VIEW_IN_S = shadeTokens.Time["3x"] / 1000;
+const VIEW_IN_S = shadeTokens.Time.Subtle[2] / 1000; // matched out/in: mismatched durations read as jitter
 const LAYOUT_S = shadeTokens.Time["2x"] / 1000;
 const LAYOUT_TAB_S = shadeTokens.Time.Subtle[2] / 1000;
 
@@ -1835,6 +1835,14 @@ export default function App() {
   const transitionToRoute = useCallback((next: Route, source: "navigate" | "history") => {
     const prev = routeRef.current;
     returnFocusRef.current = false;
+    if (panelOpenRef.current) {
+      // Close drawer instantly: its slide transition fighting the page
+      // view-transition snapshot is the main jitter source on weak phones.
+      document.querySelectorAll<HTMLElement>(".rail, .panel-scrim").forEach((el) => {
+        el.style.transition = "none";
+        requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = ""; }));
+      });
+    }
     setPanelOpen(false);
     document.body.style.overflow = "";
     if (routesEqual(prev, next)) return;
@@ -1851,7 +1859,11 @@ export default function App() {
     if (prev.page === "settings" && next.page === "settings") {
       if (animate) {
         animateView(() => {
-          flushSync(() => setRoute(next));
+          flushSync(() => {
+            setRoute(next);
+            if (next.section) setPillSection(next.section);
+            setRailSection(next.section);
+          });
         }, { interrupt: "immediate" })
           .add(".settings-body")
           .crop(false)
@@ -1859,39 +1871,20 @@ export default function App() {
           .old(
             {
               opacity: [1, 0],
-              filter: ["blur(0px)", "blur(6px)"],
-              transform: ["translateY(0px) scale(1)", "translateY(6px) scale(0.992)"],
+              filter: ["blur(0px)", "blur(2px)"],
+              transform: ["translateY(0px)", "translateY(4px)"],
             },
             { duration: VIEW_OUT_S, ease: MOTION_EASE },
           )
           .new(
             {
               opacity: [0, 1],
-              filter: ["blur(6px)", "blur(0px)"],
-              transform: ["translateY(8px) scale(0.994)", "translateY(0px) scale(1)"],
+              filter: ["blur(2px)", "blur(0px)"],
+              transform: ["translateY(6px)", "translateY(0px)"],
             },
             { duration: VIEW_IN_S, ease: MOTION_EASE },
           );
 
-        if (!isDesktop && tabsScrollRef.current) {
-          animateLayout(
-            tabsScrollRef.current,
-            () => { const sec = next.section; if (sec) flushSync(() => setPillSection(sec)); },
-            { duration: LAYOUT_TAB_S, ease: MOTION_EASE },
-          );
-        } else {
-          if (next.section) setPillSection(next.section);
-        }
-
-        if (isDesktop && sidePanelRef.current) {
-          animateLayout(
-            sidePanelRef.current,
-            () => { flushSync(() => setRailSection(next.section)); },
-            { duration: LAYOUT_TAB_S, ease: MOTION_EASE },
-          );
-        } else {
-          setRailSection(next.section);
-        }
       } else {
         setRoute(next);
         if (next.section) setPillSection(next.section);
@@ -1915,16 +1908,16 @@ export default function App() {
         .old(
           {
             opacity: [1, 0],
-            filter: ["blur(0px)", "blur(6px)"],
-            transform: ["translateY(0px) scale(1)", "translateY(8px) scale(0.988)"],
+            filter: ["blur(0px)", "blur(2px)"],
+            transform: ["translateY(0px)", "translateY(4px)"],
           },
           { duration: VIEW_OUT_S, ease: MOTION_EASE },
         )
         .new(
           {
             opacity: [0, 1],
-            filter: ["blur(6px)", "blur(0px)"],
-            transform: ["translateY(10px) scale(0.992)", "translateY(0px) scale(1)"],
+            filter: ["blur(2px)", "blur(0px)"],
+            transform: ["translateY(6px)", "translateY(0px)"],
           },
           { duration: VIEW_IN_S, ease: MOTION_EASE },
         );

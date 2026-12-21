@@ -7,6 +7,11 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
 
 *, *::before, *::after { box-sizing: border-box; }
+html {
+  /* Reserve scrollbar space always: settings scroll vs home fixed
+     otherwise shifts width mid-transition (jitter). */
+  scrollbar-gutter: stable;
+}
 html, body {
   margin: 0;
   padding: 0;
@@ -1788,4 +1793,18 @@ select {
 }
 [data-shade-theme="light"] .mwb-scale::after {
   opacity: calc(var(--shade-opacity-medium) + var(--shade-opacity-light));
+}
+
+/* Page morph: compositor-only props, no layout/paint thrash on weak phones. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  will-change: transform, opacity, filter;
+  backface-visibility: hidden;
+}
+/* Pause ambient animations (glow spin/pulse) while page morph runs:
+   they repaint under the transition snapshot and steal weak-GPU frames. */
+:root:active-view-transition *,
+:root:active-view-transition *::before,
+:root:active-view-transition *::after {
+  animation-play-state: paused !important;
 }
