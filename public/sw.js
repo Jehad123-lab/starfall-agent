@@ -1,6 +1,6 @@
 /* Starfall service worker — offline shell only.
    Never caches API/model responses or anything carrying the user's key. */
-const VERSION = "starfall-v2";
+const VERSION = "starfall-v3";
 const SHELL = [
   "/",
   "/index.html",
@@ -102,4 +102,19 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   event.waitUntil(clients.openWindow(event.notification.data?.url || "/"));
+});
+
+/* Auto sync wakeups: Background Sync (reconnect) + Periodic Background
+   Sync (installed PWA). The worker cannot read the encrypted store, so
+   it wakes open clients; if none are open, the queued jobs drain on
+   next open — nothing is lost, sync is never manual. */
+async function wakeClientsForSync() {
+  const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  for (const client of clients) client.postMessage({ type: "starfall-auto-sync" });
+}
+self.addEventListener("sync", (event) => {
+  if (event.tag === "starfall-auto-sync") event.waitUntil(wakeClientsForSync());
+});
+self.addEventListener("periodicsync", (event) => {
+  if (event.tag === "starfall-auto-sync-periodic") event.waitUntil(wakeClientsForSync());
 });

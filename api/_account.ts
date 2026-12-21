@@ -35,6 +35,8 @@ export interface AccountData {
   records: Record<string, unknown>[];
   schedules: Record<string, unknown>[];
   messages: { id: string; text: string; createdAt: number }[];
+  /** Synced connector configs (incl. tokens, encrypted at rest like the rest). */
+  connectors: Record<string, unknown>[];
 }
 
 export const ACCOUNT_DEFAULTS: AccountSettings = {
@@ -60,7 +62,7 @@ export async function automationVault(sub: string): Promise<{ vault: string; aut
 export function defaultAccount(now = Date.now()): AccountData {
   return {
     version: 1, provisionedAt: now, updatedAt: now,
-    settings: { ...ACCOUNT_DEFAULTS }, records: [], schedules: [], messages: [],
+    settings: { ...ACCOUNT_DEFAULTS }, records: [], schedules: [], messages: [], connectors: [],
   };
 }
 
@@ -81,6 +83,7 @@ export async function readAccount(sub: string): Promise<AccountData | null> {
       records: Array.isArray(parsed.records) ? parsed.records : [],
       schedules: Array.isArray(parsed.schedules) ? parsed.schedules : [],
       messages: Array.isArray(parsed.messages) ? parsed.messages : [],
+      connectors: Array.isArray(parsed.connectors) ? parsed.connectors : [],
     };
   } catch { return null; }
 }
@@ -90,6 +93,7 @@ export async function writeAccount(sub: string, data: AccountData): Promise<Acco
   data.records = data.records.slice(0, 500);
   data.schedules = data.schedules.slice(0, 200);
   data.messages = data.messages.slice(0, 50);
+  data.connectors = (data.connectors ?? []).slice(0, 50);
   const vault = await accountVault(sub);
   const enc = await encryptSecret(JSON.stringify(data));
   await put(`accounts/${vault}.json`, JSON.stringify({ enc, updatedAt: data.updatedAt, version: 1 }), {
@@ -128,7 +132,14 @@ export async function syncAutomationFromAccount(sub: string, account: AccountDat
     pauseAll: account.settings.schedulesPaused,
     timezone: account.settings.timezone || "Asia/Dhaka",
     schedules: asCloudSchedules(account.schedules),
-    servers: existing?.servers ?? [],
+    servers: (account.connectors ?? []).some((c) => !c.deleted && c.url)
+      ? (account.connectors ?? []).filter((c) => !c.deleted && c.url).map((c) => ({
+        id: String(c.id), name: String(c.name ?? "Connector"), url: String(c.url),
+        token: String(c.token ?? ""), headers: String(c.headers ?? ""),
+        scopes: (c.scopes as string[]) ?? [], paused: Boolean(c.paused),
+        tools: (c.tools as never[]) ?? [],
+      }))
+      : existing?.servers ?? [],
     pushSubscription: existing?.pushSubscription ?? null,
     byokEnc: existing?.byokEnc ?? null,
     history: existing?.history ?? [],
@@ -157,6 +168,31 @@ export async function ensureAccount(sub: string): Promise<{ account: AccountData
 
 const SECRET_RE = /\b(api[_ -]?key|password|passwd|secret|token|otp|one[- ]time code|verification code|pin code|private key|seed phrase|recovery code)\b|\b(sk-|AIza|ghp_|github_pat_|xox[bap]-|AKIA)[A-Za-z0-9_-]{8,}|\bbearer\s+[A-Za-z0-9._-]{12,}/i;
 
+/**
+ * Conflict-safe merge: the stored copy and the incoming copy merge by
+ * id, last-write-wins (updatedAt, deviceId tie-break), tombstones
+ * included. Two devices syncing in the same second can no longer
+ * overwrite each other's newer items — the server keeps the union.
+ */
+function mergeById(
+  stored: Record<string, unknown>[], incoming: Record<string, unknown>[], cap: number,
+): Record<string, unknown>[] {
+  const byId = new Map<string, Record<string, unknown>>();
+  for (const item of [...stored, ...incoming]) {
+    const id = String(item.id ?? "");
+    if (!id) continue;
+    const existing = byId.get(id);
+    const aAt = Number(item.updatedAt ?? 0), bAt = Number(existing?.updatedAt ?? 0);
+    if (!existing || aAt > bAt
+      || (aAt === bAt && String(item.deviceId ?? "") >= String(existing.deviceId ?? ""))) {
+      byId.set(id, item);
+    }
+  }
+  return [...byId.values()]
+    .sort((a, b) => Number(b.updatedAt ?? 0) - Number(a.updatedAt ?? 0))
+    .slice(0, cap);
+}
+
 /** Validate + cap an account payload from the client. Secrets refused. */
 export function sanitizeAccountInput(
   body: Record<string, unknown>, base: AccountData,
@@ -175,23 +211,45 @@ export function sanitizeAccountInput(
     quietEnd: /^\d{2}:\d{2}$/.test(String(settingsIn.quietEnd ?? ""))
       ? String(settingsIn.quietEnd) : base.settings.quietEnd,
   };
-  const records = (Array.isArray(body.records) ? body.records : base.records)
+  const recordsIn = (Array.isArray(body.records) ? body.records : base.records)
     .filter((r): r is Record<string, unknown> => Boolean(r) && typeof r === "object"
       && typeof (r as Record<string, unknown>).id === "string"
       && typeof (r as Record<string, unknown>).text === "string"
       && !SECRET_RE.test(String((r as Record<string, unknown>).text)))
     .map((r) => ({ ...r, text: String(r.text).slice(0, 500) }))
     .slice(0, 500);
-  const schedules = (Array.isArray(body.schedules) ? body.schedules : base.schedules)
+  const records = mergeById(base.records, recordsIn, 500);
+  const schedulesIn = (Array.isArray(body.schedules) ? body.schedules : base.schedules)
     .filter((s): s is Record<string, unknown> => Boolean(s) && typeof s === "object"
       && typeof (s as Record<string, unknown>).id === "string"
       && typeof (s as Record<string, unknown>).title === "string")
     .map((s) => ({ ...s, cloud: (s as { cloud?: boolean }).cloud !== false }))
     .slice(0, 200);
-  const messages = (Array.isArray(body.messages) ? body.messages : base.messages)
+  const schedules = mergeById(base.schedules, schedulesIn, 200);
+  const messagesIn = (Array.isArray(body.messages) ? body.messages : base.messages)
     .filter((m): m is AccountData["messages"][number] => Boolean(m)
       && typeof (m as { text?: unknown }).text === "string")
     .map((m) => ({ id: String(m.id ?? ""), text: String(m.text).slice(0, 500), createdAt: Number(m.createdAt ?? Date.now()) }))
     .slice(0, 50);
-  return { ...base, settings, records, schedules, messages };
+  const messages = [...base.messages, ...messagesIn]
+    .filter((m, i, all) => m.id && all.findIndex((x) => x.id === m.id) === i)
+    .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50);
+  const connectorsIn = (Array.isArray(body.connectors) ? body.connectors : base.connectors ?? [])
+    .filter((c): c is Record<string, unknown> => Boolean(c) && typeof c === "object"
+      && typeof (c as Record<string, unknown>).id === "string"
+      && typeof (c as Record<string, unknown>).url === "string")
+    .map((c) => ({
+      id: String(c.id).slice(0, 80), name: String(c.name ?? "Connector").slice(0, 80),
+      url: String(c.url).slice(0, 500), token: String(c.token ?? "").slice(0, 2000),
+      headers: String(c.headers ?? "").slice(0, 2000),
+      proxyUrl: String(c.proxyUrl ?? "").slice(0, 500),
+      scopes: Array.isArray(c.scopes) ? c.scopes.slice(0, 10) : [],
+      paused: Boolean(c.paused), tools: Array.isArray(c.tools) ? c.tools.slice(0, 200) : [],
+      note: String(c.note ?? "").slice(0, 300),
+      updatedAt: Number(c.updatedAt ?? 0), deleted: Boolean(c.deleted),
+      deviceId: String(c.deviceId ?? "").slice(0, 80),
+    }))
+    .slice(0, 50);
+  const connectors = mergeById(base.connectors ?? [], connectorsIn, 50);
+  return { ...base, settings, records, schedules, messages, connectors };
 }

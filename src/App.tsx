@@ -58,8 +58,8 @@ import {
   findMemoryTools, hasMemoryTools, memoryToolArgs, parseSyncedMemory,
   generateSyncCode, saveSyncSecret, loadSyncSecret, removeSyncSecret,
   syncCloudMemory, deleteCloudMemory, automationIdentity, syncAccountMemory,
-  deleteAccountData, MEMORY_KINDS,
-  type MemoryState, type MemoryKind, type ScheduleRecord,
+  deleteAccountData, MEMORY_KINDS, deviceId,
+  type MemoryState, type MemoryKind, type ScheduleRecord, type SyncedConnector,
 } from "./memory";
 import {
   parseScheduleWords, makeSchedule, makeEventSchedule, computeNextRun,
@@ -70,6 +70,11 @@ import {
   newMcpServer, isDestructive, type McpServerConfig, type McpScope,
 } from "./mcp";
 import { registerServiceWorker, acquireWakeLock, isStandalone, isIos, type InstallPromptEvent } from "./pwa";
+import {
+  AUTO_SYNC_INTERVAL_MS, acquireSyncLock, completeSyncJob, enqueueSync,
+  failSyncJob, loadSyncQueue, nextSyncRetryAt, registerBackgroundSync,
+  releaseSyncLock, type SyncJobKind,
+} from "./auto-sync";
 import {
   FILE_ACCEPT,
   buildContextPayload,
@@ -226,6 +231,68 @@ const ROW_NO_SCALE = {
   animate: { scale: 1, y: 0 },
 } as const;
 
+// Smooth accordion body — exact masked-slide animation from Shade-DS
+// components/Core/Accordion.tsx (cloned at src/components/core/Accordion.tsx):
+// outer container handles height clip, inner handles vertical motion.
+// Height (never scale) = zero distortion; fade paired with blur (Shifat rule);
+// siblings glide via layout="position" on the row.
+function AccordionBody({ open, className = "settings-disclosure-body", children }: {
+  open: boolean;
+  className?: string;
+  children: import("react").ReactNode;
+}) {
+  const reduced = isReducedMotion();
+  return (
+    <AnimatePresence initial={false}>
+      {open && (
+        <motion.div
+          key="content"
+          layout="position"
+          initial={reduced ? false : { height: 0, opacity: 0, filter: "blur(4px)" }}
+          animate={{ height: "auto", opacity: 1, filter: "blur(0px)" }}
+          exit={reduced ? { height: 0, opacity: 0 } : { height: 0, opacity: 0, filter: "blur(4px)" }}
+          transition={reduced ? { duration: 0 } : {
+            height: { duration: 0.5, ease: [0.16, 1, 0.3, 1] },
+            opacity: { duration: 0.3, delay: 0.1 },
+            filter: { duration: 0.3, delay: 0.1 },
+          }}
+          style={{ overflow: "hidden" }}
+        >
+          <motion.div
+            layout="position"
+            initial={reduced ? false : { y: -20 }}
+            animate={{ y: 0 }}
+            exit={reduced ? { y: 0 } : { y: -20 }}
+            transition={reduced ? { duration: 0 } : { duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+            className={className}
+          >
+            {children}
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+// Nested connector disclosure ("More options" / actions) — replaces native
+// <details>, whose instant open/close popped inside the accordion.
+function MoreDisclosure({ label, bodyClassName = "more-body", children }: {
+  label: import("react").ReactNode;
+  bodyClassName?: string;
+  children: import("react").ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="more">
+      <button type="button" className="more-trigger" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <CaretRight className={`disclosure-icon${open ? " is-open" : ""}`} size={14} weight="bold" aria-hidden="true" />
+        <span>{label}</span>
+      </button>
+      <AccordionBody open={open} className={bodyClassName}>{children}</AccordionBody>
+    </div>
+  );
+}
+
 function LabelSlot({ active, candidates }: { active: string; candidates: string[] }) {
   return (
     <span className="label-slot">
@@ -274,6 +341,22 @@ function SwitchRow({
       </span>
     </button>
   );
+}
+
+
+/* ---- Auto sync: connector stamping (dirty = hash changed) ---- */
+const CONNECTOR_SYNC_KEY = "starfall.connectorSync.v1";
+type ConnectorStamp = { hash: string; updatedAt: number; deleted?: boolean; url?: string };
+function connectorHash(c: McpServerConfig): string {
+  return JSON.stringify([c.name, c.url, c.token, c.headers, c.proxyUrl, c.scopes, c.paused,
+    c.tools.map((t) => [t.name, t.allowed, t.scope])]);
+}
+function loadConnectorStamps(): Record<string, ConnectorStamp> {
+  try { return JSON.parse(localStorage.getItem(CONNECTOR_SYNC_KEY) ?? "{}") as Record<string, ConnectorStamp>; }
+  catch { return {}; }
+}
+function saveConnectorStamps(stamps: Record<string, ConnectorStamp>): void {
+  try { localStorage.setItem(CONNECTOR_SYNC_KEY, JSON.stringify(stamps)); } catch { /* ignore */ }
 }
 
 export default function App() {
@@ -458,6 +541,11 @@ export default function App() {
   const memoryRef = useRef<MemoryState | null>(null);
   memoryRef.current = memory;
   const cloudTimerRef = useRef<number | null>(null);
+  const syncRunningRef = useRef(false);
+  const syncRerunRef = useRef(false);
+  const syncOwnerRef = useRef(`${deviceId()}-${Math.random().toString(36).slice(2, 8)}`);
+  const runAutoSyncRef = useRef<(reason: string) => Promise<void>>(async () => {});
+  const connectorHashSeenRef = useRef<string>("");
   const executeInternalRef = useRef<(action: string, intent: DispatchIntent) => Promise<Record<string, unknown>>>(
     async () => ({ error: "Memory is still loading." }),
   );
@@ -804,33 +892,22 @@ export default function App() {
     memoryRef.current = state;
   }, []);
 
-  const queueCloudSync = useCallback(() => {
+  /**
+   * Auto sync 24/7 — nobody taps Sync. Every change enqueues a job in
+   * the persisted offline queue and the engine (below) drains it:
+   * memory/account/connectors/schedules, automation profile, and the
+   * optional other-app memory. Retries back off automatically.
+   */
+  const queueCloudSync = useCallback((kinds: SyncJobKind[] = ["memory", "automation", "mcp-memory"]) => {
     const state = memoryRef.current;
-    if (!state?.settings.cloudEnabled || state.settings.cloudMemoryExplicitOff) return;
+    if (state?.settings.cloudMemoryExplicitOff && kinds.length === 1 && kinds[0] === "memory") return;
+    for (const kind of kinds) enqueueSync(kind);
+    void registerBackgroundSync();
     if (cloudTimerRef.current) window.clearTimeout(cloudTimerRef.current);
     cloudTimerRef.current = window.setTimeout(() => {
-      void (async () => {
-        try {
-          if (githubRef.current?.user) {
-            // Default-on account vault: no sync code needed.
-            const result = await syncAccountMemory();
-            applyMemory(result.state);
-            log("Synced your memory.", "memory");
-            return;
-          }
-          const secret = await loadSyncSecret();
-          if (!secret) return; // local/demo: defaults on, cloud joins at sign-in
-          const result = await syncCloudMemory(secret, { github: false });
-          applyMemory(result.state);
-          log("Memory synced safely across your devices.", "memory");
-        } catch {
-          const cur = memoryRef.current;
-          if (cur) applyMemory(await saveMemorySettings({ ...cur.settings, pendingSync: true }));
-          log("Will sync when you are back online. Everything on this device is safe.", "memory");
-        }
-      })();
-    }, 1500);
-  }, [applyMemory, log]);
+      void runAutoSyncRef.current("change");
+    }, 800);
+  }, []);
 
   const touchMemory = useCallback((state: MemoryState) => {
     applyMemory(state);
@@ -1577,22 +1654,8 @@ export default function App() {
     if (!login || !memory) return;
     if (autoProvisionedForRef.current === login) return;
     autoProvisionedForRef.current = login;
-    void (async () => {
-      try {
-        if (memoryRef.current?.settings.cloudEnabled
-          && !memoryRef.current.settings.cloudMemoryExplicitOff) {
-          const result = await syncAccountMemory();
-          applyMemory(result.state);
-          log(`Signed in as ${login}. Memory and always-on schedules are on.`, "account");
-        }
-        if (memoryRef.current?.settings.cloud24
-          && !memoryRef.current.settings.scheduling24ExplicitOff) {
-          await uploadAutomation(true, { silent: true });
-        }
-      } catch {
-        log("Account defaults will sync when you are back online. Local memory is safe.", "account");
-      }
-    })();
+    log(`Signed in as ${login}. Memory and always-on schedules sync automatically.`, "account");
+    queueCloudSync();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [github?.user?.login, Boolean(memory)]);
 
@@ -1603,7 +1666,7 @@ export default function App() {
     if (!github?.user && !hasSyncCode) return;
     if (automationTimerRef.current) window.clearTimeout(automationTimerRef.current);
     automationTimerRef.current = window.setTimeout(() => {
-      void uploadAutomation(true, { silent: true });
+      queueCloudSync(["automation", "memory"]);
     }, 2500);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [memory?.schedules, servers, github?.user?.login, hasSyncCode]);
@@ -1801,17 +1864,17 @@ export default function App() {
   };
 
   /** Optional sync through the user's own MCP memory server. */
-  const syncMcpMemory = async (direction: "pull" | "push") => {
+  const syncMcpMemory = async (direction: "pull" | "push", quiet = false) => {
     const state = memoryRef.current;
     const server = serversRef.current.find((x) => x.id === state?.settings.syncServerId);
-    if (!state || !server) { setSyncMsg("Choose a connected app first."); return; }
+    if (!state || !server) { if (!quiet) setSyncMsg("Choose a connected app first."); return; }
     const tools = findMemoryTools(server);
     const tool = direction === "pull" ? tools.read : tools.write;
-    if (!tool) { setSyncMsg(`No ${direction === "pull" ? "view" : "save"} action found on ${server.name}. Connect it first.`); return; }
-    if (direction === "pull" && !state.settings.syncRead) { setSyncMsg("Turn on Read from other app first."); return; }
-    if (direction === "push" && !state.settings.syncWrite) { setSyncMsg("Turn on Save to other app first."); return; }
+    if (!tool) { if (!quiet) setSyncMsg(`No ${direction === "pull" ? "view" : "save"} action found on ${server.name}. Connect it first.`); return; }
+    if (direction === "pull" && !state.settings.syncRead) { if (!quiet) setSyncMsg("Turn on Read from other app first."); return; }
+    if (direction === "push" && !state.settings.syncWrite) { if (!quiet) setSyncMsg("Turn on Save to other app first."); return; }
     if (!tool.allowed || !server.scopes.includes(tool.scope)) {
-      setSyncMsg(`Allow ${tool.name.replaceAll("_", " ")} on ${server.name} first.`);
+      if (!quiet) setSyncMsg(`Allow ${tool.name.replaceAll("_", " ")} on ${server.name} first.`);
       return;
     }
     setSyncBusy(true);
@@ -1821,7 +1884,7 @@ export default function App() {
           setSyncMsg("Held that update for safety. Try again."); return;
         }
         await callMcpTool(server, tool.name, memoryToolArgs(tool, exportMemory(state)));
-        setSyncMsg(`Sent your memories to ${server.name}.`);
+        if (!quiet) setSyncMsg(`Sent your memories to ${server.name}.`);
         log(`Sent memories to ${server.name}.`, "memory");
       } else {
         const text = await callMcpTool(server, tool.name, memoryToolArgs(tool, "Starfall memory"));
@@ -1834,13 +1897,206 @@ export default function App() {
           if (result.record) added++;
         }
         touchMemory(next);
-        setSyncMsg(`Got ${added} item${added === 1 ? "" : "s"} from ${server.name}.`);
+        if (!quiet && added) setSyncMsg(`Got ${added} item${added === 1 ? "" : "s"} from ${server.name}.`);
         log(`Got ${added} item${added === 1 ? "" : "s"} from ${server.name}.`, "memory");
       }
     } catch (err) {
+      if (quiet) throw err;
       setSyncMsg(err instanceof Error ? err.message : "Could not sync with that app.");
     } finally { setSyncBusy(false); }
   };
+
+
+  /* ---- Auto sync engine: drains the offline queue, coalesced ---- */
+  const buildSyncedConnectors = useCallback((): SyncedConnector[] => {
+    const stamps = loadConnectorStamps();
+    const now = Date.now();
+    const out: SyncedConnector[] = [];
+    const seen = new Set<string>();
+    for (const server of serversRef.current) {
+      if (!server.url) continue;
+      seen.add(server.id);
+      const hash = connectorHash(server);
+      const stamp = stamps[server.id];
+      const updatedAt = !stamp || stamp.hash !== hash || stamp.deleted ? now : stamp.updatedAt;
+      stamps[server.id] = { hash, updatedAt, url: server.url };
+      const { status: _status, ...rest } = server;
+      out.push({ ...rest, updatedAt, deviceId: deviceId() } as SyncedConnector);
+    }
+    for (const [id, stamp] of Object.entries(stamps)) {
+      if (seen.has(id) || !stamp.url) continue;
+      if (!stamp.deleted) stamps[id] = { ...stamp, deleted: true, updatedAt: now };
+      out.push({
+        id, name: "Connector", url: stamp.url, token: "", headers: "", proxyUrl: "",
+        scopes: [], paused: true, tools: [], note: "",
+        updatedAt: stamps[id].updatedAt, deleted: true, deviceId: deviceId(),
+      } as SyncedConnector);
+    }
+    saveConnectorStamps(stamps);
+    return out;
+  }, []);
+
+  const applySyncedConnectors = useCallback((synced: SyncedConnector[]) => {
+    if (!synced.length) return;
+    const stamps = loadConnectorStamps();
+    const byId = new Map(synced.map((c) => [c.id, c]));
+    const current = serversRef.current;
+    const next: McpServerConfig[] = [];
+    for (const server of current) {
+      const remote = byId.get(server.id);
+      if (!remote) { next.push(server); continue; }
+      byId.delete(server.id);
+      if (remote.deleted) { stamps[server.id] = { hash: "", updatedAt: remote.updatedAt, deleted: true, url: remote.url }; continue; }
+      const merged: McpServerConfig = {
+        ...server, ...remote,
+        status: server.status,
+        tools: remote.tools?.length ? remote.tools.map((t) => ({
+          ...t, allowed: server.tools.find((o) => o.name === t.name)?.allowed ?? t.allowed,
+        })) : server.tools,
+      };
+      stamps[server.id] = { hash: connectorHash(merged), updatedAt: remote.updatedAt, url: merged.url };
+      next.push(merged);
+    }
+    for (const remote of byId.values()) {
+      if (remote.deleted || !remote.url) continue;
+      const added = { ...remote, status: "not-tested" as const } as McpServerConfig;
+      stamps[remote.id] = { hash: connectorHash(added), updatedAt: remote.updatedAt, url: remote.url };
+      next.push(added);
+      if (!added.paused) {
+        void listMcpTools(added).then((tools) => {
+          setServers((cur) => cur.map((x) => x.id === added.id
+            ? { ...x, status: "connected" as const, tools, note: `Ready — ${tools.length} actions found.` } : x));
+          log(`${added.name} arrived from your other device and connected automatically.`, "mcp");
+        }).catch(() => {});
+      }
+    }
+    saveConnectorStamps(stamps);
+    if (JSON.stringify(next.map((x) => x.id)) !== JSON.stringify(current.map((x) => x.id))
+      || next.some((x, i) => connectorHash(x) !== connectorHash(current[i]))) {
+      setServers(next);
+      serversRef.current = next;
+    }
+  }, [log]);
+
+  const runAutoSync = useCallback(async (reason: string) => {
+    if (syncRunningRef.current) { syncRerunRef.current = true; return; }
+    const state = memoryRef.current;
+    if (!state) return;
+    if (!acquireSyncLock(syncOwnerRef.current)) {
+      window.setTimeout(() => void runAutoSyncRef.current(reason), 10_000);
+      return;
+    }
+    syncRunningRef.current = true;
+    try {
+      const jobs = new Set(loadSyncQueue().map((j) => j.kind));
+      // Periodic/focus runs always pull, so other-device changes arrive.
+      if (reason !== "change") { jobs.add("memory"); jobs.add("automation"); jobs.add("mcp-memory"); }
+      for (const kind of jobs) {
+        try {
+          if (kind === "memory") {
+            if (!state.settings.cloudEnabled || state.settings.cloudMemoryExplicitOff) {
+              completeSyncJob(kind); continue;
+            }
+            if (githubRef.current?.user) {
+              const result = await syncAccountMemory(buildSyncedConnectors());
+              applyMemory(result.state);
+              applySyncedConnectors(result.connectors);
+            } else {
+              const secret = await loadSyncSecret();
+              if (!secret) { completeSyncJob(kind); continue; }
+              const result = await syncCloudMemory(secret, { github: false });
+              applyMemory(result.state);
+            }
+          } else if (kind === "automation") {
+            const mem = memoryRef.current;
+            if (!mem?.settings.cloud24 || mem.settings.scheduling24ExplicitOff
+              || (!githubRef.current?.user && !(await loadSyncSecret()))) {
+              completeSyncJob(kind); continue;
+            }
+            await uploadAutomation(true, { silent: true });
+          } else if (kind === "mcp-memory") {
+            const mem = memoryRef.current;
+            if (!mem?.settings.syncServerId || (!mem.settings.syncRead && !mem.settings.syncWrite)) {
+              completeSyncJob(kind); continue;
+            }
+            if (mem.settings.syncRead) await syncMcpMemory("pull", true);
+            if (mem.settings.syncWrite) await syncMcpMemory("push", true);
+          }
+          completeSyncJob(kind);
+        } catch {
+          const retryAt = failSyncJob(kind);
+          const cur = memoryRef.current;
+          if (cur && !cur.settings.pendingSync) {
+            applyMemory(await saveMemorySettings({ ...cur.settings, pendingSync: true }));
+          }
+          log("Auto sync will retry by itself. Everything on this device is safe.", "memory");
+          window.setTimeout(() => void runAutoSyncRef.current("retry"),
+            Math.max(1_000, retryAt - Date.now()));
+        }
+      }
+      const cur = memoryRef.current;
+      if (cur?.settings.pendingSync && !loadSyncQueue().length) {
+        applyMemory(await saveMemorySettings({ ...cur.settings, pendingSync: false }));
+      }
+    } finally {
+      syncRunningRef.current = false;
+      releaseSyncLock(syncOwnerRef.current);
+      if (syncRerunRef.current) {
+        syncRerunRef.current = false;
+        window.setTimeout(() => void runAutoSyncRef.current("change"), 400);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [applyMemory, applySyncedConnectors, buildSyncedConnectors, log]);
+  runAutoSyncRef.current = runAutoSync;
+
+  /* 24/7 triggers: minute pull while open, visible/focus/online/pagehide,
+     service-worker background-sync wakeups. Nobody taps Sync. */
+  useEffect(() => {
+    const kick = (reason: string) => void runAutoSyncRef.current(reason);
+    const interval = window.setInterval(() => kick("interval"), AUTO_SYNC_INTERVAL_MS);
+    const onVisible = () => { if (document.visibilityState === "visible") kick("visible"); };
+    const onFocus = () => kick("focus");
+    const onOnline = () => { queueCloudSync(); };
+    const onPageHide = () => {
+      enqueueSync("memory"); enqueueSync("automation"); enqueueSync("mcp-memory");
+      void registerBackgroundSync();
+    };
+    const onSwMessage = (event: MessageEvent) => {
+      if ((event.data as { type?: string })?.type === "starfall-auto-sync") kick("background");
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("pagehide", onPageHide);
+    navigator.serviceWorker?.addEventListener?.("message", onSwMessage);
+    void registerBackgroundSync();
+    const retryAt = nextSyncRetryAt();
+    const retryTimer = retryAt
+      ? window.setTimeout(() => kick("retry"), Math.max(1_000, retryAt - Date.now()))
+      : null;
+    kick("open");
+    return () => {
+      window.clearInterval(interval);
+      if (retryTimer) window.clearTimeout(retryTimer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("pagehide", onPageHide);
+      navigator.serviceWorker?.removeEventListener?.("message", onSwMessage);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /* Connector edits sync themselves (hash guard stops status-only loops). */
+  useEffect(() => {
+    const signature = servers.filter((x) => x.url)
+      .map((x) => `${x.id}:${connectorHash(x)}`).join("|");
+    if (!connectorHashSeenRef.current) { connectorHashSeenRef.current = signature; return; }
+    if (signature === connectorHashSeenRef.current) return;
+    connectorHashSeenRef.current = signature;
+    queueCloudSync(["memory", "automation"]);
+  }, [servers, queueCloudSync]);
 
   useEffect(() => {
     if (!panelOpen) {
@@ -2345,13 +2601,12 @@ export default function App() {
       }
       case "internal_memory_sync":
       case "internal_account_sync": {
-        if (github?.user) {
-          const r = await syncAccountMemory();
-          applyMemory(r.state);
-          return { result: r.message || "Account memory synced." };
-        }
-        await doCloudSync();
-        return { result: syncMsg || "Memory sync checked." };
+        queueCloudSync();
+        await runAutoSyncRef.current("voice");
+        const mem = memoryRef.current;
+        return { result: mem?.settings.pendingSync
+          ? "Sync is queued and will retry automatically. Everything on this device is safe."
+          : "Everything syncs automatically in the background — memory, connectors and schedules are up to date." };
       }
       case "internal_memory_export":
         exportMemoryFile();
@@ -3234,12 +3489,12 @@ export default function App() {
                       ? "is-error"
                       : "";
                 return (
-                  <li className="settings-row-item" key={server.id}>
+                  <motion.li layout="position" className="settings-row-item" key={server.id}>
                     <button
                       type="button"
                       className="settings-row-btn"
                       aria-expanded={isExpanded}
-                      onClick={() => morphSettings(() => setExpandedServerId((cur) => (cur === server.id ? null : server.id)))}
+                      onClick={() => setExpandedServerId((cur) => (cur === server.id ? null : server.id))}
                     >
                       <span className="settings-row-lead">
                         <span className="settings-row-text">
@@ -3262,8 +3517,7 @@ export default function App() {
                         />
                       </span>
                     </button>
-                    {isExpanded && (
-                      <div className="settings-disclosure-body">
+                    <AccordionBody open={isExpanded}>
                         {showNote && <p className="settings-card-helper">{server.note}</p>}
                         <div className="settings-input-row">
                           <input
@@ -3356,12 +3610,7 @@ export default function App() {
                             </>
                           )}
                         </div>
-                        <details className="more">
-                          <summary>
-                            <CaretRight className="disclosure-icon" size={14} weight="bold" aria-hidden="true" />
-                            <span>More options</span>
-                          </summary>
-                          <div className="more-body">
+                        <MoreDisclosure label="More options">
                             <div className="settings-input-row">
                               <input
                                 type="password"
@@ -3418,15 +3667,9 @@ export default function App() {
                                 ))}
                               </div>
                             )}
-                          </div>
-                        </details>
+                        </MoreDisclosure>
                         {isConnected && server.tools.length > 0 && (
-                          <details className="more">
-                            <summary>
-                              <CaretRight className="disclosure-icon" size={14} weight="bold" aria-hidden="true" />
-                              <span>{server.tools.length} actions</span>
-                            </summary>
-                            <div className="tool-list">
+                          <MoreDisclosure label={`${server.tools.length} actions`} bodyClassName="tool-list">
                               {server.tools.map((tool) => (
                                 <label key={tool.name} className="tool-row">
                                   <input
@@ -3440,12 +3683,10 @@ export default function App() {
                                   <span className="pill">{plainScopeLabel(tool.scope)}{isDestructive(tool.scope) ? " · asks first" : ""}</span>
                                 </label>
                               ))}
-                            </div>
-                          </details>
+                          </MoreDisclosure>
                         )}
-                      </div>
-                    )}
-                  </li>
+                    </AccordionBody>
+                  </motion.li>
                 );
               };
 
@@ -3488,7 +3729,7 @@ export default function App() {
                             type="button"
                             className="settings-disclosure-trigger"
                             aria-expanded={moreConnectorsOpen}
-                            onClick={() => morphSettings(() => setMoreConnectorsOpen((prev) => !prev))}
+                            onClick={() => setMoreConnectorsOpen((prev) => !prev)}
                           >
                             <span className="settings-row-text">
                               <span className="settings-row-label">More connectors</span>
@@ -3500,8 +3741,7 @@ export default function App() {
                               className={`settings-chevron ${moreConnectorsOpen ? "is-open" : ""}`}
                             />
                           </button>
-                          {moreConnectorsOpen && (
-                            <div className="settings-disclosure-body">
+                          <AccordionBody open={moreConnectorsOpen}>
                               {builderServers.length > 0 && (
                                 <ul className="settings-row-list">
                                   {builderServers.map(renderConnectorItem)}
@@ -3533,8 +3773,7 @@ export default function App() {
                                   Connect your own tools or agents using the Starfall link: <span className="mono">/api/mcp-server</span>.
                                 </p>
                               </div>
-                            </div>
-                          )}
+                          </AccordionBody>
                         </motion.section>
                       </div>
                     </section>
@@ -3814,8 +4053,8 @@ export default function App() {
                                     >
                                       <ArrowsClockwise size={16} weight="regular" aria-hidden="true" />
                                       <LabelSlot
-                                        active={syncBusy ? "Syncing…" : hasSyncCode && !syncCodeInput ? "Sync now" : "Use code"}
-                                        candidates={["Syncing…", "Sync now", "Use code"]}
+                                        active={syncBusy ? "Connecting…" : "Use code"}
+                                        candidates={["Connecting…", "Use code"]}
                                       />
                                     </Button>
                                     {hasSyncCode && (
@@ -3843,11 +4082,13 @@ export default function App() {
                                       </Button>
                                     )}
                                   </div>
-                                  {memory.settings.lastSyncAt && (
-                                    <p className="hint">
-                                      Last synced {new Date(memory.settings.lastSyncAt).toLocaleString()}
-                                    </p>
-                                  )}
+                                  <p className="hint" role="status">
+                                    {memory.settings.pendingSync
+                                      ? "Waiting to sync — retries automatically when you are back online."
+                                      : memory.settings.lastSyncAt
+                                        ? `Syncs automatically · last synced ${new Date(memory.settings.lastSyncAt).toLocaleString()}`
+                                        : "Syncs automatically in the background."}
+                                  </p>
                                 </div>
                               )}
                             </motion.section>
@@ -3931,32 +4172,9 @@ export default function App() {
                                       onToggle={() => void saveMemorySettings({ ...memory.settings, syncWrite: !memory.settings.syncWrite }).then(touchMemory)}
                                     />
                                   </div>
-                                  <div className="settings-card-actions">
-                                    <Button
-                                      type="button"
-                                      variant="secondary"
-                                      size="M"
-                                      customRadius={btnRadius}
-                                      className="btn-auto btn-tap"
-                                      style={BTN_M_STYLE}
-                                      disabled={syncBusy}
-                                      onClick={() => void syncMcpMemory("pull")}
-                                    >
-                                      Get
-                                    </Button>
-                                    <Button
-                                      type="button"
-                                      variant="secondary"
-                                      size="M"
-                                      customRadius={btnRadius}
-                                      className="btn-auto btn-tap"
-                                      style={BTN_M_STYLE}
-                                      disabled={syncBusy}
-                                      onClick={() => void syncMcpMemory("push")}
-                                    >
-                                      Send
-                                    </Button>
-                                  </div>
+                                  <p className="hint" role="status">
+                                    Syncs automatically — no button to tap.
+                                  </p>
                                 </div>
                               )}
                             </motion.section>
@@ -4479,10 +4697,9 @@ export default function App() {
                               <span className="pill account-status-pill">Signed in</span>
                             </div>
                             <div className="account-actions">
-                              <div className="account-actions-pair">
                                 <Button
                                   type="button"
-                                  variant="outline"
+                                  variant="secondary"
                                   size="M"
                                   customRadius={btnRadius}
                                   className="btn-tap account-action-btn"
@@ -4492,26 +4709,6 @@ export default function App() {
                                   <SignOut size={16} weight="regular" aria-hidden="true" />
                                   <span>Sign out</span>
                                 </Button>
-                                <Button
-                                  type="button"
-                                  variant="secondary"
-                                  size="M"
-                                  customRadius={btnRadius}
-                                  className="btn-tap account-action-btn"
-                                  style={{ width: "100%", ...BTN_M_STYLE }}
-                                  disabled={syncBusy}
-                                  onClick={() => {
-                                    setSyncBusy(true);
-                                    void syncAccountMemory()
-                                      .then((r) => { applyMemory(r.state); setSyncMsg(r.message); })
-                                      .catch((err) => setSyncMsg(err instanceof Error ? err.message : "Account sync failed."))
-                                      .finally(() => setSyncBusy(false));
-                                  }}
-                                >
-                                  <ArrowsClockwise size={16} weight="regular" aria-hidden="true" />
-                                  <LabelSlot active={syncBusy ? "Syncing…" : "Sync now"} candidates={["Sync now", "Syncing…"]} />
-                                </Button>
-                              </div>
                               {!confirmDeleteAccount ? (
                                 <Button
                                   type="button"

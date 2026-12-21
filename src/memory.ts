@@ -13,6 +13,7 @@
 // card-like numbers are never saved as memories. Session transcripts are
 // not stored; only durable facts and approved summaries are.
 import { loadSecret, saveSecret, removeSecret } from "./byok";
+import { winsOver } from "./auto-sync";
 import type { McpServerConfig, McpToolInfo } from "./mcp";
 
 export type MemoryKind =
@@ -297,7 +298,7 @@ export function mergeRecords(local: MemoryRecord[], remote: MemoryRecord[]): Mem
   const byId = new Map<string, MemoryRecord>();
   for (const r of [...local, ...remote]) {
     const existing = byId.get(r.id);
-    if (!existing || r.updatedAt >= existing.updatedAt) byId.set(r.id, r);
+    if (!existing || winsOver(r, existing)) byId.set(r.id, r);
   }
   return [...byId.values()]
     .sort((a, b) => b.updatedAt - a.updatedAt)
@@ -624,7 +625,7 @@ export function mergeSchedules(local: ScheduleRecord[], remote: ScheduleRecord[]
   const byId = new Map<string, ScheduleRecord>();
   for (const r of [...local, ...remote]) {
     const existing = byId.get(r.id);
-    if (!existing || r.updatedAt >= existing.updatedAt) byId.set(r.id, r);
+    if (!existing || winsOver(r, existing)) byId.set(r.id, r);
   }
   return [...byId.values()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 200);
 }
@@ -649,9 +650,29 @@ export async function automationIdentity(
 
 /* ---- GitHub account vault sync (default-on, no sync code needed) ---- */
 
+/** Connector config as synced through the account vault (encrypted at rest). */
+export type SyncedConnector = Omit<McpServerConfig, "status"> & {
+  updatedAt: number;
+  deleted?: boolean;
+};
+
+/** Last-write-wins per connector; tombstones stop deleted ones returning. */
+export function mergeConnectors(
+  local: SyncedConnector[], remote: SyncedConnector[],
+): SyncedConnector[] {
+  const byId = new Map<string, SyncedConnector>();
+  for (const c of [...local, ...remote]) {
+    if (!c || typeof c.id !== "string") continue;
+    const existing = byId.get(c.id);
+    if (!existing || winsOver(c, existing)) byId.set(c.id, c);
+  }
+  return [...byId.values()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 50);
+}
+
 export interface AccountSyncResult {
   state: MemoryState;
   pulled: number;
+  connectors: SyncedConnector[];
   message: string;
 }
 
@@ -661,7 +682,7 @@ export interface AccountSyncResult {
  * for explicit opt-outs made on another device; local explicit opt-out
  * is pushed up. Account memory is server-side encrypted at rest.
  */
-export async function syncAccountMemory(): Promise<AccountSyncResult> {
+export async function syncAccountMemory(localConnectors: SyncedConnector[] = []): Promise<AccountSyncResult> {
   const state = await loadMemory();
   const getRes = await fetch("/api/account", { credentials: "same-origin" });
   if (getRes.status === 401) throw new Error("Sign in to sync your memory.");
@@ -669,6 +690,7 @@ export async function syncAccountMemory(): Promise<AccountSyncResult> {
   const data = (await getRes.json()) as {
     settings: { memoryEnabled: boolean; scheduling24Enabled: boolean; schedulesPaused: boolean; timezone: string };
     records: unknown[]; schedules: unknown[]; messages: PendingMessage[];
+    connectors?: SyncedConnector[];
   };
   const remote = (data.records ?? []).filter(isRecord);
   const remoteSchedules = (data.schedules ?? []).filter(isSchedule)
@@ -679,6 +701,8 @@ export async function syncAccountMemory(): Promise<AccountSyncResult> {
   const mergedMessages = [...state.messages, ...(data.messages ?? [])]
     .filter((m, i, all) => m && typeof m.text === "string" && all.findIndex((x) => x.id === m.id) === i)
     .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50);
+  const mergedConnectors = mergeConnectors(
+    localConnectors, Array.isArray(data.connectors) ? data.connectors : []);
   // Explicit opt-out anywhere wins; otherwise defaults stay ON.
   const memoryEnabled = state.settings.enabled && data.settings.memoryEnabled !== false;
   const scheduling24 = state.settings.cloud24 && data.settings.scheduling24Enabled !== false;
@@ -703,6 +727,7 @@ export async function syncAccountMemory(): Promise<AccountSyncResult> {
         quietStart: "21:30", quietEnd: "06:30",
       },
       records: merged, schedules: mergedSchedules, messages: mergedMessages,
+      connectors: mergedConnectors,
     }),
   });
   if (!putRes.ok) throw new Error(`Could not save your synced memory (${putRes.status}). Everything on this device is safe.`);
@@ -712,6 +737,7 @@ export async function syncAccountMemory(): Promise<AccountSyncResult> {
   await persist(next);
   return {
     state: next, pulled: remote.filter((r) => !r.deleted).length,
+    connectors: mergedConnectors,
     message: "Memory synced.",
   };
 }

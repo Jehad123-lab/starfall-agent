@@ -41,7 +41,7 @@ async function handler(req: Request): Promise<Response> {
       defaults: { memory: true, scheduling24: true, quietHours: "21:30-06:30" },
       settings: account.settings,
       records: account.records, schedules: account.schedules,
-      messages: account.messages, updatedAt: account.updatedAt,
+      messages: account.messages, connectors: account.connectors ?? [], updatedAt: account.updatedAt,
       encryption: "server-side AES-GCM at rest (not end-to-end); sync code is the optional end-to-end copy",
     });
   }
@@ -63,6 +63,7 @@ async function handler(req: Request): Promise<Response> {
       defaults: { memory: true, scheduling24: true },
       settings: saved.settings, updatedAt: saved.updatedAt,
       records: saved.records.length, schedules: saved.schedules.length,
+      connectors: (saved.connectors ?? []).filter((c) => !c.deleted).length,
       cloudSchedules: saved.schedules.filter(
         (s) => !s.deleted && s.enabled && (s as { cloud?: boolean }).cloud !== false).length,
     });

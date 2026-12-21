@@ -132,7 +132,13 @@ Honest encryption trade-off: account memory is AES-GCM encrypted at
 rest in the private Vercel Blob store with a server key
 (`AUTH_SECRET`-derived), so the Starfall server can sync your devices
 and run 24/7 schedules. **That is server-side encryption, not
-end-to-end.** The optional sync code adds a separate end-to-end
+end-to-end.** Sync is automatic 24/7 — there is no Sync button:
+changes, reconnects, tab focus, a one-minute background pull, and
+service-worker background sync all drain a persisted offline queue
+with backoff retries. Memory, schedules, account settings and
+connector configs merge last-write-wins (tombstones included) on
+both client and server, so two devices syncing at once keep the
+union. The optional sync code adds a separate end-to-end
 encrypted copy (`/api/memory` ciphertext) only your devices can read,
 and joins devices without an account. Optional extra sync through
 your own MCP memory server. Local IndexedDB cache keeps recall
