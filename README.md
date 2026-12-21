@@ -8,8 +8,7 @@ Live: https://starfall-agent.vercel.app · Repo: https://github.com/shifatmasud/
 
 Starfall Agent is a **humane voice agent** and an installable **PWA**. Voice
 alone is sufficient; eye/mouth helpers are optional and deferred.
-You can speak Bengali or English to it, and it matches your language
-while it helps.
+Talk or type in English, and it answers in plain English while it helps.
 
 ## Formula
 

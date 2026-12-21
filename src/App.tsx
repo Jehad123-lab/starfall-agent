@@ -2035,7 +2035,7 @@ export default function App() {
               {!hasThread ? (
                 <div className="empty-state">
                   <h2 className="empty-title">What should I do?</h2>
-                  <p className="empty-sub">Talk in English or বাংলা. I remember and act for you.</p>
+                  <p className="empty-sub">Talk or type. I remember and act for you.</p>
                 </div>
               ) : (
                 <div className="thread" role="log" aria-live="polite">
@@ -2186,7 +2186,7 @@ export default function App() {
                         sendTyped();
                       }
                     }}
-                    aria-label="Speak or type… বাংলায়ও বলতে পারেন"
+                    aria-label="Speak or type"
                   />
                 </div>
                 <div className="composer-action-slot">
