@@ -287,10 +287,9 @@ export const getShadeCssVars = (resolved: ShadeResolvedTheme = "dark"): Record<s
     "--shade-base-content-muted": hexToRgba(Base.Content[2], Opacity.High),
 
     // Custom 1px borders via Shade-DS getBorder1px / getBorder1pxEdge
-    "--shade-border-1px-surface3": getBorder1px(Base.Surface[3]).boxShadow,
     "--shade-border-1px-content3": getBorder1px(Base.Content[3]).boxShadow,
     "--shade-border-1px-content2": getBorder1px(Base.Content[2]).boxShadow,
-    "--shade-border-1px-accent": getBorder1px(Accent.Surface[1]).boxShadow,
+    "--shade-border-1px-accent": getBorder1px(Base.Content[3]).boxShadow,
     "--shade-border-1px-focus": getBorder1px(Focus.Content[1]).boxShadow,
     "--shade-border-1px-success": getBorder1px(Success.Content[1]).boxShadow,
     "--shade-border-1px-warning": getBorder1px(Warning.Content[1]).boxShadow,
@@ -300,9 +299,6 @@ export const getShadeCssVars = (resolved: ShadeResolvedTheme = "dark"): Record<s
     "--shade-border-1px-top-content3": getBorder1pxEdge(hexToRgba(Base.Content[3], Opacity.Medium), "top").boxShadow,
     "--shade-border-1px-bottom-content3": getBorder1pxEdge(hexToRgba(Base.Content[3], Opacity.Medium), "bottom").boxShadow,
     "--shade-border-1px-right-content3": getBorder1pxEdge(hexToRgba(Base.Content[3], Opacity.Medium), "right").boxShadow,
-    "--shade-border-1px-top-surface3": getBorder1pxEdge(Base.Surface[3], "top").boxShadow,
-    "--shade-border-1px-bottom-surface3": getBorder1pxEdge(Base.Surface[3], "bottom").boxShadow,
-    "--shade-border-1px-right-surface3": getBorder1pxEdge(Base.Surface[3], "right").boxShadow,
 
     // Focus outlines
     "--shade-outline-1px-focus": getOutline1px(Focus.Content[1]).outline,

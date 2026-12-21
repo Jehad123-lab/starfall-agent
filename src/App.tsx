@@ -333,6 +333,12 @@ export default function App() {
     account?: { provisioned: boolean; settings?: { memoryEnabled: boolean; scheduling24Enabled: boolean } } | null;
   } | null>(null);
   const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
+  // Preferred greeting name: GitHub profile name is often empty (null), and
+  // the username must never be shown as a name. The user can set their real
+  // first name here; it wins over the GitHub profile name.
+  const [preferredName, setPreferredName] = useState(() => {
+    try { return localStorage.getItem("starfall.preferredName") ?? ""; } catch { return ""; }
+  });
 
   const githubRef = useRef<typeof github>(null);
   useEffect(() => { githubRef.current = github; }, [github]);
@@ -2430,7 +2436,7 @@ export default function App() {
           <div className={`stage-canvas ${hasThread ? "has-thread" : "is-empty"}`}>
             <section className={`thread-area ${hasThread ? "has-thread" : "is-empty"}`} aria-label="Conversation">
               {!hasThread ? (
-                <HomeGreeting user={github?.user} />
+                <HomeGreeting user={{ name: preferredName.trim() || github?.user?.name, login: github?.user?.login }} />
               ) : (
                 <div className="thread" role="log" aria-live="polite">
                   {messages.map((m) => (
@@ -3300,6 +3306,22 @@ export default function App() {
                       </span>
                     )}
                   </div>
+                  <div className="field-row" style={{ marginTop: shadeTokens.Space.M }}>
+                    <input
+                      type="text"
+                      value={preferredName}
+                      placeholder="Your name (for Hello)"
+                      aria-label="Your name"
+                      autoComplete="given-name"
+                      onChange={(e) => {
+                        setPreferredName(e.target.value);
+                        try { localStorage.setItem("starfall.preferredName", e.target.value); } catch { /* private mode */ }
+                      }}
+                    />
+                  </div>
+                  {github?.user && !github.user.name && !preferredName.trim() && (
+                    <p className="hint">Your GitHub profile has no name set, so Starfall cannot greet you by name yet. Add your name above.</p>
+                  )}
                   {github?.user && (
                     <div className="account-profile">
                       {avatarUrl && (

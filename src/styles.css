@@ -188,7 +188,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   transition: background var(--shade-time-1x) ease, color var(--shade-time-1x) ease;
 }
 .rail-item:hover { background: var(--shade-base-surface-2); color: var(--shade-base-content-1); }
-.rail-item.active { background: transparent; color: var(--shade-accent-surface-1); }
+.rail-item.active { background: transparent; color: var(--shade-base-content-1); }
 .rail-item.active:hover { background: transparent; }
 .rail-active-bg {
   position: absolute;
@@ -304,7 +304,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   flex: none;
   width: 23px;
   height: 23px;
-  color: var(--shade-accent-surface-1);
+  color: var(--shade-base-content-1);
   /* Optical offset measured from 3x screenshot:
      with translate(-1px, 0.5px), star center_y was 31.50 CSS px vs text cap
      center_y 31.83 CSS px (star 0.33px high).
@@ -344,7 +344,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   font-size: var(--shade-title-m-size);
   line-height: var(--shade-title-m-lh);
   font-weight: var(--shade-title-m-weight);
-  color: var(--shade-accent-surface-1);
+  color: var(--shade-base-content-1);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -422,7 +422,12 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 /* Optically centered heading + composer on mobile & desktop (RCA-05) */
 .stage-canvas.is-empty {
   justify-content: center;
-  gap: var(--shade-space-xl);
+  /* Human-perception gap: one Space L (16px) between the greeting line box
+     and the composer. The Display line-height already carries optical air
+     under the glyphs, so anything larger reads as separation, not spacing.
+     Greeting + composer + chips stay one centered group, lifted slightly
+     above true center by the bottom padding. */
+  gap: var(--shade-space-l);
   padding: 0 0 calc(var(--shade-space-5xl) + env(safe-area-inset-bottom));
 }
 
@@ -930,7 +935,8 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
     gap: var(--shade-space-s);
   }
   .starter-chip {
-    height: var(--shade-height-s) !important;
+    height: var(--shade-height-m) !important;
+    min-height: var(--shade-height-m) !important;
     padding: 0 var(--shade-space-m) !important;
     font-size: var(--shade-label-m-size) !important;
     line-height: var(--shade-label-m-lh) !important;
@@ -978,14 +984,14 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   line-height: var(--shade-headline-s-lh);
   font-weight: 700;
   letter-spacing: -0.02em;
-  color: var(--shade-accent-surface-1);
+  color: var(--shade-base-content-1);
 }
 .settings-title-icon {
   width: var(--shade-space-xl);
   height: var(--shade-space-xl);
   display: block;
   flex: none;
-  color: var(--shade-accent-surface-1);
+  color: var(--shade-base-content-1);
 }
 .settings-title:focus { outline: none; }
 
@@ -1109,7 +1115,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   color: var(--shade-base-content-muted);
 }
 .settings-tab.active .settings-tab-hint {
-  color: var(--shade-base-surface-3);
+  color: var(--shade-accent-content-1);
 }
 
 .settings-body {
@@ -1301,7 +1307,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   font-size: var(--shade-title-m-size);
   line-height: var(--shade-title-m-lh);
   font-weight: var(--shade-title-m-weight);
-  color: var(--shade-accent-surface-1);
+  color: var(--shade-base-content-1);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1592,7 +1598,7 @@ select {
 .pill strong { color: var(--shade-base-content-1); font-weight: var(--shade-title-s-weight); }
 .pill-ok {
   background: var(--shade-success-surface-1);
-  color: var(--shade-success-content-1);
+  color: var(--shade-base-content-1);
   box-shadow: var(--shade-border-1px-success);
 }
 .pill-quiet {
@@ -1633,7 +1639,7 @@ select {
 }
 .tool-row:hover { background: var(--shade-base-surface-2); }
 .tool-row input[type='checkbox'] {
-  accent-color: var(--shade-accent-surface-1);
+  accent-color: var(--shade-base-content-1);
   width: 20px;
   height: 20px;
   flex: none;
@@ -1755,7 +1761,7 @@ select {
     padding: var(--shade-space-s) 0 0;
   }
   .stage-canvas.is-empty {
-    gap: var(--shade-space-xl);
+    gap: var(--shade-space-l);
     padding: 0 0 var(--shade-space-3xl);
   }
   .empty-title {
