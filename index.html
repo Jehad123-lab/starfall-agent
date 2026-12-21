@@ -39,10 +39,13 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Starfall Agent" />
-    <!-- Boot loader: 3D extruded Starfall logo, horizontal (rotateY) spin,
-         iridescent material in the voice-glow colors (theme.ts
-         geminiBeamColors). Pure CSS layers, no JS/WebGL: paints on first
-         frame and stays light on weak phones. No Hello loader. -->
+    <!-- Boot loader: real Three.js (latest) WebGL2 — extruded Starfall
+         logo, translucent PBR glass + iridescence in the voice-glow
+         colors, horizontal rotation, theme-aware from first paint.
+         CSS layers below paint the very first frame only; the WebGL
+         canvas replaces them (src/boot-loader.ts loads Three.js in a
+         parallel chunk so the app bundle is never blocked). No Hello
+         loader. -->
     <style>
       html{background:#121212;color-scheme:dark}
       @media (prefers-color-scheme:light){html{background:#FFFFFF;color-scheme:light}}
@@ -56,12 +59,15 @@
       .boot-layer{position:absolute;inset:0;clip-path:polygon(50% 8%,60% 40%,92% 50%,60% 60%,50% 92%,40% 60%,8% 50%,40% 40%);background:linear-gradient(calc(115deg + var(--i)*16deg),#FF958A,#FFF272 28%,#5FF0A7 52%,#85BDFF 76%,#A6D1FF);transform:translateZ(calc((var(--i) - 6)*1.9px));backface-visibility:visible}
       .boot-layer:last-child{background:linear-gradient(125deg,#FFB3A8,#FFF272 30%,#7DF2B2 55%,#9CC9FF 80%,#C4E2FF)}
       @keyframes boot-turn{from{transform:rotateY(0deg)}to{transform:rotateY(360deg)}}
+      .boot-canvas{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:block}
+      .boot-stage.boot-webgl .boot-spin{display:none}
       @media (prefers-reduced-motion:reduce){.boot-spin{animation:none;transform:rotateY(-24deg)}}
     </style>
     <title>Starfall Agent — talk, and it helps</title>
   </head>
   <body>
     <div id="root"><div id="boot" role="status" aria-label="Loading Starfall"><div class="boot-stage"><div class="boot-glow"></div><div class="boot-spin"><div class="boot-layer" style="--i:0"></div><div class="boot-layer" style="--i:1"></div><div class="boot-layer" style="--i:2"></div><div class="boot-layer" style="--i:3"></div><div class="boot-layer" style="--i:4"></div><div class="boot-layer" style="--i:5"></div><div class="boot-layer" style="--i:6"></div><div class="boot-layer" style="--i:7"></div><div class="boot-layer" style="--i:8"></div><div class="boot-layer" style="--i:9"></div><div class="boot-layer" style="--i:10"></div><div class="boot-layer" style="--i:11"></div><div class="boot-layer" style="--i:12"></div></div></div></div></div>
+    <script type="module" src="/src/boot-loader.ts"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

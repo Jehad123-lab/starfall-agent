@@ -38,9 +38,30 @@ function decideApi(): Plugin {
   };
 }
 
+// Inject the built boot-loader entry into index.html before the app
+// bundle (Vite only auto-references the html entry's own script).
+function bootLoaderTag(): Plugin {
+  return {
+    name: "starfall-boot-loader-tag",
+    transformIndexHtml(html, ctx) {
+      if (!ctx.bundle) return html; // dev: /src/boot-loader.ts tag already there
+      const boot = Object.keys(ctx.bundle).find(
+        (f) => /^assets\/boot-[^/]+\.js$/.test(f),
+      );
+      if (!boot) return html;
+      return html.replace(
+        /(<script type="module"[^>]*src="\/assets\/main-[^"]+"><\/script>)/,
+        `<script type="module" crossorigin src="/${boot}"></script>$1`,
+      );
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), decideApi()],
+  plugins: [react(), decideApi(), bootLoaderTag()],
   server: { host: true, port: 5173 },
   preview: { host: true, port: 4173 },
-  build: { chunkSizeWarningLimit: 900, rollupOptions: { output: { manualChunks: { react: ["react", "react-dom"], motion: ["framer-motion"] } } } },
+  // Two entries: the tiny boot-loader (kicks off the Three.js WebGL2
+  // loader chunk in parallel, never blocks the app) + the app itself.
+  build: { chunkSizeWarningLimit: 900, rollupOptions: { input: { main: "index.html", boot: "src/boot-loader.ts" }, output: { manualChunks: { react: ["react", "react-dom"], motion: ["framer-motion"] } } } },
 });

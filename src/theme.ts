@@ -81,6 +81,15 @@ export const geminiBeamColors = {
   yellow: "#FFF272",
 } as const;
 
+/** Same Gemini hues at full vibrancy for PBR glass (banner + 3D loader);
+    pastel beam tokens read washed out through transmission. */
+export const geminiSaturatedColors = {
+  red: "#ff2e1f",
+  blue: "#0047ff",
+  green: "#00d95f",
+  yellow: "#ffc400",
+} as const;
+
 /** Exact lightThemeColors from shifatmasud/Shade-DS/blob/main/Theme.tsx */
 export const shadeLightColors = {
   Base: {
