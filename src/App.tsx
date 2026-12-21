@@ -327,6 +327,10 @@ export default function App() {
     account?: { provisioned: boolean; settings?: { memoryEnabled: boolean; scheduling24Enabled: boolean } } | null;
   } | null>(null);
   const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
+  const [connectStarted, setConnectStarted] = useState(() => {
+    try { return localStorage.getItem(STORAGE_KEYS.connectVercelStarted) === "1"; }
+    catch { return false; }
+  });
   // Preferred greeting name: GitHub profile name is often empty (null), and
   // the username must never be shown as a name. The user can set their real
   // first name here; it wins over the GitHub profile name.
@@ -3350,10 +3354,8 @@ export default function App() {
       }
       case "internal_account_status":
         return { result: github?.user && github.owner
-          ? `Signed in as ${github.user.login}. Memory, schedules, chat, connectors and your AI key live on the server.`
-          : github?.user
-            ? `Signed in as ${github.user.login}. This Starfall runs on its owner's Vercel, so cloud memory, computer and 24/7 jobs are owner-only here. Deploy your own free copy and they are all yours.`
-            : "Not signed in. This Starfall runs on its owner's Vercel; deploy your own free copy for cloud memory, computer and 24/7 jobs on your own quota." };
+          ? "Your cloud is ready. Computer, memory and 24/7 jobs are on."
+          : "Your cloud is not set up yet. Tap Connect Vercel in Settings — free, about a minute." };
       case "internal_account_sign_in":
         if (github?.user) return { result: `Already signed in as ${github.user.login}.` };
         if (!github?.configured) return { error: "Sign-in is off on this deployment. Everything stays on this device." };
@@ -4095,6 +4097,48 @@ export default function App() {
                     : "";
               // Upsy has its canonical row/detail above; do not render a second
               // upsy-mcp row whose pill can disagree with it.
+              const startConnectVercel = () => {
+                if (!github?.deployOwn) return;
+                try { localStorage.setItem(STORAGE_KEYS.connectVercelStarted, "1"); } catch { /* private mode */ }
+                setConnectStarted(true);
+                window.open(github.deployOwn, "_blank", "noopener,noreferrer");
+              };
+              const connectVercelButton = (
+                <Button transition={gentleSpring}
+                  type="button"
+                  variant="primary"
+                  size="M"
+                  customRadius={btnRadius}
+                  className="btn-tap"
+                  style={{ width: "100%", ...BTN_M_STYLE }}
+                  onClick={startConnectVercel}
+                >
+                  {connectStarted ? "Open Vercel again" : "Connect Vercel"}
+                </Button>
+              );
+              const cloudSetupCard = (
+                <section className="settings-card" aria-label="Your Starfall cloud">
+                  <div className="settings-card-head">
+                    <h3 className="settings-card-title">Your Starfall cloud</h3>
+                    <span className="settings-status-pill" role="status">
+                      {connectStarted ? "Almost done" : "Free"}
+                    </span>
+                  </div>
+                  <p className="settings-card-helper">
+                    {connectStarted
+                      ? "Open your new Starfall from Vercel and sign in. That's it."
+                      : "Computer, memory and 24/7 jobs — free on your Vercel. Nothing to copy."}
+                  </p>
+                  {!connectStarted && (
+                    <ol className="cloud-steps" aria-label="Setup steps">
+                      <li><span>1</span>Deploy</li>
+                      <li><span>2</span>Open your Starfall</li>
+                      <li><span>3</span>Sign in</li>
+                    </ol>
+                  )}
+                  {connectVercelButton}
+                </section>
+              );
               const primaryServers = servers.filter((s) => s.id !== "upsy-mcp" && !isBuilderPreset(s));
               const builderServers = servers.filter((s) => s.id !== "upsy-mcp" && isBuilderPreset(s));
 
@@ -4376,24 +4420,17 @@ export default function App() {
                           <div className="settings-card-head">
                             <h3 className="settings-card-title">Computer</h3>
                             <span className="settings-status-pill" role="status">
-                              {github?.owner ? "Ready" : github?.user ? "Owner-only here" : "Sign in"}
+                              {github?.owner ? "Ready" : "Not set up"}
                             </span>
                           </div>
                           <p className="settings-card-helper">
                             {github?.owner
-                              ? `Starfall's own cloud computer and browser. ${computerStatus ? `${computerStatus.files} files, ${computerStatus.snapshots.length} snapshots.` : "Files persist between sessions."} Just ask.`
-                              : github?.user
-                                ? "This Starfall runs on its owner's Vercel, so the cloud computer and browser are owner-only here — nobody else spends the owner's quota."
-                                : "The cloud computer and browser run on the deployment owner's Vercel quota."}
+                              ? `Your cloud computer and browser. ${computerStatus ? `${computerStatus.files} files, ${computerStatus.snapshots.length} snapshots.` : "Files stay between sessions."} Just ask.`
+                              : connectStarted
+                                ? "Almost done — open your new Starfall from Vercel and sign in."
+                                : "Free on your Vercel, with private storage included. Nothing to copy."}
                           </p>
-                          {!github?.owner && github?.deployOwn ? (
-                            <p className="settings-card-helper">
-                              <a href={github.deployOwn} target="_blank" rel="noreferrer">
-                                Connect your Vercel — deploy your free copy
-                              </a>
-                              {" "}One tap creates Starfall in your own Vercel account, with private storage included automatically — then computer, browser, memory and 24/7 jobs run on your quota, and you are the owner. This hosted copy is hosting only.
-                            </p>
-                          ) : null}
+                          {!github?.owner && github?.deployOwn ? connectVercelButton : null}
                         </motion.section>
 
                         <motion.section layout="position" className="settings-card settings-disclosure" data-layout="position">
@@ -5315,6 +5352,17 @@ export default function App() {
                               </div>
                               <span className="pill account-status-pill">Signed in</span>
                             </div>
+                            {github.owner ? (
+                              <section className="settings-card" aria-label="Your Starfall cloud">
+                                <div className="settings-card-head">
+                                  <h3 className="settings-card-title">Your Starfall cloud</h3>
+                                  <span className="settings-status-pill" role="status">Ready</span>
+                                </div>
+                                <p className="settings-card-helper">
+                                  Computer, memory and 24/7 jobs are on.
+                                </p>
+                              </section>
+                            ) : cloudSetupCard}
                             <div className="account-actions">
                                 <Button transition={gentleSpring} 
                                   type="button"
@@ -5387,23 +5435,20 @@ export default function App() {
                             </div>
                           </>
                         ) : github?.configured ? (
-                          <section className="settings-card">
-                            <h3 className="settings-card-title">Sign in</h3>
-                            <p className="settings-card-helper">
-                              Sync memory and always-on schedules across your devices.
-                            </p>
-                            <Button transition={gentleSpring} 
+                          <>
+                            {cloudSetupCard}
+                            <Button transition={gentleSpring}
                               type="button"
-                              variant="primary"
+                              variant="outline"
                               size="M"
                               customRadius={btnRadius}
                               className="btn-tap"
                               style={{ width: "100%", ...BTN_M_STYLE }}
                               onClick={() => { window.location.assign("/api/auth/github"); }}
                             >
-                              Sign in with GitHub
+                              Owner? Sign in with GitHub
                             </Button>
-                          </section>
+                          </>
                         ) : (
                           <section className="settings-card">
                             <h3 className="settings-card-title">This device</h3>

@@ -425,3 +425,25 @@
 .connector-actions > button { flex: 1 1 0; }
 
 .settings-input::placeholder { font-family: var(--shade-font-readable); }
+
+/* Connect Vercel: three quiet steps, space + contrast only. */
+.cloud-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--shade-space-s) var(--shade-space-l);
+  font-size: var(--shade-body-m-size);
+  line-height: var(--shade-body-m-lh);
+  color: var(--shade-base-content-1);
+}
+.cloud-steps li {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--shade-space-s);
+}
+.cloud-steps li span {
+  color: var(--shade-base-content-2);
+  font-weight: var(--shade-label-m-weight);
+}
