@@ -1,0 +1,353 @@
+/* ==========================================================================
+   Starfall Home Greeting + ChatGPT-Style List-First Settings
+   - ZERO plain CSS border: declarations (only border: none resets).
+   - Every 1px border/divider uses --shade-border-1px-* from getBorder1px /
+     getBorder1pxEdge in src/theme.ts.
+   - Touch targets >= 48px (--shade-space-5xl), high contrast, reduced-motion safe.
+   ========================================================================== */
+
+.home-greeting {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--shade-space-m);
+  padding: var(--shade-space-xl) var(--shade-space-l);
+  text-align: center;
+}
+
+.home-greeting-title {
+  margin: 0;
+  font-family: var(--shade-font-readable);
+  font-size: var(--shade-headline-m-size);
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--shade-base-content-1);
+}
+
+.home-greeting-actions {
+  margin-top: var(--shade-space-s);
+}
+
+/* ---- List-First Settings ---- */
+
+.settings-list-first {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--shade-space-xl);
+  padding-bottom: var(--shade-space-2xl);
+}
+
+.settings-groups,
+.settings-detail-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--shade-space-xl);
+}
+
+.settings-group {
+  border: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--shade-space-s);
+}
+
+.settings-group-heading {
+  margin: 0;
+  padding-left: var(--shade-space-xs);
+  font-size: var(--shade-label-m-size);
+  line-height: var(--shade-label-m-lh);
+  font-weight: var(--shade-label-m-weight);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--shade-base-content-2);
+}
+
+.settings-row-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--shade-base-surface-2);
+  border-radius: var(--shade-radius-l);
+  border: none;
+  box-shadow: var(--shade-border-1px-surface3);
+  overflow: hidden;
+}
+
+.settings-row-item {
+  border: none;
+  box-shadow: var(--shade-border-1px-bottom-content3);
+}
+
+.settings-row-item:last-child {
+  box-shadow: none;
+}
+
+.settings-row-btn,
+.settings-choice-row,
+.settings-disclosure-trigger {
+  width: 100%;
+  min-height: var(--shade-space-6xl);
+  padding: var(--shade-space-m) var(--shade-space-l);
+  border: none;
+  background: transparent;
+  color: var(--shade-base-content-1);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--shade-space-m);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--shade-time-subtle-1) ease;
+}
+
+.settings-row-btn:hover,
+.settings-choice-row:hover,
+.settings-disclosure-trigger:hover {
+  background: var(--shade-base-surface-3);
+}
+
+.settings-row-btn:focus-visible,
+.settings-disclosure-trigger:focus-visible,
+.settings-choice-row:has(input:focus-visible) {
+  outline: var(--shade-outline-2px-focus);
+  outline-offset: var(--shade-outline-offset);
+}
+
+.settings-row-lead {
+  display: flex;
+  align-items: center;
+  gap: var(--shade-space-m);
+  min-width: 0;
+  flex: 1;
+}
+
+.settings-row-icon {
+  width: var(--shade-space-2xl);
+  height: var(--shade-space-2xl);
+  border-radius: var(--shade-radius-m);
+  background: var(--shade-base-surface-1);
+  color: var(--shade-base-content-1);
+  border: none;
+  box-shadow: var(--shade-border-1px-surface3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.settings-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--shade-space-2xs);
+  min-width: 0;
+}
+
+.settings-row-label {
+  font-size: var(--shade-title-m-size);
+  line-height: var(--shade-title-m-lh);
+  font-weight: var(--shade-title-m-weight);
+  color: var(--shade-base-content-1);
+}
+
+.settings-row-helper {
+  font-size: var(--shade-body-m-size);
+  line-height: var(--shade-body-m-lh);
+  color: var(--shade-base-content-2);
+}
+
+.settings-row-trail {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--shade-space-s);
+  color: var(--shade-base-content-2);
+  flex: none;
+}
+
+.settings-row-meta {
+  font-size: var(--shade-label-l-size);
+  line-height: var(--shade-label-l-lh);
+  color: var(--shade-base-content-2);
+}
+
+/* ---- Detail Cards & Controls ---- */
+
+.settings-card {
+  background: var(--shade-base-surface-2);
+  border-radius: var(--shade-radius-l);
+  padding: var(--shade-space-l);
+  border: none;
+  box-shadow: var(--shade-border-1px-surface3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--shade-space-m);
+}
+
+.settings-disclosure {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.settings-disclosure-body {
+  padding: var(--shade-space-l);
+  border: none;
+  box-shadow: var(--shade-border-1px-top-content3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--shade-space-m);
+}
+
+.settings-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--shade-space-m);
+}
+
+.settings-card-title {
+  margin: 0;
+  font-size: var(--shade-title-m-size);
+  line-height: var(--shade-title-m-lh);
+  font-weight: var(--shade-title-m-weight);
+  color: var(--shade-base-content-1);
+}
+
+.settings-card-helper {
+  margin: 0;
+  font-size: var(--shade-body-m-size);
+  line-height: var(--shade-body-m-lh);
+  color: var(--shade-base-content-2);
+}
+
+.settings-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--shade-space-s);
+}
+
+.settings-field-label {
+  font-size: var(--shade-label-l-size);
+  font-weight: var(--shade-label-l-weight);
+  color: var(--shade-base-content-1);
+}
+
+.settings-input-row {
+  display: flex;
+  align-items: stretch;
+  gap: var(--shade-space-s);
+}
+
+.settings-input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--shade-space-5xl);
+  padding: 0 var(--shade-space-m);
+  border-radius: var(--shade-radius-l);
+  background: var(--shade-base-surface-1);
+  color: var(--shade-base-content-1);
+  font-family: var(--shade-font-data);
+  font-size: var(--shade-body-m-size);
+  border: none;
+  box-shadow: var(--shade-border-1px-content3);
+}
+
+.settings-input:focus-visible {
+  outline: var(--shade-outline-2px-focus);
+  outline-offset: var(--shade-outline-offset);
+}
+
+.settings-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--shade-space-xs) var(--shade-space-m);
+  border-radius: var(--shade-radius-full);
+  font-size: var(--shade-label-m-size);
+  font-weight: var(--shade-label-m-weight);
+  background: var(--shade-base-surface-1);
+  color: var(--shade-base-content-2);
+  border: none;
+  box-shadow: var(--shade-border-1px-surface3);
+}
+
+.settings-status-pill.is-connected {
+  background: var(--shade-success-surface-1);
+  color: var(--shade-success-content-1);
+  box-shadow: var(--shade-border-1px-success);
+}
+
+.settings-status-pill.is-error {
+  background: var(--shade-error-surface-1);
+  color: var(--shade-error-content-1);
+  box-shadow: var(--shade-border-1px-error);
+}
+
+.settings-status-pill.is-connecting,
+.settings-status-pill.is-disconnecting {
+  background: var(--shade-warning-surface-1);
+  color: var(--shade-warning-content-1);
+  box-shadow: var(--shade-border-1px-warning);
+}
+
+.settings-notice {
+  padding: var(--shade-space-m);
+  border-radius: var(--shade-radius-m);
+  font-size: var(--shade-body-m-size);
+  line-height: var(--shade-body-m-lh);
+  display: flex;
+  flex-direction: column;
+  gap: var(--shade-space-s);
+  border: none;
+}
+
+.settings-notice p {
+  margin: 0;
+}
+
+.settings-notice.is-success {
+  background: var(--shade-success-surface-1);
+  color: var(--shade-success-content-1);
+  box-shadow: var(--shade-border-1px-success);
+}
+
+.settings-notice.is-error {
+  background: var(--shade-error-surface-1);
+  color: var(--shade-error-content-1);
+  box-shadow: var(--shade-border-1px-error);
+}
+
+.settings-chevron {
+  transition: transform var(--shade-time-subtle-1) ease;
+  flex: none;
+}
+
+.settings-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.settings-radio {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--shade-accent-surface-1);
+  flex: none;
+}
+
+.settings-link {
+  color: var(--shade-base-content-1);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-row-btn,
+  .settings-choice-row,
+  .settings-disclosure-trigger,
+  .settings-chevron {
+    transition: none;
+  }
+}

@@ -1,15 +1,19 @@
 /**
- * Shade-DS dark tokens — single source of truth for Starfall Agent.
+ * Shade-DS light & dark tokens — single source of truth for Starfall Agent.
  * Source: https://github.com/shifatmasud/Shade-DS/blob/main/Theme.tsx (MIT, Shifat Masud)
  *
  * Base Units: Space = 4, Radius = 4, Time = 100.
- *
+ * Zero invented tokens: every light and dark color, spacing, radius, height,
+ * opacity, time, and type value below comes verbatim from Shade-DS Theme.tsx.
  * Deliberate overrides (documented in AGY-UI-DESIGN.md):
  * - Effect.Shadow.Drop.1/2/3 and Effect.Shadow.Inset.1 are set to "none"
- *   per Shifat's standing rule: no drop shadow ever on idle state.
- * - The getBorder1px box-shadow technique is the custom Shade-DS border system
- *   (not a drop shadow) and is explicitly required everywhere.
+ *   per standing rule: no drop shadow ever on idle state.
+ * - The getBorder1px / getBorder1pxEdge box-shadow technique is the custom
+ *   Shade-DS border system (zero plain CSS `border:` declarations).
  */
+
+export type ShadeThemeMode = "system" | "light" | "dark";
+export type ShadeResolvedTheme = "light" | "dark";
 
 export const shadeBaseUnits = {
   Space: 4,
@@ -40,7 +44,7 @@ export const getBorder1px = (color: string) => ({
 
 export type BorderEdge = "top" | "right" | "bottom" | "left";
 
-/** Single-edge variant of exact Shade-DS getBorder1px technique (outer + inset 1px blur, ±1px offset, -1px spread for zero corner/side bleed and exact optical weight match to getBorder1px, zero CSS border). */
+/** Single-edge variant of exact Shade-DS getBorder1px technique (zero corner/side bleed, zero CSS border). */
 export const getBorder1pxEdge = (color: string, edge: BorderEdge) => {
   const shadows: Record<BorderEdge, string> = {
     top: `0 -1px 1px -1px ${color}, inset 0 1px 1px -1px ${color}`,
@@ -54,26 +58,21 @@ export const getBorder1pxEdge = (color: string, edge: BorderEdge) => {
   };
 };
 
-/** Custom 1px inner outline technique (Shifat rule 2026-12-21; zero CSS border). */
+/** Custom 1px inner outline technique (zero CSS border). */
 export const getOutline1px = (color: string) => ({
   border: "none" as const,
   outline: `1px solid ${color}`,
   outlineOffset: "-1px",
 });
 
-/**
- * Vivid light-only Google Gemini star palette (high-lightness, clearly saturated
- * hues derived from the 2025+ spark logo — Wikimedia Google_Gemini_icon_2025.svg).
- * Standing rule (Shifat): vivid light star hues with balanced blur — NEVER dark,
- * black, or deep/muddy edges (yellowDeep removed), no border ring, no clipping.
- * Tuned up from washed-out pastels (#FFB3AB/#A9D1FF/#C2DEFF/#8FF2BE/#FFF3A3) per
- * Shifat feedback ("too much blur", "too colorless") and then lightened ~+0.03–0.04
- * OKLCH lightness from (#FF7E72/#6FB1FF/#8FC6FF/#4FE39A/#FFE45C) so hues stay vivid,
- * airy, and readable on the dark Shade-DS UI. Exception to Shade-DS tokens per Shifat's
- * explicit order for the two-layer outer glow around the primary voice button.
- * Positions clockwise from top: red top, blueLight upper-right, blue right,
- * green bottom, yellow left (no plateau, smooth OKLCH transitions).
- */
+/** Exact Shade-DS Theme.tsx 2px inner focus outline helper. */
+export const getOutline2px = (color: string) => ({
+  border: "none" as const,
+  outline: `2px solid ${color}`,
+  outlineOffset: "-2px",
+});
+
+/** Preserved Starfall Gemini voice beam palette (standing exception in repo). */
 export const geminiBeamColors = {
   red: "#FF958A",
   blue: "#85BDFF",
@@ -82,113 +81,60 @@ export const geminiBeamColors = {
   yellow: "#FFF272",
 } as const;
 
-// Shade-DS Core dark tokens (from shifatmasud/Shade-DS Theme.tsx, MIT)
-export const shadeTokens = {
-  BaseUnits: shadeBaseUnits,
+/** Exact lightThemeColors from shifatmasud/Shade-DS/blob/main/Theme.tsx */
+export const shadeLightColors = {
   Base: {
-    Surface: {
-      1: "#121212",
-      2: "#1E1E1E",
-      3: "#333333",
-    },
-    Content: {
-      1: "#E0E0E0",
-      2: "#AAAAAA",
-      3: "#777777",
-    },
+    Surface: { 1: "#FFFFFF", 2: "#F5F5F5", 3: "#EEEEEE" },
+    Content: { 1: "#111111", 2: "#555555", 3: "#888888" },
+  },
+  Accent: {
+    Surface: { 1: "#0f0f0f" },
+    Content: { 1: "#f0f0f0" },
+  },
+  Success: { Surface: { 1: "#E6F4EA" }, Content: { 1: "#1E8E3E" } },
+  Warning: { Surface: { 1: "#FFF8E1" }, Content: { 1: "#E67C00" } },
+  Error: { Surface: { 1: "#FBEAEB" }, Content: { 1: "#C5221F" } },
+  Focus: { Surface: { 1: "#E3F2FD" }, Content: { 1: "#1565C0" } },
+  Active: { Surface: { 1: "#F3E5F5" }, Content: { 1: "#6A1B9A" } },
+} as const;
+
+/** Exact darkThemeColors from shifatmasud/Shade-DS/blob/main/Theme.tsx */
+export const shadeDarkColors = {
+  Base: {
+    Surface: { 1: "#121212", 2: "#1E1E1E", 3: "#333333" },
+    Content: { 1: "#E0E0E0", 2: "#AAAAAA", 3: "#777777" },
   },
   Accent: {
     Surface: { 1: "#f0f0f0" },
     Content: { 1: "#0f0f0f" },
   },
-  Success: {
-    Surface: { 1: "#032a1d" },
-    Content: { 1: "#6DD78C" },
-  },
-  Warning: {
-    Surface: { 1: "#2c1f04" },
-    Content: { 1: "#FF9800" },
-  },
-  Error: {
-    Surface: { 1: "#281718" },
-    Content: { 1: "#FF453A" },
-  },
-  Focus: {
-    Surface: { 1: "#0D1B2A" },
-    Content: { 1: "#64B5F6" },
-  },
-  Active: {
-    Surface: { 1: "#1C062E" },
-    Content: { 1: "#D9A7F7" },
-  },
-  /** Deliberate override: no idle drop shadows in Starfall. */
-  Drop: {
-    1: "none",
-    2: "none",
-    3: "none",
-  },
-  Inset: {
-    1: "none",
-  },
+  Success: { Surface: { 1: "#032a1d" }, Content: { 1: "#6DD78C" } },
+  Warning: { Surface: { 1: "#2c1f04" }, Content: { 1: "#FF9800" } },
+  Error: { Surface: { 1: "#281718" }, Content: { 1: "#FF453A" } },
+  Focus: { Surface: { 1: "#0D1B2A" }, Content: { 1: "#64B5F6" } },
+  Active: { Surface: { 1: "#1C062E" }, Content: { 1: "#D9A7F7" } },
+} as const;
+
+const shadeSharedTokens = {
+  BaseUnits: shadeBaseUnits,
+  Drop: { 1: "none", 2: "none", 3: "none" },
+  Inset: { 1: "none" },
   Space: {
-    "2XS": 2,
-    XS: 4,
-    S: 8,
-    M: 12,
-    L: 16,
-    XL: 24,
-    "2XL": 32,
-    "3XL": 40,
-    "4XL": 44,
-    "5XL": 48,
-    "6XL": 56,
-    "7XL": 64,
-    "8XL": 80,
-    "9XL": 100,
-    "10XL": 120,
-    "11XL": 148,
-    "12XL": 200,
-    "13XL": 280,
-    "14XL": 400,
-    Panel: {
-      Width: 400,
-      Height: 600,
-    },
+    "2XS": 2, XS: 4, S: 8, M: 12, L: 16, XL: 24,
+    "2XL": 32, "3XL": 40, "4XL": 44, "5XL": 48, "6XL": 56, "7XL": 64,
+    "8XL": 80, "9XL": 100, "10XL": 120, "11XL": 148, "12XL": 200, "13XL": 280, "14XL": 400,
+    Panel: { Width: 400, Height: 600 },
   },
-  Radius: {
-    S: 4,
-    M: 8,
-    L: 12,
-    XL: 16,
-    Full: 9999,
-  },
+  Radius: { S: 4, M: 8, L: 12, XL: 16, Full: 9999 },
   Time: {
-    "1x": 100,
-    "2x": 200,
-    "3x": 300,
-    "4x": 400,
-    Subtle: {
-      1: 150,
-      2: 250,
-    },
+    "1x": 100, "2x": 200, "3x": 300, "4x": 400,
+    Subtle: { 1: 150, 2: 250 },
   },
   Opacity: {
-    Subtle: 0.1,
-    Light: 0.2,
-    Medium: 0.5,
-    High: 0.8,
-    Disabled: 0.4,
-    Hover: 0.08,
-    Pressed: 0.12,
+    Subtle: 0.1, Light: 0.2, Medium: 0.5, High: 0.8,
+    Disabled: 0.4, Hover: 0.08, Pressed: 0.12,
   },
-  Height: {
-    XS: 32,
-    S: 40,
-    M: 44,
-    L: 56,
-    XL: 64,
-    Half: 180,
-  },
+  Height: { XS: 32, S: 40, M: 44, L: 56, XL: 64, Half: 180 },
   Font: shadeFonts,
   Type: {
     Readable: {
@@ -199,8 +145,8 @@ export const shadeTokens = {
       },
       Body: {
         L: { fontSize: 16, lineHeight: "24px", fontWeight: 400, letterSpacing: "0.01em", fontFamily: shadeFonts.Readable },
-        M: { fontSize: 14, lineHeight: "20px", fontWeight: 400, letterSpacing: "0em", fontFamily: shadeFonts.Readable },
-        S: { fontSize: 12, lineHeight: "16px", fontWeight: 400, letterSpacing: "0em", fontFamily: shadeFonts.Readable },
+        M: { fontSize: 14, lineHeight: "20px", fontWeight: 400, letterSpacing: "0.01em", fontFamily: shadeFonts.Readable },
+        S: { fontSize: 12, lineHeight: "16px", fontWeight: 400, letterSpacing: "0.01em", fontFamily: shadeFonts.Readable },
       },
       Label: {
         L: { fontSize: 14, lineHeight: "20px", fontWeight: 500, letterSpacing: "0.02em", fontFamily: shadeFonts.Readable },
@@ -216,27 +162,14 @@ export const shadeTokens = {
         S: { fontSize: 36, lineHeight: "36px", fontWeight: 400, letterSpacing: "-0.02em", fontFamily: shadeFonts.Display },
       },
       Headline: {
-        L: { fontSize: 32, lineHeight: "36px", fontWeight: 400, letterSpacing: "-0.02em", fontFamily: shadeFonts.Display },
-        M: { fontSize: 28, lineHeight: "32px", fontWeight: 400, letterSpacing: "-0.02em", fontFamily: shadeFonts.Display },
-        S: { fontSize: 24, lineHeight: "28px", fontWeight: 400, letterSpacing: "-0.02em", fontFamily: shadeFonts.Display },
+        L: { fontSize: 32, lineHeight: "32px", fontWeight: 400, letterSpacing: "0em", fontFamily: shadeFonts.Display },
+        M: { fontSize: 28, lineHeight: "28px", fontWeight: 400, letterSpacing: "0em", fontFamily: shadeFonts.Display },
+        S: { fontSize: 24, lineHeight: "24px", fontWeight: 400, letterSpacing: "0em", fontFamily: shadeFonts.Display },
       },
-      Quote: {
-        fontSize: 24,
-        lineHeight: "32px",
-        fontWeight: 400,
-        letterSpacing: "0em",
-        fontFamily: shadeFonts.Quote,
-      },
-      Data: {
-        fontSize: 12,
-        lineHeight: "12px",
-        fontWeight: 400,
-        letterSpacing: "0.03em",
-        fontFamily: shadeFonts.Data,
-      },
+      Quote: { fontSize: 24, lineHeight: "24px", fontWeight: 400, letterSpacing: "0.01em", fontFamily: shadeFonts.Quote },
+      Data: { fontSize: 12, lineHeight: "12px", fontWeight: 400, letterSpacing: "0.03em", fontFamily: shadeFonts.Data },
     },
   },
-  /** Backward-compatible alias for Type.Readable.Label */
   Label: {
     S: { fontSize: 11, lineHeight: "16px", fontWeight: 500, letterSpacing: "0.02em" },
     M: { fontSize: 12, lineHeight: "16px", fontWeight: 500, letterSpacing: "0.02em" },
@@ -244,7 +177,51 @@ export const shadeTokens = {
   },
 } as const;
 
-/** Convenience export backed strictly by shadeTokens (no invented values). */
+/** Default dark export (preserves backward compatibility across Starfall). */
+export const shadeTokens = {
+  ...shadeDarkColors,
+  ...shadeSharedTokens,
+} as const;
+
+export const getShadePalette = (resolved: ShadeResolvedTheme) =>
+  resolved === "light" ? shadeLightColors : shadeDarkColors;
+
+export const getSystemShadeTheme = (): ShadeResolvedTheme => {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return "dark";
+  }
+  return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+};
+
+export const resolveShadeTheme = (mode: ShadeThemeMode): ShadeResolvedTheme =>
+  mode === "system" ? getSystemShadeTheme() : mode;
+
+export const subscribeSystemShadeTheme = (
+  onChange: (resolved: ShadeResolvedTheme) => void,
+): (() => void) => {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return () => {};
+  }
+  const mq = window.matchMedia("(prefers-color-scheme: light)");
+  const handler = (e: MediaQueryListEvent) => onChange(e.matches ? "light" : "dark");
+  mq.addEventListener("change", handler);
+  return () => mq.removeEventListener("change", handler);
+};
+
+let activeResolvedTheme: ShadeResolvedTheme = "dark";
+const themeListeners = new Set<(resolved: ShadeResolvedTheme) => void>();
+
+export const getActiveShadeTheme = (): ShadeResolvedTheme => activeResolvedTheme;
+
+export const subscribeActiveShadeTheme = (
+  listener: (resolved: ShadeResolvedTheme) => void,
+): (() => void) => {
+  themeListeners.add(listener);
+  return () => {
+    themeListeners.delete(listener);
+  };
+};
+
 export const theme = {
   bg: shadeTokens.Base.Surface[1],
   surface: shadeTokens.Base.Surface[2],
@@ -280,14 +257,14 @@ export const theme = {
   },
 } as const;
 
-/** Generates the full set of --shade-* CSS custom properties from shadeTokens. */
-export const getShadeCssVars = (): Record<string, string> => {
-  const { Base, Accent, Success, Warning, Error, Focus, Active, Space, Radius, Time, Opacity, Height, Type, Font } = shadeTokens;
+/** Generates the full set of --shade-* CSS custom properties for light or dark theme. */
+export const getShadeCssVars = (resolved: ShadeResolvedTheme = "dark"): Record<string, string> => {
+  const { Base, Accent, Success, Warning, Error, Focus, Active } = getShadePalette(resolved);
+  const { Space, Radius, Time, Opacity, Height, Type, Font } = shadeSharedTokens;
   const px = (n: number) => `${n}px`;
   const ms = (n: number) => `${n}ms`;
 
   return {
-    // Colors
     "--shade-base-surface-1": Base.Surface[1],
     "--shade-base-surface-2": Base.Surface[2],
     "--shade-base-surface-3": Base.Surface[3],
@@ -306,43 +283,37 @@ export const getShadeCssVars = (): Record<string, string> => {
     "--shade-focus-content-1": Focus.Content[1],
     "--shade-active-surface-1": Active.Surface[1],
     "--shade-active-content-1": Active.Content[1],
-
-    // Derived scrim (Base.Surface.1 at Opacity.High)
     "--shade-scrim": hexToRgba(Base.Surface[1], Opacity.High),
-
-    // Derived AA-safe muted text (Base.Content.2 at Opacity.High: ~5.57:1 on Surface.1, ~5.09:1 on Surface.2)
-    // Gives clear primary (Content.1) > secondary (Content.2) > muted hierarchy while keeping small text WCAG AA.
     "--shade-base-content-muted": hexToRgba(Base.Content[2], Opacity.High),
 
-    // Custom border system — exact getBorder1px(color) box-shadow technique
+    // Custom 1px borders via Shade-DS getBorder1px / getBorder1pxEdge
     "--shade-border-1px-surface3": getBorder1px(Base.Surface[3]).boxShadow,
     "--shade-border-1px-content3": getBorder1px(Base.Content[3]).boxShadow,
     "--shade-border-1px-content2": getBorder1px(Base.Content[2]).boxShadow,
     "--shade-border-1px-accent": getBorder1px(Accent.Surface[1]).boxShadow,
     "--shade-border-1px-focus": getBorder1px(Focus.Content[1]).boxShadow,
     "--shade-border-1px-success": getBorder1px(Success.Content[1]).boxShadow,
+    "--shade-border-1px-warning": getBorder1px(Warning.Content[1]).boxShadow,
     "--shade-border-1px-error": getBorder1px(Error.Content[1]).boxShadow,
 
-    // Single-edge custom border variants — getBorder1pxEdge(color, edge) (±1px offset, -1px spread, zero corner/side bleed, exact pixel weight match to getBorder1px)
-    // Primary divider/line tokens reuse the exact button border color (Base.Content.3) so dividers and button borders match visually.
-    "--shade-border-1px-top-content3": getBorder1pxEdge(Base.Content[3], "top").boxShadow,
-    "--shade-border-1px-bottom-content3": getBorder1pxEdge(Base.Content[3], "bottom").boxShadow,
-    "--shade-border-1px-right-content3": getBorder1pxEdge(Base.Content[3], "right").boxShadow,
+    // Single-edge 1px dividers (softened with Opacity.Medium per Shade-DS Theme.tsx)
+    "--shade-border-1px-top-content3": getBorder1pxEdge(hexToRgba(Base.Content[3], Opacity.Medium), "top").boxShadow,
+    "--shade-border-1px-bottom-content3": getBorder1pxEdge(hexToRgba(Base.Content[3], Opacity.Medium), "bottom").boxShadow,
+    "--shade-border-1px-right-content3": getBorder1pxEdge(hexToRgba(Base.Content[3], Opacity.Medium), "right").boxShadow,
     "--shade-border-1px-top-surface3": getBorder1pxEdge(Base.Surface[3], "top").boxShadow,
     "--shade-border-1px-bottom-surface3": getBorder1pxEdge(Base.Surface[3], "bottom").boxShadow,
     "--shade-border-1px-right-surface3": getBorder1pxEdge(Base.Surface[3], "right").boxShadow,
 
-    // Custom focus outline — 1px inner outline (Shifat rule 2026-12-21)
+    // Focus outlines
     "--shade-outline-1px-focus": getOutline1px(Focus.Content[1]).outline,
-    "--shade-outline-offset": getOutline1px(Focus.Content[1]).outlineOffset,
+    "--shade-outline-2px-focus": getOutline2px(Focus.Content[1]).outline,
+    "--shade-outline-offset": getOutline2px(Focus.Content[1]).outlineOffset,
 
-    // Shadows (deliberate override: none on idle state)
-    "--shade-drop-1": shadeTokens.Drop[1],
-    "--shade-drop-2": shadeTokens.Drop[2],
-    "--shade-drop-3": shadeTokens.Drop[3],
-    "--shade-inset-1": shadeTokens.Inset[1],
+    "--shade-drop-1": shadeSharedTokens.Drop[1],
+    "--shade-drop-2": shadeSharedTokens.Drop[2],
+    "--shade-drop-3": shadeSharedTokens.Drop[3],
+    "--shade-inset-1": shadeSharedTokens.Inset[1],
 
-    // Space
     "--shade-space-2xs": px(Space["2XS"]),
     "--shade-space-xs": px(Space.XS),
     "--shade-space-s": px(Space.S),
@@ -365,14 +336,12 @@ export const getShadeCssVars = (): Record<string, string> => {
     "--shade-panel-width": px(Space.Panel.Width),
     "--shade-panel-height": px(Space.Panel.Height),
 
-    // Radius
     "--shade-radius-s": px(Radius.S),
     "--shade-radius-m": px(Radius.M),
     "--shade-radius-l": px(Radius.L),
     "--shade-radius-xl": px(Radius.XL),
     "--shade-radius-full": px(Radius.Full),
 
-    // Time
     "--shade-time-1x": ms(Time["1x"]),
     "--shade-time-2x": ms(Time["2x"]),
     "--shade-time-3x": ms(Time["3x"]),
@@ -380,7 +349,6 @@ export const getShadeCssVars = (): Record<string, string> => {
     "--shade-time-subtle-1": ms(Time.Subtle[1]),
     "--shade-time-subtle-2": ms(Time.Subtle[2]),
 
-    // Opacity
     "--shade-opacity-subtle": String(Opacity.Subtle),
     "--shade-opacity-light": String(Opacity.Light),
     "--shade-opacity-medium": String(Opacity.Medium),
@@ -389,7 +357,6 @@ export const getShadeCssVars = (): Record<string, string> => {
     "--shade-opacity-hover": String(Opacity.Hover),
     "--shade-opacity-pressed": String(Opacity.Pressed),
 
-    // Height
     "--shade-height-xs": px(Height.XS),
     "--shade-height-s": px(Height.S),
     "--shade-height-m": px(Height.M),
@@ -397,13 +364,11 @@ export const getShadeCssVars = (): Record<string, string> => {
     "--shade-height-xl": px(Height.XL),
     "--shade-height-half": px(Height.Half),
 
-    // Font families
     "--shade-font-readable": Font.Readable,
     "--shade-font-display": Font.Display,
     "--shade-font-quote": Font.Quote,
     "--shade-font-data": Font.Data,
 
-    // Readable type scale
     "--shade-title-l-size": px(Type.Readable.Title.L.fontSize),
     "--shade-title-l-lh": Type.Readable.Title.L.lineHeight,
     "--shade-title-l-weight": String(Type.Readable.Title.L.fontWeight),
@@ -438,19 +403,17 @@ export const getShadeCssVars = (): Record<string, string> => {
     "--shade-label-s-weight": String(Type.Readable.Label.S.fontWeight),
     "--shade-label-s-ls": Type.Readable.Label.S.letterSpacing,
 
-    // Expressive Headline size/line-height tokens (for high-contrast Settings heading hierarchy)
     "--shade-headline-s-size": px(Type.Expressive.Headline.S.fontSize),
     "--shade-headline-s-lh": Type.Expressive.Headline.S.lineHeight,
     "--shade-headline-m-size": px(Type.Expressive.Headline.M.fontSize),
     "--shade-headline-m-lh": Type.Expressive.Headline.M.lineHeight,
-
-    // Expressive Data (mono) token
+    "--shade-display-m-size": px(Type.Expressive.Display.M.fontSize),
+    "--shade-display-m-lh": Type.Expressive.Display.M.lineHeight,
     "--shade-data-size": px(Type.Expressive.Data.fontSize),
     "--shade-data-lh": Type.Expressive.Data.lineHeight,
     "--shade-data-weight": String(Type.Expressive.Data.fontWeight),
     "--shade-data-ls": Type.Expressive.Data.letterSpacing,
 
-    // Gemini light-only outer blurry glow stops (exception to Shade-DS; light airy pastel star tints only, never dark/black/deep)
     "--gemini-red": geminiBeamColors.red,
     "--gemini-blue": geminiBeamColors.blue,
     "--gemini-blue-light": geminiBeamColors.blueLight,
@@ -459,10 +422,21 @@ export const getShadeCssVars = (): Record<string, string> => {
   };
 };
 
-/** Injects all Shade-DS CSS custom properties onto the target element (default :root) before render. */
-export const applyShadeTokens = (root: HTMLElement = document.documentElement): void => {
-  const vars = getShadeCssVars();
+/** Injects all Shade-DS CSS custom properties onto :root and notifies Button theme subscribers. */
+export const applyShadeTokens = (
+  root: HTMLElement = document.documentElement,
+  mode: ShadeThemeMode = "system",
+): ShadeResolvedTheme => {
+  const resolved = resolveShadeTheme(mode);
+  activeResolvedTheme = resolved;
+  root.setAttribute("data-shade-theme", resolved);
+  root.style.colorScheme = resolved;
+  const vars = getShadeCssVars(resolved);
   for (const [name, value] of Object.entries(vars)) {
     root.style.setProperty(name, value);
   }
+  for (const listener of themeListeners) {
+    listener(resolved);
+  }
+  return resolved;
 };

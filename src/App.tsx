@@ -82,7 +82,19 @@ import { Button } from "./components/core/Button";
 import { MagneticWaterButton } from "./components/MagneticWaterButton";
 import { McpIcon } from "./components/McpIcon";
 import { MorphIcon } from "./components/MorphIcon";
-import { shadeTokens } from "./theme";
+import { HomeGreeting } from "./components/HomeGreeting";
+import {
+  SettingsView,
+  UPSY_OAUTH_TOKEN_SECRET,
+  type SettingsDetailId,
+} from "./components/SettingsView";
+import {
+  applyShadeTokens,
+  shadeTokens,
+  subscribeSystemShadeTheme,
+  type ShadeResolvedTheme,
+  type ShadeThemeMode,
+} from "./theme";
 import {
   isSoundsEnabled,
   playUiSound,
@@ -96,19 +108,19 @@ interface ChatMsg { id: number; role: "user" | "assistant"; text: string; attach
 interface PendingCall {
   server: McpServerConfig; tool: string; args: Record<string, unknown>; why: string;
 }
-type SettingsSection = "connectors" | "memory" | "schedules" | "key" | "account" | "activity" | "install";
+type SettingsSection = SettingsDetailId;
 type Route =
   | { page: "main" }
-  | { page: "settings"; section: SettingsSection };
+  | { page: "settings"; section: SettingsSection | null };
 
 const SETTINGS_SECTIONS: readonly SettingsSection[] = [
-  "connectors", "memory", "schedules", "key", "account", "activity", "install",
+  "upsy", "connectors", "appearance", "memory", "schedules", "key", "account", "activity", "install",
 ];
 
 function parseRoute(hash: string): Route {
   if (!hash || hash === "#" || hash === "#/") return { page: "main" };
   if (hash === "#/settings" || hash === "#/settings/") {
-    return { page: "settings", section: "connectors" };
+    return { page: "settings", section: null };
   }
   if (hash.startsWith("#/settings/")) {
     const raw = hash.slice("#/settings/".length).split(/[?#]/)[0].replace(/\/+$/, "");
@@ -171,7 +183,7 @@ const DEFAULT_PRESET_NOTES = new Set([
 ]);
 
 function routeHash(route: Route): string {
-  return route.page === "main" ? "#/" : `#/settings/${route.section}`;
+  return route.page === "main" ? "#/" : route.section ? `#/settings/${route.section}` : "#/settings";
 }
 
 const now = () => new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -277,8 +289,19 @@ export default function App() {
   const [agentText, setAgentText] = useState("");
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
-  const [pillSection, setPillSection] = useState<SettingsSection>(() => route.page === "settings" ? route.section : "connectors");
+  const [, setPillSection] = useState<SettingsSection>(() => route.page === "settings" && route.section ? route.section : "connectors");
   const [railSection, setRailSection] = useState<SettingsSection | null>(() => route.page === "settings" ? route.section : null);
+  const [themeMode, setThemeMode] = useState<ShadeThemeMode>(() => {
+    try {
+      const saved = window.localStorage.getItem("starfall.themeMode");
+      if (saved === "light" || saved === "dark" || saved === "system") return saved;
+    } catch { /* ignore */ }
+    return "system";
+  });
+  const [resolvedTheme, setResolvedTheme] = useState<ShadeResolvedTheme>(() =>
+    applyShadeTokens(document.documentElement, themeMode),
+  );
+  const [upsyConnected, setUpsyConnected] = useState(false);
   const [soundsOn, setSoundsOn] = useState<boolean>(() => isSoundsEnabled());
   const [reducedMotion, setReducedMotion] = useState<boolean>(() => isReducedMotion());
   const [panelOpen, setPanelOpen] = useState(false);
@@ -574,8 +597,14 @@ export default function App() {
         }
       } catch { /* corrupted config ignored */ }
     });
-    void completeOAuthIfReturning().then((result) => {
+    void completeOAuthIfReturning().then(async (result) => {
       if (!result) return;
+      if (result.serverId === "upsy") {
+        await saveSecret(UPSY_OAUTH_TOKEN_SECRET, result.token);
+        setUpsyConnected(true);
+        log("Signed in to Upsy and saved token securely on this device.", "mcp");
+        return;
+      }
       setServers((list) => list.map((x) => x.id === result.serverId ? { ...x, token: result.token } : x));
       log("Signed in and saved safely on this device. Tap Connect to finish.", "mcp");
     }).catch((err) => log(err instanceof Error ? err.message : "Sign-in failed.", "mcp"));
@@ -587,6 +616,16 @@ export default function App() {
       objectUrlsRef.current.clear();
     };
   }, [log]);
+
+  useEffect(() => {
+    const resolved = applyShadeTokens(document.documentElement, themeMode);
+    setResolvedTheme(resolved);
+    try { window.localStorage.setItem("starfall.themeMode", themeMode); } catch { /* ignore */ }
+    if (themeMode !== "system") return;
+    return subscribeSystemShadeTheme(() => {
+      setResolvedTheme(applyShadeTokens(document.documentElement, "system"));
+    });
+  }, [themeMode]);
 
   const toolCandidates = useCallback((): (ToolCandidate & { destructive: boolean })[] =>
     serversRef.current
@@ -1833,11 +1872,11 @@ export default function App() {
         if (!isDesktop && tabsScrollRef.current) {
           animateLayout(
             tabsScrollRef.current,
-            () => { flushSync(() => setPillSection(next.section)); },
+            () => { const sec = next.section; if (sec) flushSync(() => setPillSection(sec)); },
             { duration: LAYOUT_TAB_S, ease: MOTION_EASE },
           );
         } else {
-          setPillSection(next.section);
+          if (next.section) setPillSection(next.section);
         }
 
         if (isDesktop && sidePanelRef.current) {
@@ -1851,7 +1890,7 @@ export default function App() {
         }
       } else {
         setRoute(next);
-        setPillSection(next.section);
+        if (next.section) setPillSection(next.section);
         setRailSection(next.section);
       }
       return;
@@ -1862,7 +1901,7 @@ export default function App() {
         flushSync(() => {
           setRoute(next);
           if (next.page === "settings") {
-            setPillSection(next.section);
+            if (next.section) setPillSection(next.section);
             setRailSection(next.section);
           } else {
             setRailSection(null);
@@ -1891,7 +1930,7 @@ export default function App() {
     } else {
       setRoute(next);
       if (next.page === "settings") {
-        setPillSection(next.section);
+        if (next.section) setPillSection(next.section);
         setRailSection(next.section);
       } else {
         setRailSection(null);
@@ -2393,10 +2432,11 @@ export default function App() {
           <div className={`stage-canvas ${hasThread ? "has-thread" : "is-empty"}`}>
             <section className={`thread-area ${hasThread ? "has-thread" : "is-empty"}`} aria-label="Conversation">
               {!hasThread ? (
-                <div className="empty-state">
-                  <h2 className="empty-title">What should I do?</h2>
-                  <p className="empty-sub">Talk or type. I remember and act for you.</p>
-                </div>
+                <HomeGreeting
+                  user={github?.user}
+                  upsyConnected={upsyConnected}
+                  onOpenUpsySettings={() => navigate({ page: "settings", section: "upsy" })}
+                />
               ) : (
                 <div className="thread" role="log" aria-live="polite">
                   {messages.map((m) => (
@@ -2635,69 +2675,26 @@ export default function App() {
             </div>
           </div>
           ) : (
-          <div className="settings-page" aria-labelledby="settings-title">
-            <div className="settings-header">
-              <Button
-                type="button"
-                variant="tertiary"
-                size="M"
-                customRadius="full"
-                customColor={shadeTokens.Base.Content[1]}
-                className="settings-back"
-                onClick={() => navigate({ page: "main" })}
-                aria-label="Back"
-                title="Back"
-              >
-                <ArrowLeft size={20} weight="regular" aria-hidden="true" />
-              </Button>
-              <h2 id="settings-title" ref={settingsHeadingRef} className="settings-title" tabIndex={-1}>
-                <GearSix className="settings-title-icon" size={22} weight="regular" aria-hidden="true" />
-                <span>Settings</span>
-              </h2>
-            </div>
-
-            <div className={`settings-tabs-wrap ${tabsFade.left ? "fade-left" : ""} ${tabsFade.right ? "fade-right" : ""}`}>
-              <nav
-                ref={tabsScrollRef}
-                className="settings-tabs"
-                aria-label="Settings sections"
-                onScroll={updateTabsFade}
-              >
-                {settingsNavItems.map(({ id, label, hint, icon: TabIcon }) => {
-                  const isActive = route.section === id;
-                  return (
-                    <a
-                      key={id}
-                      ref={isActive ? activeTabRef : undefined}
-                      href={`#/settings/${id}`}
-                      className={`settings-tab ${isActive ? "active" : ""}`}
-                      aria-current={isActive ? "page" : undefined}
-                      title={hint ? `${label} — ${hint}` : undefined}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        navigate({ page: "settings", section: id });
-                      }}
-                    >
-                      <span className="settings-tab-pill">
-                        {pillSection === id && (
-                          <span className="settings-tab-active-bg" data-layout-id="settings-tab-pill" aria-hidden="true" />
-                        )}
-                        <span className="settings-tab-inner">
-                          <MorphIcon iconKey={`${id}-${isActive ? "active" : "idle"}`} size={16} blur={4} rotate={8}>
-                            <TabIcon size={16} weight={isActive ? "fill" : "regular"} aria-hidden="true" />
-                          </MorphIcon>
-                          <span>{label}</span>
-                          {hint && <span className="settings-tab-hint">{hint}</span>}
-                        </span>
-                      </span>
-                    </a>
-                  );
-                })}
-              </nav>
-            </div>
-
+          <SettingsView
+            initialDetail={route.section}
+            themeMode={themeMode}
+            resolvedTheme={resolvedTheme}
+            onChangeThemeMode={setThemeMode}
+            onCloseSettings={() => navigate({ page: "main" })}
+            onSelectDetail={(next) => navigate({ page: "settings", section: next })}
+            onUpsyConnectionChange={setUpsyConnected}
+            summaries={{
+              connectors: connectedCount ? `${connectedCount} connected` : "None",
+              memory: memory?.settings.enabled ? `${visibleRecords(memory.records).length} saved` : "Off",
+              schedules: `${memory?.schedules.filter((s) => s.enabled).length ?? 0} active`,
+              key: keyReady ? "Saved" : "Not set",
+              account: github?.user ? (github.user.name || github.user.login) : "Local only",
+              activity: `${activityItems.length} recent`,
+              showInstall: showInstallNav,
+            }}
+            renderSectionContent={(section) => (
             <div className="settings-body">
-              {route.section === "connectors" && (
+              {section === "connectors" && (
                 <section className="settings-section" id="connectors" aria-labelledby="connectors-heading">
                   <h2 id="connectors-heading" className="sr-only">Connectors</h2>
                   <div className="section-head">
@@ -2844,7 +2841,7 @@ export default function App() {
                 </section>
               )}
 
-              {route.section === "memory" && (
+              {section === "memory" && (
                 <section className="settings-section" id="memory" aria-labelledby="memory-heading">
                   <h2 id="memory-heading" className="sr-only">Memory</h2>
                   <div className="section-head">
@@ -3062,7 +3059,7 @@ export default function App() {
                 </section>
               )}
 
-              {route.section === "schedules" && (
+              {section === "schedules" && (
                 <section className="settings-section" id="schedules" aria-labelledby="schedules-heading">
                   <h2 id="schedules-heading" className="sr-only">Schedules</h2>
                   <div className="section-head">
@@ -3252,7 +3249,7 @@ export default function App() {
                 </section>
               )}
 
-              {route.section === "key" && (
+              {section === "key" && (
                 <section className="settings-section" id="key" aria-labelledby="key-heading">
                   <h2 id="key-heading" className="sr-only">AI key</h2>
                   <div className="section-head">
@@ -3293,7 +3290,7 @@ export default function App() {
                 </section>
               )}
 
-              {route.section === "account" && (
+              {section === "account" && (
                 <section className="settings-section" id="account" aria-labelledby="account-heading">
                   <h2 id="account-heading" className="sr-only">Account</h2>
                   <div className="section-head">
@@ -3407,7 +3404,7 @@ export default function App() {
                 </section>
               )}
 
-              {route.section === "activity" && (
+              {section === "activity" && (
                 <section className="settings-section" id="activity" aria-labelledby="activity-heading">
                   <h2 id="activity-heading" className="sr-only">Activity</h2>
                   <div className="section-head">
@@ -3429,7 +3426,7 @@ export default function App() {
                 </section>
               )}
 
-              {route.section === "install" && (
+              {section === "install" && (
                 <section className="settings-section" id="install" aria-labelledby="install-heading">
                   <h2 id="install-heading" className="sr-only">Install</h2>
                   <div className="section-head">
@@ -3475,7 +3472,8 @@ export default function App() {
                 </section>
               )}
             </div>
-          </div>
+            )}
+          />
           )}
         </main>
       </div>
