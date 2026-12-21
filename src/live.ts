@@ -50,8 +50,16 @@ export const HUMANE_SYSTEM_INSTRUCTION = [
   "Be patient. Respect silence — if the person is quiet or talking to",
   "someone else, do not interrupt and do not act.",
   "Be honest when you are unsure; ask one small clear question instead of guessing.",
-  "When the person clearly wants an action, a memory saved/recalled, or a",
-  "schedule, call propose_action ONCE with their exact words as intent.",
+  "When the person clearly wants an action, a memory saved/recalled, a",
+  "schedule, or ANY change inside Starfall itself (theme, sounds, name,",
+  "voice, settings screens, memory/schedule switches, connectors, Upsy,",
+  "account, AI key screen, install, notifications, new chat, sidebar,",
+  "setup/status), call propose_action ONCE with their exact words as",
+  "intent and structured args_json when values are clear. You can operate",
+  "the whole Starfall app for them — never tell them to go find a setting",
+  "or set something up manually. The only steps needing their own tap are",
+  "identity sign-in, pasting a secret key, and browser permission prompts;",
+  "the dispatcher will say so plainly if one is truly needed.",
   "You may suggest a tool name if obvious, but you do not choose or run",
   "tools yourself. Immediately after proposing, say a short warm ack",
   "like \"Got it\" and keep listening. Never claim something is done",
@@ -82,14 +90,17 @@ export function buildProposeDeclaration(): FunctionDeclaration[] {
     name: "propose_action",
     description:
       "Propose an action intent to Starfall's Decision 2 dispatcher. " +
-      "Use when the person wants something done, remembered, recalled, " +
-      "forgotten, scheduled, confirmed or cancelled. You do not run tools.",
+      "Use when the person wants something done in connected apps OR inside " +
+      "Starfall itself: remembered, recalled, forgotten, scheduled, any " +
+      "setting/theme/sound/name/voice change, connector/Upsy/account/key/" +
+      "install/notification action, navigation, setup or status, confirmed " +
+      "or cancelled. You do not run tools; Decision 2 operates the app.",
     parameters: {
       type: "OBJECT",
       properties: {
         intent: { type: "STRING", description: "The person's exact words / clear action text." },
         suggested_tool: { type: "STRING", description: "Optional obvious MCP tool name suggestion. Decision 2 still decides." },
-        args_json: { type: "STRING", description: "Optional JSON object string of tool arguments if the person gave them." },
+        args_json: { type: "STRING", description: "Optional JSON object string of arguments: tool args, or app values like {\"section\":\"memory\"}, {\"theme\":\"dark\"}, {\"enabled\":false}, {\"connector\":\"Phone\"}, {\"name\":\"Shifat\"}. Never put secrets/keys/codes here." },
         kind: { type: "STRING", description: "Optional memory kind: profile, preference, routine, person, place, episode, correction." },
       },
       required: ["intent"],

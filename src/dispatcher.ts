@@ -13,6 +13,7 @@
 // exception: local matcher, safe tools only, clearly announced.
 import { decide, type DecideResponse } from "./gemini";
 import type { ToolCandidate } from "./gemini";
+import { APP_TOOL_DESCRIPTIONS } from "./app-tools";
 
 export interface DispatchIntent {
   /** Person's words / action text. */
@@ -51,20 +52,9 @@ export interface DispatchDeps {
   onCycles: () => void;
 }
 
-const INTERNAL: Record<string, string> = {
-  internal_remember: "Save a durable fact to memory (remember that, my name is, I prefer)",
-  internal_recall: "Recall what Starfall remembers (what do you remember, do you remember)",
-  internal_forget: "Forget a remembered fact (forget that)",
-  internal_forget_everything: "Forget ALL memories (destructive, needs spoken confirm)",
-  internal_schedule: "Create a time/day/date or event schedule or reminder",
-  internal_schedules_list: "List schedules and next runs",
-  internal_schedule_cancel: "Cancel or pause a schedule",
-  internal_confirm: "Person confirms the pending risky action (yes, go ahead)",
-  internal_cancel: "Person cancels the pending/current action (stop, cancel, never mind)",
-  ask_confirm: "Intent is real but risky or unclear — ask the person to confirm first",
-  wait: "Wait — not enough information yet, ask one small question or do nothing yet",
-  do_nothing: "No action intended — conversation only",
-};
+// Full PWA catalog: memory/schedules + every settings/connector/account
+// control, so the LLM operates Starfall itself on demand (src/app-tools.ts).
+const INTERNAL: Record<string, string> = APP_TOOL_DESCRIPTIONS;
 
 export class Dispatcher {
   private generation = 0;
@@ -162,8 +152,10 @@ export class Dispatcher {
       this.emit(intent, "tool_started", `Working on: ${plannedLabel}`);
       const result = await this.deps.executeInternal(action, intent);
       if (gen !== this.generation) return { cancelled: true };
-      const msg = String(result.result ?? result.error ?? "Done.");
-      this.emit(intent, result.error ? "blocked" : "done", `${plannedLabel}: ${msg}`, msg);
+      const msg = String(result.result ?? result.message ?? result.error ?? "Done.");
+      this.emit(intent,
+        result.needs_confirmation ? "needs_confirm" : result.error ? "blocked" : "done",
+        `${plannedLabel}: ${msg}`, msg);
       return result;
     }
     const candidate = byId.get(action);

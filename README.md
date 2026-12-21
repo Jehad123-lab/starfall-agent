@@ -46,6 +46,16 @@ YOU SPEAK ──► GEMINI 4 LIVE (ears + mouth) ──► talks back, barge-in
   Decision 2 re-decides.
 - **Latency trail:** the activity feed timestamps heard → decided →
   tool started → done → spoken, so parallelism is visible, not claimed.
+- **Starfall operates itself:** Decision 2 also gets Starfall's own
+  internal tools (`src/app-tools.ts`) — every screen, theme, sounds,
+  name, voice, memory/schedule switch, connector and permission, Upsy,
+  account, AI-key screen, install and notifications. Say "make it dark",
+  "pause my phone connector", "connect Upsy", or "set everything up" and
+  it is done for you; saved connectors and Upsy reconnect automatically
+  on load, and memory + always-on schedules are on by default. Risky
+  changes ask for a spoken yes first. The only steps needing your own
+  tap are identity sign-in, pasting a secret key, and browser
+  permission prompts.
 - **Honest fallback:** if Decision 2 is unavailable, intent is queued
   and Starfall says so plainly. Risky tools never run on a guess.
   No-key demo mode uses a labelled local matcher, safe tools only.
