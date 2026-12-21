@@ -749,12 +749,12 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   justify-content: center;
   overflow: visible;
 }
-.mwb-svg-defs {
+/* Original Codrops DistortedButtonEffects .svg-filters CSS */
+.mwb-svg-filters {
   position: absolute;
-  width: 0;
-  height: 0;
-  pointer-events: none;
-  overflow: hidden;
+  visibility: hidden;
+  width: 1px;
+  height: 1px;
 }
 .mwb-mover {
   position: relative;
@@ -774,7 +774,6 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   justify-content: center;
   overflow: visible;
   isolation: isolate;
-  transition: transform var(--shade-time-1x) cubic-bezier(0.22, 1, 0.36, 1);
   /* Safe fallback stops (no plateau, vivid light hues, never dark/deep) for older WebViews */
   --mwb-gemini-stops:
     var(--gemini-red) 0deg,
@@ -827,19 +826,18 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   filter: blur(calc(var(--shade-space-s) + var(--shade-space-2xs)));
   opacity: var(--shade-opacity-medium);
 }
-@media (hover: hover) and (pointer: fine) {
-  .mwb-mover:has(.mwb-btn:not(:disabled):hover) .mwb-scale:not(.is-waving):not(.is-waving-a):not(.is-waving-b) {
-    transform: scale(1.03);
-  }
-}
-.mwb-mover:has(.mwb-btn:not(:disabled):active) .mwb-scale:not(.is-waving):not(.is-waving-a):not(.is-waving-b) {
-  transform: scale(0.94);
-}
-.mwb-scale.is-waving-a {
-  animation: mwb-scale-pulse-a calc(var(--shade-time-4x) + var(--shade-time-1x) / 2) ease-out;
-}
-.mwb-scale.is-waving-b {
-  animation: mwb-scale-pulse-b calc(var(--shade-time-4x) + var(--shade-time-1x) / 2) ease-out;
+/* Filtered button visual wrapper (disc + icon together; Gemini outer glow stays outside unfiltered).
+   Exact Codrops DistortedButtonEffects #09 transition timing (0.45s ease-out) and circular radius;
+   Starfall adaptation keeps 56px size, light white disc, dark icon, and no border ring. */
+.mwb-visual {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--shade-radius-full);
+  transition: all 0.45s ease-out;
 }
 @supports (background: conic-gradient(in oklch, red, blue)) {
   .mwb-scale::before,
@@ -866,29 +864,6 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 @keyframes mwb-glow-spin {
   to {
     transform: rotate(360deg);
-  }
-}
-/* Two identical pulse keyframes so alternating is-waving-a / is-waving-b restarts cleanly on rapid re-click */
-@keyframes mwb-scale-pulse-a {
-  0% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.12);
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-@keyframes mwb-scale-pulse-b {
-  0% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.12);
-  }
-  100% {
-    transform: scale(1);
   }
 }
 
@@ -1460,8 +1435,6 @@ select {
     transition: none !important;
     scroll-behavior: auto !important;
   }
-  .mwb-scale.is-waving-a,
-  .mwb-scale.is-waving-b,
   .mwb-scale::before,
   .mwb-scale::after {
     animation: none !important;

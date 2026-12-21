@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
+import { TweenLite } from "gsap";
+import ripplePng from "../assets/ripple.png";
 import { Button, type ButtonProps } from "./core/Button";
 import { shadeTokens } from "../theme";
 
@@ -7,103 +9,16 @@ export interface MagneticWaterButtonProps extends ButtonProps {
   proximityRadius?: number;
   /** Maximum magnetic translation in CSS px. */
   maxOffset?: number;
-  /** Total duration of the #09 feImage ripple displacement in ms. Defaults to 1400ms (snappy voice adaptation of original 5s/3s). */
-  waveDurationMs?: number;
 }
 
-interface WaveState {
-  key: number;
-  x: number;
-  y: number;
-  discSize: number;
-  uri: string;
-}
+type TweenInstance = ReturnType<typeof TweenLite.to>;
 
 const DEFAULT_PROXIMITY_RADIUS = 72;
 const DEFAULT_MAX_OFFSET = 6;
-// Snappy voice adaptation of Codrops #09 (original: 5s expand, 3s displacement scale -> 1400ms expand, 840ms displacement).
-const DEFAULT_WAVE_DURATION_MS = 1400;
-const RIPPLE_SCALE_RATIO = 3 / 5; // 840ms when waveDurationMs is 1400ms
-const RIPPLE_EXPANSION_RATIO = 600 / 80; // 7.5x disc size, matching original 600px / 80px button
-const RIPPLE_MAX_SCALE = 30;
-const RIPPLE_MAP_SIZE = 128;
-const SCALE_PULSE_DURATION_MS = shadeTokens.Time["4x"] + shadeTokens.Time["1x"] / 2; // 450ms (matches original 0.45s transition)
 const SPRING_STIFFNESS = 320;
 const SPRING_DAMPING = 24;
 const SPRING_MAX_STEP = 0.008;
 const LOCK_SCALE = { scale: 1, y: 0 } as const;
-
-const easeOutQuad = (t: number): number => 1 - (1 - t) * (1 - t);
-
-let cachedRippleDataUri: string | null = null;
-
-/**
- * Generates and caches a 128px concentric sine-ring radial displacement map
- * (PNG data URI, R = x disp, G = y disp, neutral 128, radial fade + feathered rim alpha).
- * No external ripple.png asset required.
- */
-function getRippleDataUri(): string | null {
-  if (cachedRippleDataUri !== null) return cachedRippleDataUri || null;
-  if (typeof document === "undefined") return null;
-
-  try {
-    const size = RIPPLE_MAP_SIZE;
-    const canvas = document.createElement("canvas");
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      cachedRippleDataUri = "";
-      return null;
-    }
-
-    const img = ctx.createImageData(size, size);
-    const data = img.data;
-    const half = (size - 1) / 2;
-    const maxR = size / 2;
-
-    for (let y = 0; y < size; y++) {
-      const dy = y - half;
-      for (let x = 0; x < size; x++) {
-        const dx = x - half;
-        const dist = Math.hypot(dx, dy);
-        const r = dist / maxR;
-        const i = (y * size + x) * 4;
-
-        if (r >= 1) {
-          data[i] = 128;
-          data[i + 1] = 128;
-          data[i + 2] = 128;
-          data[i + 3] = 0;
-          continue;
-        }
-
-        const ux = dist > 0 ? dx / dist : 0;
-        const uy = dist > 0 ? dy / dist : 0;
-        // 3 concentric sine cycles with smooth radial envelope fading to 0 at center and rim.
-        const wave = Math.sin(r * Math.PI * 6);
-        const envelope = Math.sin(Math.pow(r, 0.78) * Math.PI);
-        const disp = wave * envelope;
-
-        // Softly feather outer rim alpha for clean feComposite masking.
-        const edgeT = r <= 0.82 ? 0 : Math.min(1, (r - 0.82) / 0.18);
-        const edgeAlpha = 1 - edgeT * edgeT * (3 - 2 * edgeT);
-
-        data[i] = Math.max(0, Math.min(255, Math.round(128 + ux * disp * 127)));
-        data[i + 1] = Math.max(0, Math.min(255, Math.round(128 + uy * disp * 127)));
-        data[i + 2] = 128;
-        data[i + 3] = Math.round(edgeAlpha * 255);
-      }
-    }
-
-    ctx.putImageData(img, 0, 0);
-    cachedRippleDataUri = canvas.toDataURL("image/png");
-    return cachedRippleDataUri;
-  } catch {
-    cachedRippleDataUri = "";
-    return null;
-  }
-}
 
 function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState<boolean>(() => {
@@ -125,32 +40,30 @@ function useMediaQuery(query: string): boolean {
 
 /**
  * Primary circle wrapper for Shade-DS Button adding:
- * 1. Ripple click displacement (adapted from Codrops DistortedButtonEffects #09
- *    by Adrien Denat, ripple based on Blake Bowen; reimplemented with no TweenMax
- *    and no external ripple.png): ephemeral SVG feImage + feDisplacementMap +
- *    feComposite filter applied strictly to .mwb-disc (icon stays crisp).
- *    Click point is captured relative to .mwb-anchor (keyboard = center); feImage
- *    expands centered 0 -> 7.5x disc over 1400ms while displacement scale eases
- *    30 -> 0 over 840ms (3:5 ratio matching original 5s/3s). Paired with a 0.45s
- *    transform-only scale pulse (1 -> 1.12 -> 1) on .mwb-scale. Filter DOM & wave
- *    classes are removed as soon as finished (zero idle cost).
- * 2. Magnetic hover proximity: fine mouse pointers within proximityRadius gently
- *    pull the inner mover via rAF damped spring capped at maxOffset. Center is
- *    measured on the stationary anchor to avoid jitter loops or layout shifts.
- * 3. Outer blurry light glow: seamless two-layer vivid-light Gemini halo behind
- *    the disc (.mwb-scale::before wide 16px blur at -12px inset, .mwb-scale::after
- *    nearer 10px blur at -6px inset; explicit Shifat exception to no-idle-shadow
- *    for this button only). No border beam or ring. Uses ONLY light airy vivid
- *    Gemini star tints (never dark/black/deep edges; yellowDeep removed) blended
- *    smoothly in OKLCH with no plateaus or muddy midpoints. Lives inside
- *    .mwb-scale (isolation: isolate, overflow: visible) so magnetic pull and
- *    press/wave scaling carry the glow together unclipped while SVG ripple
- *    displacement stays isolated to .mwb-disc.
+ * 1. Exact Codrops DistortedButtonEffects #09 ripple click effect
+ *    (Adrien Denat; ripple based on Blake Bowen; TweenLite/GSAP by Jack Doyle/GreenSock;
+ *    Codrops/MIT license: integrate and build upon, do not redistribute as-is):
+ *    - SVG filter `filter-ripple-2` with original default filter region, exact chain
+ *      feImage (src/assets/ripple.png) -> feDisplacementMap (sRGB, R/G) ->
+ *      feComposite (in) -> feComposite (over SourceGraphic).
+ *    - Filter applied continuously to `.mwb-visual` (disc + icon together), matching
+ *      the original whole-button filter. Gemini outer glow stays outside unfiltered.
+ *    - Click-triggered TweenLite animation: 5s expansion (`-=300`, `600x600`) and
+ *      3s displacement scale (`30 -> 0`) with default GSAP ease and exact Firefox
+ *      +20 offset adjustment. Previous tweens are killed on rapid re-click (matching
+ *      TweenLite default overwrite behavior in the original) and on unmount.
+ * 2. Magnetic hover proximity (separate Starfall feature): fine mouse pointers within
+ *    proximityRadius gently pull the inner mover via rAF damped spring capped at maxOffset.
+ *    Center is measured on the stationary anchor to avoid jitter loops or layout shifts.
+ * 3. Outer blurry light glow (Starfall adaptation): seamless two-layer vivid-light Gemini
+ *    halo behind the button visual (.mwb-scale::before wide 16px blur at -12px inset,
+ *    .mwb-scale::after nearer 10px blur at -6px inset; explicit Shifat exception to
+ *    no-idle-shadow for this button only). Kept outside `.mwb-visual` so it stays
+ *    unfiltered and unclipped while magnetic pull carries everything together.
  */
 export const MagneticWaterButton = React.forwardRef<HTMLButtonElement, MagneticWaterButtonProps>(({
   proximityRadius = DEFAULT_PROXIMITY_RADIUS,
   maxOffset = DEFAULT_MAX_OFFSET,
-  waveDurationMs = DEFAULT_WAVE_DURATION_MS,
   className,
   disabled = false,
   onClick,
@@ -160,147 +73,49 @@ export const MagneticWaterButton = React.forwardRef<HTMLButtonElement, MagneticW
   ...rest
 }, ref) => {
   const rawId = useId();
-  const filterId = `mwb-ripple-${rawId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const idSuffix = rawId.replace(/[^a-zA-Z0-9_-]/g, "");
+  const filterId = idSuffix ? `filter-ripple-2-${idSuffix}` : "filter-ripple-2";
 
   const anchorRef = useRef<HTMLSpanElement>(null);
   const moverRef = useRef<HTMLSpanElement>(null);
-  const scaleRef = useRef<HTMLSpanElement>(null);
-  const discRef = useRef<HTMLSpanElement>(null);
+  const visualRef = useRef<HTMLSpanElement>(null);
   const feImageRef = useRef<SVGFEImageElement>(null);
   const dispRef = useRef<SVGFEDisplacementMapElement>(null);
-
-  const waveSeqRef = useRef(0);
-  const pointerWaveActiveRef = useRef(false);
-  const keyWaveActiveRef = useRef(false);
-  const lastKeyUpAtRef = useRef(0);
-  const [wave, setWave] = useState<WaveState | null>(null);
+  const rippleTweensRef = useRef<{ feImage: TweenInstance | null; dm: TweenInstance | null }>({
+    feImage: null,
+    dm: null,
+  });
 
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const finePointer = useMediaQuery("(pointer: fine)");
+  const rippleEnabled = !disabled && !reducedMotion;
 
-  const triggerWave = useCallback((clientX?: number, clientY?: number) => {
-    if (disabled || reducedMotion) return;
-    const uri = getRippleDataUri();
-    if (!uri) return;
+  const killRippleTweens = useCallback(() => {
+    rippleTweensRef.current.feImage?.kill();
+    rippleTweensRef.current.dm?.kill();
+    rippleTweensRef.current.feImage = null;
+    rippleTweensRef.current.dm = null;
+  }, []);
 
-    const anchor = anchorRef.current;
-    const fallbackSize = shadeTokens.Height.L;
-    let discSize: number = fallbackSize;
-    let x: number = fallbackSize / 2;
-    let y: number = fallbackSize / 2;
+  // Cleanup active GSAP tweens on unmount.
+  useEffect(() => () => killRippleTweens(), [killRippleTweens]);
 
-    if (anchor) {
-      const rect = anchor.getBoundingClientRect();
-      discSize = rect.width > 0 ? rect.width : fallbackSize;
-      const height = rect.height > 0 ? rect.height : fallbackSize;
-      if (typeof clientX === "number" && typeof clientY === "number") {
-        x = Math.max(0, Math.min(discSize, clientX - rect.left));
-        y = Math.max(0, Math.min(height, clientY - rect.top));
-      } else {
-        x = discSize / 2;
-        y = height / 2;
-      }
-    }
-
-    const seq = ++waveSeqRef.current;
-    setWave({ key: seq, x, y, discSize, uri });
-  }, [disabled, reducedMotion]);
-
-  // Ephemeral Codrops #09 feImage ripple displacement — mounted only during active click (~1400ms).
+  // Reset filter attributes and stop tweens if disabled or reduced motion turns on.
   useEffect(() => {
-    if (!wave) {
-      if (discRef.current) discRef.current.style.filter = "";
-      if (scaleRef.current) {
-        scaleRef.current.classList.remove("is-waving", "is-waving-a", "is-waving-b");
+    if (!rippleEnabled) {
+      killRippleTweens();
+      const turb = feImageRef.current;
+      if (turb) {
+        turb.setAttribute("x", "30");
+        turb.setAttribute("y", "20");
+        turb.setAttribute("width", "0");
+        turb.setAttribute("height", "0");
       }
-      return;
+      if (dispRef.current) {
+        dispRef.current.setAttribute("scale", "20");
+      }
     }
-    if (reducedMotion || disabled) {
-      if (discRef.current) discRef.current.style.filter = "";
-      if (scaleRef.current) {
-        scaleRef.current.classList.remove("is-waving", "is-waving-a", "is-waving-b");
-      }
-      setWave(null);
-      return;
-    }
-
-    const disc = discRef.current;
-    const scaleNode = scaleRef.current;
-    if (disc) disc.style.filter = `url(#${filterId})`;
-
-    // Restart scale pulse cleanly on rapid re-click by alternating identical keyframe classes.
-    const parityClass = wave.key % 2 === 0 ? "is-waving-a" : "is-waving-b";
-    if (scaleNode) {
-      scaleNode.classList.remove("is-waving", "is-waving-a", "is-waving-b");
-      scaleNode.classList.add("is-waving", parityClass);
-    }
-
-    const targetSize = wave.discSize * RIPPLE_EXPANSION_RATIO;
-    const scaleDuration = waveDurationMs * RIPPLE_SCALE_RATIO;
-    const pulseDuration = Math.min(SCALE_PULSE_DURATION_MS, waveDurationMs);
-
-    const initImg = feImageRef.current;
-    if (initImg) {
-      initImg.setAttribute("x", wave.x.toFixed(2));
-      initImg.setAttribute("y", wave.y.toFixed(2));
-      initImg.setAttribute("width", "0");
-      initImg.setAttribute("height", "0");
-    }
-    if (dispRef.current) {
-      dispRef.current.setAttribute("scale", String(RIPPLE_MAX_SCALE));
-    }
-
-    const start = performance.now();
-    let rafId = 0;
-    let pulseCleared = false;
-
-    const tick = (now: number) => {
-      const elapsed = now - start;
-      const t = Math.min(1, elapsed / waveDurationMs);
-      const img = feImageRef.current;
-      const disp = dispRef.current;
-
-      if (!pulseCleared && elapsed >= pulseDuration) {
-        pulseCleared = true;
-        if (scaleRef.current) {
-          scaleRef.current.classList.remove("is-waving", "is-waving-a", "is-waving-b");
-        }
-      }
-
-      if (t >= 1) {
-        if (disp) disp.setAttribute("scale", "0");
-        if (discRef.current) discRef.current.style.filter = "";
-        if (scaleRef.current) {
-          scaleRef.current.classList.remove("is-waving", "is-waving-a", "is-waving-b");
-        }
-        setWave(null);
-        return;
-      }
-
-      const expandSize = targetSize * easeOutQuad(t);
-      if (img) {
-        img.setAttribute("x", (wave.x - expandSize / 2).toFixed(2));
-        img.setAttribute("y", (wave.y - expandSize / 2).toFixed(2));
-        img.setAttribute("width", expandSize.toFixed(2));
-        img.setAttribute("height", expandSize.toFixed(2));
-      }
-
-      const ts = Math.min(1, elapsed / scaleDuration);
-      const dispScale = RIPPLE_MAX_SCALE * (1 - easeOutQuad(ts));
-      if (disp) disp.setAttribute("scale", dispScale.toFixed(2));
-
-      rafId = window.requestAnimationFrame(tick);
-    };
-
-    rafId = window.requestAnimationFrame(tick);
-    return () => {
-      if (rafId) window.cancelAnimationFrame(rafId);
-      if (discRef.current) discRef.current.style.filter = "";
-      if (scaleRef.current) {
-        scaleRef.current.classList.remove("is-waving", "is-waving-a", "is-waving-b");
-      }
-    };
-  }, [wave, filterId, waveDurationMs, reducedMotion, disabled]);
+  }, [rippleEnabled, killRippleTweens]);
 
   // Magnetic hover proximity — fine mouse pointers only, zero idle rAF loop.
   useEffect(() => {
@@ -412,124 +227,109 @@ export const MagneticWaterButton = React.forwardRef<HTMLButtonElement, MagneticW
     };
   }, [finePointer, reducedMotion, disabled, proximityRadius, maxOffset]);
 
-  const handlePointerDownCapture = (e: React.PointerEvent<HTMLSpanElement>) => {
-    if (disabled) return;
-    if (e.pointerType === "touch" || e.button === 0) {
-      pointerWaveActiveRef.current = true;
-      triggerWave(e.clientX, e.clientY);
-    }
-  };
-
-  const handlePointerCancelCapture = () => {
-    pointerWaveActiveRef.current = false;
-  };
-
-  const handleKeyDownCapture = (e: React.KeyboardEvent<HTMLSpanElement>) => {
-    if (disabled || e.repeat) return;
-    if (e.key === "Enter" || e.key === " ") {
-      keyWaveActiveRef.current = true;
-      triggerWave();
-    }
-  };
-
-  const handleKeyUpCapture = (e: React.KeyboardEvent<HTMLSpanElement>) => {
-    if (e.key === "Enter" || e.key === " ") {
-      // Space fires click immediately after keyup, so record the timestamp to avoid a double ripple.
-      lastKeyUpAtRef.current = performance.now();
-      keyWaveActiveRef.current = false;
-    }
-  };
-
   const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
-    if (!disabled) {
-      if (e.detail === 0) {
-        const recentKey =
-          keyWaveActiveRef.current ||
-          (lastKeyUpAtRef.current > 0 && performance.now() - lastKeyUpAtRef.current < 100);
-        keyWaveActiveRef.current = false;
-        lastKeyUpAtRef.current = 0;
-        if (!recentKey) triggerWave();
-      } else {
-        const fromPointer = pointerWaveActiveRef.current;
-        pointerWaveActiveRef.current = false;
-        if (!fromPointer) triggerWave(e.clientX, e.clientY);
+    if (rippleEnabled) {
+      const turb = feImageRef.current;
+      const dm = dispRef.current;
+      if (turb && dm) {
+        const refEl = visualRef.current ?? anchorRef.current;
+        const fallbackHalf = shadeTokens.Height.L / 2; // 28 for 56px button
+        let offsetX = fallbackHalf;
+        let offsetY = fallbackHalf;
+
+        if (refEl) {
+          const rect = refEl.getBoundingClientRect();
+          if (e.detail === 0) {
+            offsetX = rect.width > 0 ? rect.width / 2 : fallbackHalf;
+            offsetY = rect.height > 0 ? rect.height / 2 : fallbackHalf;
+          } else {
+            offsetX = e.clientX - rect.left;
+            offsetY = e.clientY - rect.top;
+          }
+        }
+
+        // Exact Codrops DistortedButtonEffects #09 click tween logic (initBt9).
+        const isFF =
+          typeof navigator !== "undefined" && !!navigator.userAgent.match(/firefox/i);
+        killRippleTweens();
+        TweenLite.set(turb, {
+          attr: {
+            x: isFF ? offsetX : offsetX + 20,
+            y: isFF ? offsetY : offsetY + 20,
+            width: 0,
+            height: 0,
+          },
+        });
+        rippleTweensRef.current.feImage = TweenLite.to(turb, 5, {
+          attr: { x: "-=300", y: "-=300", width: 600, height: 600 },
+        });
+        rippleTweensRef.current.dm = TweenLite.fromTo(
+          dm,
+          3,
+          { attr: { scale: 30 } },
+          { attr: { scale: 0 } },
+        );
       }
     }
     onClick?.(e);
   };
 
   return (
-    <span
-      ref={anchorRef}
-      className="mwb-anchor"
-      onPointerDownCapture={handlePointerDownCapture}
-      onPointerCancelCapture={handlePointerCancelCapture}
-      onKeyDownCapture={handleKeyDownCapture}
-      onKeyUpCapture={handleKeyUpCapture}
-    >
-      {wave && (
-        <svg
-          className="mwb-svg-defs"
-          width="0"
-          height="0"
-          aria-hidden="true"
-          focusable="false"
-        >
-          <defs>
-            <filter
-              id={filterId}
-              x="-75%"
-              y="-75%"
-              width="250%"
-              height="250%"
+    <span ref={anchorRef} className="mwb-anchor">
+      <svg className="mwb-svg-filters" aria-hidden="true" focusable="false">
+        <defs>
+          <filter id={filterId}>
+            <feImage
+              ref={feImageRef}
+              href={ripplePng}
+              x="30"
+              y="20"
+              width="0"
+              height="0"
+              result="ripple"
+            />
+            <feDisplacementMap
+              ref={dispRef}
+              xChannelSelector="R"
+              yChannelSelector="G"
               colorInterpolationFilters="sRGB"
-            >
-              <feImage
-                ref={feImageRef}
-                href={wave.uri}
-                x={wave.x}
-                y={wave.y}
-                width={0}
-                height={0}
-                result="ripple"
-                preserveAspectRatio="none"
-              />
-              <feDisplacementMap
-                ref={dispRef}
-                in="SourceGraphic"
-                in2="ripple"
-                scale={RIPPLE_MAX_SCALE}
-                xChannelSelector="R"
-                yChannelSelector="G"
-                result="dm"
-              />
-              <feComposite operator="in" in="dm" in2="ripple" />
-              <feComposite in2="SourceGraphic" />
-            </filter>
-          </defs>
-        </svg>
-      )}
+              in="SourceGraphic"
+              in2="ripple"
+              scale="20"
+              result="dm"
+            />
+            <feComposite operator="in" in2="ripple" />
+            <feComposite in2="SourceGraphic" />
+          </filter>
+        </defs>
+      </svg>
       <span ref={moverRef} className="mwb-mover">
-        <span ref={scaleRef} className="mwb-scale">
-          <span ref={discRef} className="mwb-disc" aria-hidden="true" />
-          <Button
-            ref={ref}
-            variant="tertiary"
-            size="L"
-            customRadius="full"
-            customColor={shadeTokens.Accent.Content[1]}
-            className={className ? `mwb-btn ${className}` : "mwb-btn"}
-            disabled={disabled}
-            whileHover={LOCK_SCALE}
-            whileTap={LOCK_SCALE}
-            animate={LOCK_SCALE}
-            onClick={handleClick}
-            onKeyDown={onKeyDown}
-            onKeyUp={onKeyUp}
-            {...rest}
+        <span className="mwb-scale">
+          <span
+            ref={visualRef}
+            className="mwb-visual"
+            style={rippleEnabled ? { filter: `url(#${filterId})` } : undefined}
           >
-            {children}
-          </Button>
+            <span className="mwb-disc" aria-hidden="true" />
+            <Button
+              ref={ref}
+              variant="tertiary"
+              size="L"
+              customRadius="full"
+              customColor={shadeTokens.Accent.Content[1]}
+              className={className ? `mwb-btn ${className}` : "mwb-btn"}
+              disabled={disabled}
+              whileHover={LOCK_SCALE}
+              whileTap={LOCK_SCALE}
+              animate={LOCK_SCALE}
+              onClick={handleClick}
+              onKeyDown={onKeyDown}
+              onKeyUp={onKeyUp}
+              {...rest}
+            >
+              {children}
+            </Button>
+          </span>
         </span>
       </span>
     </span>
