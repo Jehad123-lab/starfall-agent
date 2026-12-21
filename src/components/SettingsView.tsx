@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
-import { animateLayout, animateView } from "framer-motion/dom";
-import { flushSync } from "react-dom";
+import { animateLayout } from "framer-motion/dom";
 import { useReducedMotion } from "framer-motion";
 import { ArrowLeft } from "@phosphor-icons/react/dist/csr/ArrowLeft";
 import { Brain } from "@phosphor-icons/react/dist/csr/Brain";
@@ -97,16 +96,14 @@ export function SettingsView({
   renderSectionContent,
 }: SettingsViewProps) {
   const reducedMotion = useReducedMotion();
-  const [detail, setDetail] = useState<SettingsDetailId | null>(initialDetail);
+  // Detail is controlled by the route (initialDetail prop). App owns the ONE
+  // animateView for every route change; a second animateView here used to
+  // interrupt/skip the first, so drill-in transitions rendered instant.
+  const detail = initialDetail;
   const lastRowIdRef = useRef<SettingsDetailId | null>(initialDetail);
   const rowRefs = useRef<Partial<Record<SettingsDetailId, HTMLButtonElement | null>>>({});
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const disclosureScopeRef = useRef<HTMLDivElement | null>(null);
-
-  // Sync external deep-link changes
-  useEffect(() => {
-    setDetail(initialDetail);
-  }, [initialDetail]);
 
   // Upsy connection state
   const [upsyStatus, setUpsyStatus] = useState<UpsyStatus>("not_connected");
@@ -156,51 +153,17 @@ export function SettingsView({
     };
   }, [onUpsyConnectionChange]);
 
-  const runViewTransition = useCallback(
-    (update: () => void, direction: "forward" | "back") => {
-      const supportsVt =
-        !reducedMotion &&
-        typeof document !== "undefined" &&
-        typeof (document as Document & { startViewTransition?: unknown }).startViewTransition ===
-          "function";
-
-      if (!supportsVt) {
-        update();
-        return;
-      }
-      const dx = direction === "forward" ? 12 : -12;
-      // flushSync: async React update inside VT = snapshot mismatch jitter.
-      // Fade always paired with blur (3px, weak-phone cheap), matched timing.
-      void animateView(() => flushSync(update), { interrupt: "immediate" })
-        .old(
-          { opacity: [1, 0], filter: ["blur(0px)", "blur(2px)"], transform: ["translateX(0px)", `translateX(${-dx}px)`] },
-          { duration: shadeTokens.Time.Subtle[2] / 1000, ease: [0.22, 1, 0.36, 1] },
-        )
-        .new(
-          { opacity: [0, 1], filter: ["blur(2px)", "blur(0px)"], transform: [`translateX(${dx}px)`, "translateX(0px)"] },
-          { duration: shadeTokens.Time.Subtle[2] / 1000, ease: [0.22, 1, 0.36, 1] },
-        );
-    },
-    [reducedMotion],
-  );
-
   const openDetail = useCallback(
     (next: SettingsDetailId) => {
       lastRowIdRef.current = next;
-      runViewTransition(() => {
-        setDetail(next);
-        onSelectDetail(next);
-      }, "forward");
+      onSelectDetail(next);
     },
-    [onSelectDetail, runViewTransition],
+    [onSelectDetail],
   );
 
   const backToList = useCallback(() => {
-    runViewTransition(() => {
-      setDetail(null);
-      onSelectDetail(null);
-    }, "back");
-  }, [onSelectDetail, runViewTransition]);
+    onSelectDetail(null);
+  }, [onSelectDetail]);
 
   useEffect(() => {
     if (detail !== null) {

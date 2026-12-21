@@ -1553,7 +1553,8 @@ select {
   height: var(--shade-height-m);
   min-height: var(--shade-height-m);
   padding: var(--shade-space-s) var(--shade-space-l);
-  border-radius: var(--shade-radius-l);
+  /* Nested in XL card: concentric child radius, never parent radius. */
+  border-radius: var(--shade-radius-s);
   border: none;
   box-shadow: var(--shade-border-1px-content3);
   background: var(--shade-base-surface-1);

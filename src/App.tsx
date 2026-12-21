@@ -191,8 +191,8 @@ const argsKey = (args: Record<string, unknown>) =>
   JSON.stringify(Object.fromEntries(Object.entries(args).filter(([k]) => k !== "_starfall_confirmed").sort()));
 
 const MOTION_EASE = [0.22, 1, 0.36, 1] as const;
-const VIEW_OUT_S = shadeTokens.Time.Subtle[2] / 1000;
-const VIEW_IN_S = shadeTokens.Time.Subtle[2] / 1000; // matched out/in: mismatched durations read as jitter
+const VIEW_OUT_S = shadeTokens.Time["3x"] / 1000;
+const VIEW_IN_S = shadeTokens.Time["3x"] / 1000; // matched out/in: mismatched durations read as jitter
 const LAYOUT_S = shadeTokens.Time["2x"] / 1000;
 const LAYOUT_TAB_S = shadeTokens.Time.Subtle[2] / 1000;
 
@@ -1856,75 +1856,13 @@ export default function App() {
     const isDesktop = typeof window !== "undefined"
       && Boolean(window.matchMedia?.("(min-width: 881px)").matches);
 
-    if (prev.page === "settings" && next.page === "settings") {
-      if (animate) {
-        animateView(() => {
-          flushSync(() => {
-            setRoute(next);
-            if (next.section) setPillSection(next.section);
-            setRailSection(next.section);
-          });
-        }, { interrupt: "immediate" })
-          .add(".settings-body")
-          .crop(false)
-          .group(false)
-          .old(
-            {
-              opacity: [1, 0],
-              filter: ["blur(0px)", "blur(2px)"],
-              transform: ["translateY(0px)", "translateY(4px)"],
-            },
-            { duration: VIEW_OUT_S, ease: MOTION_EASE },
-          )
-          .new(
-            {
-              opacity: [0, 1],
-              filter: ["blur(2px)", "blur(0px)"],
-              transform: ["translateY(6px)", "translateY(0px)"],
-            },
-            { duration: VIEW_IN_S, ease: MOTION_EASE },
-          );
-
-      } else {
-        setRoute(next);
-        if (next.section) setPillSection(next.section);
-        setRailSection(next.section);
-      }
-      return;
-    }
-
-    if (animate) {
-      const view = animateView(() => {
-        flushSync(() => {
-          setRoute(next);
-          if (next.page === "settings") {
-            if (next.section) setPillSection(next.section);
-            setRailSection(next.section);
-          } else {
-            setRailSection(null);
-          }
-        });
-      }, { interrupt: "immediate" })
-        .old(
-          {
-            opacity: [1, 0],
-            filter: ["blur(0px)", "blur(2px)"],
-            transform: ["translateY(0px)", "translateY(4px)"],
-          },
-          { duration: VIEW_OUT_S, ease: MOTION_EASE },
-        )
-        .new(
-          {
-            opacity: [0, 1],
-            filter: ["blur(2px)", "blur(0px)"],
-            transform: ["translateY(6px)", "translateY(0px)"],
-          },
-          { duration: VIEW_IN_S, ease: MOTION_EASE },
-        );
-      if (isDesktop) {
-        view.add(".rail").crop(false).group(false).layout({ duration: 0 });
-      }
-    } else {
+    // ONE animateView owns every route morph. Root cause of "instant
+    // transitions": .old()/.new() alone never opted the root layer in
+    // (Motion requires .layout() on the implicit root subject), and
+    // SettingsView started a second animateView for the same tap, which
+    // interrupted/skipped the first. Now: single transition, .layout()
+    // opt-in, matched timing, fade always paired with blur.
+    const applyRoute = () => {
       setRoute(next);
       if (next.page === "settings") {
         if (next.section) setPillSection(next.section);
@@ -1932,6 +1870,34 @@ export default function App() {
       } else {
         setRailSection(null);
       }
+    };
+    if (!animate) {
+      applyRoute();
+      return;
+    }
+    const forward =
+      next.page === "settings" && (prev.page !== "settings" || Boolean(next.section && !prev.section));
+    const dx = forward ? 12 : -12;
+    const view = animateView(() => flushSync(applyRoute), { interrupt: "immediate" })
+      .layout({ duration: VIEW_IN_S, ease: MOTION_EASE })
+      .old(
+        {
+          opacity: [1, 0],
+          filter: ["blur(0px)", "blur(2px)"],
+          transform: ["translateX(0px)", `translateX(${-dx}px)`],
+        },
+        { duration: VIEW_OUT_S, ease: MOTION_EASE },
+      )
+      .new(
+        {
+          opacity: [0, 1],
+          filter: ["blur(2px)", "blur(0px)"],
+          transform: [`translateX(${dx}px)`, "translateX(0px)"],
+        },
+        { duration: VIEW_IN_S, ease: MOTION_EASE },
+      );
+    if (isDesktop) {
+      view.add(".rail").crop(false).group(false).layout({ duration: 0 });
     }
   }, []);
 

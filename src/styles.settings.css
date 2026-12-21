@@ -82,7 +82,7 @@
   margin: 0;
   padding: 0;
   background: var(--shade-base-surface-2);
-  border-radius: var(--shade-radius-l);
+  border-radius: var(--shade-radius-xl);
   border: none;
   box-shadow: var(--shade-border-1px-content3);
   overflow: hidden;
@@ -102,7 +102,7 @@
 .settings-disclosure-trigger {
   width: 100%;
   min-height: var(--shade-space-6xl);
-  padding: var(--shade-space-m) var(--shade-space-l);
+  padding: var(--shade-space-m);
   border: none;
   background: transparent;
   color: var(--shade-base-content-1);
@@ -130,7 +130,9 @@
 
 .settings-row-lead {
   display: flex;
-  align-items: center;
+  /* Top-aligned: icon tile inset = Space M on both axes, so its corner
+     centre sits exactly on the parent card corner centre (concentric). */
+  align-items: flex-start;
   gap: var(--shade-space-m);
   min-width: 0;
   flex: 1;
@@ -139,7 +141,8 @@
 .settings-row-icon {
   width: var(--shade-space-2xl);
   height: var(--shade-space-2xl);
-  border-radius: var(--shade-radius-m);
+  /* Concentric child: Radius XL - Space M inset = Radius S. */
+  border-radius: var(--shade-radius-child-xl-m);
   background: var(--shade-base-surface-1);
   color: var(--shade-base-content-1);
   border: none;
@@ -172,6 +175,7 @@
 
 .settings-row-trail {
   display: inline-flex;
+  align-self: center;
   align-items: center;
   gap: var(--shade-space-s);
   color: var(--shade-base-content-2);
@@ -188,8 +192,8 @@
 
 .settings-card {
   background: var(--shade-base-surface-2);
-  border-radius: var(--shade-radius-l);
-  padding: var(--shade-space-l);
+  border-radius: var(--shade-radius-xl);
+  padding: var(--shade-space-m);
   border: none;
   box-shadow: var(--shade-border-1px-content3);
   display: flex;
@@ -204,7 +208,7 @@
 }
 
 .settings-disclosure-body {
-  padding: var(--shade-space-l);
+  padding: var(--shade-space-m);
   border: none;
   box-shadow: var(--shade-border-1px-top-content3);
   display: flex;
@@ -257,7 +261,8 @@
   min-width: 0;
   min-height: var(--shade-space-5xl);
   padding: 0 var(--shade-space-m);
-  border-radius: var(--shade-radius-l);
+  /* Concentric child of XL card at Space M inset. */
+  border-radius: var(--shade-radius-child-xl-m);
   background: var(--shade-base-surface-1);
   color: var(--shade-base-content-1);
   font-family: var(--shade-font-data);
@@ -305,7 +310,7 @@
 
 .settings-notice {
   padding: var(--shade-space-m);
-  border-radius: var(--shade-radius-m);
+  border-radius: var(--shade-radius-child-xl-m);
   font-size: var(--shade-body-m-size);
   line-height: var(--shade-body-m-lh);
   display: flex;
@@ -366,19 +371,19 @@
    --shade-radius-child-* = max(0, parent radius - padding) from theme.ts. */
 .settings-row-item:first-child .settings-row-btn,
 .settings-row-item:first-child .settings-choice-row {
-  border-radius: var(--shade-radius-l) var(--shade-radius-l) 0 0;
+  border-radius: var(--shade-radius-xl) var(--shade-radius-xl) 0 0;
 }
 .settings-row-item:last-child .settings-row-btn,
 .settings-row-item:last-child .settings-choice-row {
-  border-radius: 0 0 var(--shade-radius-l) var(--shade-radius-l);
+  border-radius: 0 0 var(--shade-radius-xl) var(--shade-radius-xl);
 }
 .settings-row-item:only-child .settings-row-btn,
 .settings-row-item:only-child .settings-choice-row {
-  border-radius: var(--shade-radius-l);
+  border-radius: var(--shade-radius-xl);
 }
 .settings-disclosure .settings-disclosure-trigger {
-  border-radius: var(--shade-radius-l) var(--shade-radius-l) 0 0;
+  border-radius: var(--shade-radius-xl) var(--shade-radius-xl) 0 0;
 }
 .settings-disclosure-body {
-  border-radius: 0 0 var(--shade-radius-l) var(--shade-radius-l);
+  border-radius: 0 0 var(--shade-radius-xl) var(--shade-radius-xl);
 }
