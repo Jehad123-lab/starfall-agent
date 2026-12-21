@@ -52,7 +52,7 @@ export const shadeTokens = {
     Content: { 1: "#6DD78C" },
   },
   Drop: {
-    1: "0 2px 4px rgba(0, 0, 0, 0.1)",
+    1: "none",
   },
   Space: {
     XS: 4,

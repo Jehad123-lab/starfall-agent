@@ -1985,6 +1985,7 @@ export default function App() {
       </aside>
 
       <div className={`app ${isSettings ? "is-settings" : ""}`}>
+        <h1 className="sr-only">Starfall Agent</h1>
         <header className="topbar">
           <div className="topbar-left">
             <Button
@@ -2003,9 +2004,6 @@ export default function App() {
             >
               <List size={20} weight="regular" aria-hidden="true" />
             </Button>
-            <div className="topbar-brand">
-              <h1 className="brand-name">Starfall Agent</h1>
-            </div>
           </div>
           {topStatusLabel && (
             <div className="topbar-right">

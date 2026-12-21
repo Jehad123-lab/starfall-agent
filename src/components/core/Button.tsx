@@ -76,7 +76,6 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
   React.useImperativeHandle(ref, () => localRef.current!);
 
   const [isSuccess, setIsSuccess] = React.useState(false);
-  const [showGlow, setShowGlow] = React.useState(false);
   const [isTouchPress, setIsTouchPress] = React.useState(false);
   const [isClicking, setIsClicking] = React.useState(false);
   const successTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -166,27 +165,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
   const resolvedFill = useResolvedMotionValue(isOutlineOrTertiary ? 'transparent' : customFill, fallbackBg);
   const resolvedColor = useResolvedMotionValue(customColor, fallbackColor);
 
-  const getButtonShadow = () => {
-    // Standardize to 2 layers to prevent transition "snapping"
-    const emptyShadow = '0 0 0 rgba(0,0,0,0)';
-    
-    // Maintain glow as long as showGlow is true OR isSuccess is true
-    if (isSuccess || showGlow) {
-      return `0 0 24px ${theme.Color.Success.Surface['1']}, 0 0 6px ${theme.Color.Success.Content['1']}`;
-    }
-
-    switch (variant) {
-      case 'primary':
-        return `${theme.effects['Effect.Shadow.Drop.1']}, ${emptyShadow}`;
-      case 'destructive':
-        return `0 0 1px 0px ${theme.Color.Error.Content['1']}, ${theme.effects['Effect.Shadow.Drop.1']}`;
-      case 'outline':
-      case 'secondary':
-      case 'tertiary':
-      default:
-        return `${emptyShadow}, ${emptyShadow}`;
-    }
-  };
+  const getButtonShadow = () => 'none';
 
   const getVariantStyles = () => {
     switch (variant) {
@@ -212,7 +191,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
         return {
           background: resolvedFill,
           color: resolvedColor,
-          border: 'none',
+          ...theme.border.getBorder1px(theme.Color.Error.Content['1']),
         };
       case 'tertiary':
       default:
@@ -277,8 +256,6 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
     }
     return iconProp;
   };
-
-  const handleSuccessComplete = React.useCallback(() => setShowGlow(true), []);
 
   const resolvedRadius =
     customRadius === undefined
@@ -379,8 +356,6 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
         label={successLabel}
         size={size}
         zIndex={10}
-        onComplete={handleSuccessComplete}
-        onExitComplete={() => setShowGlow(false)}
         parentRef={localRef}
       />
     </motion.button>

@@ -3,7 +3,7 @@
  * Mirrors darkThemeColors and rawTheme token shape/values from Shade-DS Theme.tsx (MIT, Shifat Masud),
  * backed by existing shadeTokens and getBorder1px from src/theme.ts.
  */
-import { getBorder1px, shadeTokens } from '../../../theme';
+import { shadeTokens } from '../../../theme';
 
 const px = (value: number) => `${value}px`;
 
@@ -35,15 +35,15 @@ const darkTheme = {
     },
   },
   effects: {
-    'Effect.Shadow.Drop.1': shadeTokens.Drop[1], // 0 2px 4px rgba(0, 0, 0, 0.1)
-    'Effect.Shadow.Drop.2': '0 4px 8px rgba(0,0,0,0.12)',
-    'Effect.Shadow.Drop.3': '0 8px 16px rgba(0,0,0,0.15)',
-    'Effect.Shadow.Inset.1': 'inset 0 1px 2px rgba(0,0,0,0.1)',
+    'Effect.Shadow.Drop.1': 'none',
+    'Effect.Shadow.Drop.2': 'none',
+    'Effect.Shadow.Drop.3': 'none',
+    'Effect.Shadow.Inset.1': 'none',
   },
   border: {
     getBorder1px: (color: string) => ({
-      border: 'none' as const,
-      boxShadow: getBorder1px(color),
+      border: `1px solid ${color}`,
+      boxShadow: 'none',
     }),
     getOutline2px: (color: string) => ({
       border: 'none' as const,
