@@ -8,12 +8,15 @@ import { motion, AnimatePresence, useReducedMotion, type MotionValue } from 'fra
 import { useHost, useHostEvents, useHostRect } from '../../../hooks/useHost';
 import { shadeTokens } from '../../../theme';
 
+// Calm hover (Shifat 2026-12-21 20:53 Dhaka): grow/shrink each moved one
+// Shade-DS Theme.tsx Time token calmer — Subtle[2] 250ms grow,
+// Subtle[1] 150ms shrink (was 150/100ms, felt too fast).
 const STATE_GROW_TRANSITION = {
-  duration: shadeTokens.Time.Subtle[1] / 1000,
+  duration: shadeTokens.Time.Subtle[2] / 1000,
   ease: [0.22, 1, 0.36, 1] as const,
 };
 const STATE_SHRINK_TRANSITION = {
-  duration: shadeTokens.Time['1x'] / 1000,
+  duration: shadeTokens.Time.Subtle[1] / 1000,
   ease: [0.4, 0, 1, 1] as const,
 };
 const FORCED_SPRING = { type: 'spring', stiffness: 600, damping: 34 } as const;
@@ -35,7 +38,7 @@ export interface StateLayerProps {
 }
 
 /**
- * 🔮 SMART STATE LAYER (Self-Aware Interactive Soul)
+ * ð® SMART STATE LAYER (Self-Aware Interactive Soul)
  */
 export default function StateLayer({
   color,
