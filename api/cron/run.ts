@@ -17,6 +17,7 @@ import {
 } from "../_cloud.js";
 import { decide } from "../../server/decide.js";
 import { freshUpsyAccess, migrateUpsy } from "../_upsy.js";
+import { isOwnerProfile } from "../_owner.js";
 
 /* ---- auth: Vercel cron secret OR GitHub Actions OIDC ---- */
 async function verifyGithubOidc(token: string): Promise<boolean> {
@@ -223,6 +224,10 @@ async function handler(req: Request): Promise<Response> {
   const profiles = await listProfiles();
   let due = 0; let ran = 0; const notes: string[] = [];
   for (const { vault, profile } of profiles) {
+    // Owner-quota isolation: cron spends the deployment owner's
+    // function/Blob quota, so only owner-stamped profiles run.
+    // Unstamped legacy profiles wait until the owner next syncs.
+    if (!isOwnerProfile(profile)) continue;
     if (!profile.enabled || profile.pauseAll) continue;
     const byokKey = profile.keyOvernight ? await decryptSecret(profile.byokEnc) : "";
     // Same server, same grant as the live app — refresh before running.
