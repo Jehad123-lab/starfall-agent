@@ -1,6 +1,7 @@
 // Prerenders the boot-loader rotation frames with Three.js WebGL2
-// (scripts/loader-frames-three.html: real extruded metallic PBR logo
-// reflecting Gemini glow lights, no backglow, horizontal rotation, no shadow, no AI
+// (scripts/loader-frames-three.html: real extruded metallic PBR logo,
+// neutral studio lights, real scanned metal PBR texture (ambientCG
+// Metal009 CC0), seamless, no backglow, horizontal rotation, no shadow, no AI
 // generation) and embeds the sprite sheet into
 // scripts/generate-loader.mjs so Vercel builds stay browser-free.
 // The app ships only the image — faster than the Three.js runtime
@@ -80,7 +81,8 @@ const wrapped = webp.toString('base64').match(/.{1,100}/g).map((s) => `  "${s}"`
 writeFileSync(join(root, 'scripts', 'generate-loader.mjs'), `// Generates public/loader-frames.webp at build time so the repo stays
 // text-only, same pattern as generate-og.mjs. Design: 36 prerendered
 // rotation frames (6x6 sprite sheet, 256px cells) of the real 3D
-// extruded translucent PBR glass iridescent Starfall logo, rendered
+// extruded neutral metallic Starfall logo (real scanned PBR texture,
+// ambientCG Metal009 CC0, neutral studio lights, seamless), rendered
 // with Three.js on WebGL2 — the app ships only this image, no
 // Three.js runtime on the load path. Source:
 // scripts/loader-frames-three.html; re-render with
