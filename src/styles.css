@@ -805,7 +805,14 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   height: var(--shade-height-l);
 }
 
-/* ---- Primary circle border-glow click + magnetic proximity + outer blurry light glow ---- */
+/* ---- Primary circle: existing-glow click feedback + magnetic proximity + outer blurry light glow ---- */
+/* Registered so the glow boost can transition smoothly; inherits into the
+   two existing halo pseudo-elements. No element is added on click. */
+@property --mwb-glow-boost {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
 .mwb-anchor {
   position: relative;
   flex: none;
@@ -834,6 +841,8 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   justify-content: center;
   overflow: visible;
   isolation: isolate;
+  --mwb-glow-boost: 0;
+  transition: --mwb-glow-boost var(--shade-time-subtle-1) cubic-bezier(0.22, 1, 0.36, 1);
   /* Safe fallback stops (no plateau, vivid light hues, never dark/deep) for older WebViews */
   --mwb-gemini-stops:
     var(--gemini-red) 0deg,
@@ -842,6 +851,11 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
     var(--gemini-green) 180deg,
     var(--gemini-yellow) 270deg,
     var(--gemini-red) 360deg;
+}
+/* Click feedback: the existing halos swell a touch while pressed, then
+   settle. Scale only — no new border/ring element, no fade, no blur anim. */
+.mwb-scale.is-pressing {
+  --mwb-glow-boost: 0.07;
 }
 @supports (color: color-mix(in oklch, red, blue)) {
   .mwb-scale {
@@ -896,20 +910,6 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   justify-content: center;
   border-radius: var(--shade-radius-full);
 }
-/* Border-glow click ring: Gemini conic gradient masked to a thin ring hugging
-   the disc edge; Motion expands it and returns (scale only, no fade/blur).
-   Absolute + pointer-events none, so parent size never changes. */
-.mwb-click-glow {
-  position: absolute;
-  inset: calc(-1 * var(--shade-space-2xs));
-  border-radius: var(--shade-radius-full);
-  background: conic-gradient(from 0deg, var(--mwb-gemini-stops));
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - var(--shade-space-s)), #000 calc(100% - var(--shade-space-s)));
-  mask: radial-gradient(farthest-side, transparent calc(100% - var(--shade-space-s)), #000 calc(100% - var(--shade-space-s)));
-  pointer-events: none;
-  z-index: 0;
-  opacity: var(--shade-opacity-high);
-}
 @supports (background: conic-gradient(in oklch, red, blue)) {
   .mwb-scale::before,
   .mwb-scale::after {
@@ -933,8 +933,11 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   z-index: 1;
 }
 @keyframes mwb-glow-spin {
+  from {
+    transform: rotate(0deg) scale(calc(1 + var(--mwb-glow-boost, 0)));
+  }
   to {
-    transform: rotate(360deg);
+    transform: rotate(360deg) scale(calc(1 + var(--mwb-glow-boost, 0)));
   }
 }
 

@@ -1,7 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { motion } from "framer-motion";
 import { Button, type ButtonProps } from "./core/Button";
-import { shadeTokens } from "../theme";
 
 export interface MagneticGlowButtonProps extends ButtonProps {
   proximityRadius?: number;
@@ -33,15 +31,21 @@ function useMediaQuery(query: string): boolean {
 
 /**
  * Primary circle wrapper for Shade-DS Button:
- * 1. Border-glow click (Shifat 2026-12-21: ripple felt off, border glow
- *    cleaner; ripple code saved in Shade-DS
- *    components/Core/sub-components/ClickRipple). On click a Gemini-gradient
- *    ring hugging the disc edge expands outward and returns (scale only;
- *    no fade/blur — blur-fade is page-morph only). Shade Time 4x, calm,
- *    parent size never changes (ring is absolute, pointer-events none).
+ * 1. Subtle click feedback from the EXISTING outer glow layers only
+ *    (Shifat 2026-12-21: no extra elements, no new borders on click).
+ *    Pressing gently scales the two idle Gemini halos up a touch and
+ *    releasing settles them back — nothing is spawned, parent size and
+ *    disc never change, no fade/blur animation (page-morph only).
  * 2. Magnetic hover proximity: fine pointers within proximityRadius gently
  *    pull the mover via rAF damped spring capped at maxOffset.
  * 3. Outer blurry light Gemini glow behind the disc (idle, unchanged).
+ *
+ * Sound: the generic Shade Button tick (bright 5.4kHz ping) is bypassed
+ * for this button only, so a voice click never stacks tick + talk/send
+ * tones into a robotic high-pitch synth. The single quiet Shade-DS
+ * recipe mapped in ui-sounds.ts is the only click sound. Button.tsx
+ * variants are untouched; the wrapper intercepts the click in capture
+ * phase and forwards it to the caller's onClick itself.
  */
 export const MagneticGlowButton = React.forwardRef<HTMLButtonElement, MagneticGlowButtonProps>(({
   proximityRadius = DEFAULT_PROXIMITY_RADIUS,
@@ -54,7 +58,8 @@ export const MagneticGlowButton = React.forwardRef<HTMLButtonElement, MagneticGl
 }, ref) => {
   const anchorRef = useRef<HTMLSpanElement>(null);
   const moverRef = useRef<HTMLSpanElement>(null);
-  const [glowKey, setGlowKey] = useState(0);
+  const [pressing, setPressing] = useState(false);
+  const pressTimerRef = useRef<number>(0);
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const finePointer = useMediaQuery("(pointer: fine)");
 
@@ -168,28 +173,41 @@ export const MagneticGlowButton = React.forwardRef<HTMLButtonElement, MagneticGl
     };
   }, [finePointer, reducedMotion, disabled, proximityRadius, maxOffset]);
 
-  const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
-    if (!disabled && !reducedMotion) setGlowKey((k) => k + 1);
-    onClick?.(e);
+  useEffect(() => () => window.clearTimeout(pressTimerRef.current), []);
+
+  const pressGlow = () => {
+    if (!disabled && !reducedMotion) setPressing(true);
+  };
+  const releaseGlow = () => setPressing(false);
+
+  // Capture-phase click: forward to the caller ourselves so the generic
+  // Button tick never stacks on the voice sound (see header note).
+  const handleClickCapture = (e: React.MouseEvent<HTMLSpanElement>) => {
+    if (disabled) return;
+    e.stopPropagation();
+    if (e.detail === 0) {
+      // Keyboard activation has no pointerdown/up pair: brief glow pulse.
+      pressGlow();
+      window.clearTimeout(pressTimerRef.current);
+      pressTimerRef.current = window.setTimeout(releaseGlow, 180);
+    }
+    onClick?.(e as unknown as React.MouseEvent<HTMLButtonElement>);
   };
 
   return (
-    <span ref={anchorRef} className="mwb-anchor">
+    <span
+      ref={anchorRef}
+      className="mwb-anchor"
+      onClickCapture={handleClickCapture}
+      onPointerDownCapture={pressGlow}
+      onPointerUpCapture={releaseGlow}
+      onPointerCancelCapture={releaseGlow}
+      onPointerLeave={releaseGlow}
+    >
       <span ref={moverRef} className="mwb-mover">
-        <span className="mwb-scale">
+        <span className={pressing ? "mwb-scale is-pressing" : "mwb-scale"}>
           <span className="mwb-visual">
             <span className="mwb-disc" aria-hidden="true" />
-            {glowKey > 0 && (
-              <motion.span
-                key={glowKey}
-                className="mwb-click-glow"
-                aria-hidden="true"
-                initial={{ scale: 1 }}
-                animate={{ scale: [1, 1.5, 1] }}
-                transition={{ duration: shadeTokens.Time["4x"] / 1000, ease: [0.22, 1, 0.36, 1] }}
-                onAnimationComplete={() => setGlowKey(0)}
-              />
-            )}
             <Button
               ref={ref}
               variant="tertiary"
@@ -201,7 +219,6 @@ export const MagneticGlowButton = React.forwardRef<HTMLButtonElement, MagneticGl
               whileHover={LOCK_SCALE}
               whileTap={LOCK_SCALE}
               animate={LOCK_SCALE}
-              onClick={handleClick}
               {...rest}
             >
               {children}

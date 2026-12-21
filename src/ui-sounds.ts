@@ -18,11 +18,15 @@ export type UiSoundName =
 const STORAGE_KEY = "starfall-ui-sounds";
 const GLOBAL_MIN_GAP_MS = 35;
 
-/** Shade-DS recipe per Starfall moment (calm, quiet, premium). */
+/** Shade-DS recipe per Starfall moment (calm, quiet, premium).
+ *  Voice-button moments use only the soft low Shade recipes — whisper
+ *  (breathy lowpass noise, no pitch) and press (dull low knock) — never
+ *  the bright tick/release/droplet pings, so clicks never sound like a
+ *  robotic high-pitch synth. Recipes themselves are exact Shade-DS. */
 const SHADE_SOUND: Record<UiSoundName, { type: SoundType; intensity: number }> = {
-  talkStart: { type: "bloom", intensity: 0.9 },
-  talkStop: { type: "droplet", intensity: 0.8 },
-  send: { type: "release", intensity: 0.9 },
+  talkStart: { type: "whisper", intensity: 0.45 },
+  talkStop: { type: "whisper", intensity: 0.35 },
+  send: { type: "press", intensity: 0.4 },
   panelOpen: { type: "whisper", intensity: 0.8 },
   panelClose: { type: "whisper", intensity: 0.6 },
   success: { type: "success", intensity: 1 },
