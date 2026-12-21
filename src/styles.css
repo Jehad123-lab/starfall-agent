@@ -13,17 +13,8 @@
      comes from Shade-DS state layers / glow only. */
   -webkit-tap-highlight-color: transparent;
 }
-:root {
-  /* Z ladder (only these): content 0 < rail-active 0/label 1 < composer 20
-     < sticky headers 30 < scrim 40 < rail drawer 50. */
-  --z-composer: 20;
-  --z-sticky: 30;
-  --z-scrim: 40;
-  --z-rail: 50;
-  /* Generous page side padding (Shifat 2026-12-21): Space XL phone,
-     Space 3XL desktop — content never hugs the screen edge. */
-  --page-gutter: var(--shade-space-xl);
-}
+/* Layout tokens (--z-*, --page-gutter) are injected from src/theme.ts
+   getShadeCssVars — single token source, no hand-declared :root values. */
 html {
   /* Reserve scrollbar space always: settings scroll vs home fixed
      otherwise shifts width mid-transition (jitter). */
@@ -1600,7 +1591,9 @@ select {
     padding: 0 var(--shade-space-s) var(--shade-space-s) var(--shade-space-l);
   }
 
-  :root { --page-gutter: var(--shade-space-3xl); }
+  /* Element-level override: token vars are inline on <html>, so a :root
+     stylesheet rule would lose; .app re-scopes the gutter for desktop. */
+  .app { --page-gutter: var(--shade-space-3xl); }
   .app {
     flex: 1;
     width: 100%;

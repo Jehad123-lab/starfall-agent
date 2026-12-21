@@ -444,6 +444,17 @@ export const getShadeCssVars = (resolved: ShadeResolvedTheme = "dark"): Record<s
     "--shade-data-weight": String(Type.Expressive.Data.fontWeight),
     "--shade-data-ls": Type.Expressive.Data.letterSpacing,
 
+    // Layout tokens (centralized 2026-12-21): z ladder + page gutter were
+    // hand-declared in styles.css :root; values identical, now token-owned.
+    // Z: composer 20 < sticky 30 < scrim 40 < rail drawer 50.
+    "--z-composer": "20",
+    "--z-sticky": "30",
+    "--z-scrim": "40",
+    "--z-rail": "50",
+    // Generous side padding: Space XL phone (desktop Space 3XL via media
+    // query in styles.css, which can only override, never redefine tokens).
+    "--page-gutter": px(Space.XL),
+
     "--gemini-red": geminiBeamColors.red,
     "--gemini-blue": geminiBeamColors.blue,
     "--gemini-blue-light": geminiBeamColors.blueLight,

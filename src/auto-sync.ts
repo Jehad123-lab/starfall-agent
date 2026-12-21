@@ -1,3 +1,4 @@
+import { STORAGE_KEYS } from "./storage-keys";
 // Starfall auto sync — 24/7, no manual sync button.
 //
 // One coalesced engine (App.tsx) runs on: sign-in, every local change,
@@ -16,8 +17,8 @@ export interface SyncJob {
   nextRetryAt: number;
 }
 
-const QUEUE_KEY = "starfall.autoSyncQueue.v1";
-const LOCK_KEY = "starfall.autoSyncLock.v1";
+const QUEUE_KEY = STORAGE_KEYS.autoSyncQueue;
+const LOCK_KEY = STORAGE_KEYS.autoSyncLock;
 export const AUTO_SYNC_INTERVAL_MS = 60_000;
 const LOCK_TTL_MS = 45_000;
 

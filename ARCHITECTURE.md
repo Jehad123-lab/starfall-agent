@@ -1,0 +1,38 @@
+# Starfall architecture — module map (DX)
+
+Rule: small pure modules, one token source, App.tsx is composition only.
+New code goes in the module that owns the concern — never grow App.tsx.
+
+## Tokens (single source)
+- `src/theme.ts` — exact Shade-DS Theme.tsx mirror: color/space/radius/
+  time/type/opacity/height, custom 1px borders (`getBorder1px`), CSS var
+  injection (`getShadeCssVars`, incl. layout `--z-*` / `--page-gutter`).
+- `src/motion.ts` — springs/eases; durations only from theme Time tokens.
+- `src/tokens.ts` — facade: import tokens from here in new code.
+- Guard: `npm run check` fails on hex/plain-border outside theme.ts.
+
+## Pure logic (mock-tested, no DOM/network)
+- `src/route.ts` hash routing · `src/labels.ts` plain-words labels
+- `src/mcp-state.ts` connector state merges · `src/connecting.ts` deadlines
+- `src/oauth-pending.ts` / `src/oauth-refresh.ts` sign-in survival
+- `src/app-tools.ts` LLM app-control catalog · `src/dispatcher.ts` Decision 2
+- `src/storage-keys.ts` every localStorage key (values frozen forever)
+
+## Runtime modules
+- `src/live.ts` Gemini Live ears/mouth · `src/gemini.ts` Decision 2 client
+- `src/mcp.ts` MCP client/presets · `src/mcp-oauth.ts` OAuth + refresh
+- `src/memory.ts` memory/schedules/cloud · `src/schedule.ts` recurrence
+- `src/auto-sync.ts` 24/7 sync queue · `src/byok.ts` encrypted vault
+- `src/attachments.ts` files · `src/pwa.ts` SW/install · `src/ui-sounds.ts`
+
+## UI
+- `src/App.tsx` composition + state orchestration (shrinking; extract first)
+- `src/components/primitives.tsx` AccordionBody/MoreDisclosure/LabelSlot/SwitchRow
+- `src/components/SettingsView.tsx` lazy chunk (off home path)
+- `src/components/core/` exact Shade-DS clones (Button variants untouched)
+- `src/styles.css` + `styles.settings.css` — token vars only, no raw values
+
+## Verify before push
+`npm run check && npm test && npm run build`, then live-verify bundle.
+Motion rules: page = blur fade only; accordion = height only, opaque;
+click/drag = gentle spring; appear/depart = easeOutBack/easeInBack.

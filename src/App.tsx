@@ -98,7 +98,11 @@ import { McpIcon } from "./components/McpIcon";
 import { MorphIcon } from "./components/MorphIcon";
 import { HomeGreeting, deriveFirstName } from "./components/HomeGreeting";
 import { UPSY_API_KEY_SECRET, UPSY_OAUTH_TOKEN_SECRET } from "./upsy-secrets";
-import type { SettingsDetailId } from "./components/SettingsView";
+import { parseRoute, routeHash, routesEqual, type Route, type SettingsSection } from "./route";
+import { needsServerAuth, plainRouteLabel, plainScopeLabel, plainServerStatus } from "./labels";
+import { AccordionBody, LabelSlot, MoreDisclosure, SwitchRow } from "./components/primitives";
+import { canUseViewTransition, isReducedMotion } from "./route-motion";
+import { STORAGE_KEYS } from "./storage-keys";
 // Settings is off the home path: lazy chunk, preloaded on idle below.
 const loadSettings = () => import("./components/SettingsView");
 const SettingsView = lazy(() => loadSettings().then((m) => ({ default: m.SettingsView })));
@@ -123,72 +127,12 @@ interface ChatMsg { id: number; role: "user" | "assistant"; text: string; attach
 interface PendingCall {
   server: McpServerConfig; tool: string; args: Record<string, unknown>; why: string;
 }
-type SettingsSection = SettingsDetailId;
-type Route =
-  | { page: "main" }
-  | { page: "settings"; section: SettingsSection | null };
-
-const SETTINGS_SECTIONS: readonly SettingsSection[] = [
-  "upsy", "connectors", "appearance", "memory", "schedules", "key", "account", "activity", "install",
-];
-
-function parseRoute(hash: string): Route {
-  if (!hash || hash === "#" || hash === "#/") return { page: "main" };
-  if (hash === "#/settings" || hash === "#/settings/") {
-    return { page: "settings", section: null };
-  }
-  if (hash.startsWith("#/settings/")) {
-    const raw = hash.slice("#/settings/".length).split(/[?#]/)[0].replace(/\/+$/, "");
-    // Backward-compat: old #/settings/hands opens Connectors.
-    if (raw === "hands") {
-      return { page: "settings", section: "connectors" };
-    }
-    if ((SETTINGS_SECTIONS as readonly string[]).includes(raw)) {
-      return { page: "settings", section: raw as SettingsSection };
-    }
-    return { page: "main" };
-  }
-  return { page: "main" };
-}
-
 function readNotifPermission(): NotificationPermission | "unsupported" {
   try {
     return typeof Notification === "undefined" ? "unsupported" : Notification.permission;
   } catch {
     return "unsupported";
   }
-}
-
-function plainServerStatus(server: McpServerConfig): string {
-  if (server.paused) return "Paused";
-  switch (server.status) {
-    case "connected": return "Connected";
-    case "connecting": return "Connecting…";
-    case "needs-https": return "Needs https://";
-    case "unreachable": return "Can't reach";
-    default: return "Not connected";
-  }
-}
-
-function plainScopeLabel(scope: McpScope): string {
-  switch (scope) {
-    case "read": return "View";
-    case "click": return "Tap";
-    case "type": return "Type";
-    case "send": return "Send";
-    case "delete": return "Delete";
-  }
-}
-
-function plainRouteLabel(route?: string): string {
-  if (!route) return "";
-  if (route === "via Starfall proxy") return "via relay";
-  return route;
-}
-
-function needsServerAuth(server: McpServerConfig): boolean {
-  return server.status === "unreachable"
-    && /auth|token|oauth|401|403|unauthorized|sign-in/i.test(server.note);
 }
 
 const DEFAULT_PRESET_NOTES = new Set([
@@ -201,10 +145,6 @@ const DEFAULT_PRESET_NOTES = new Set([
   "Paste any connector link, e.g. https://your-app.example.com/connect",
 ]);
 
-function routeHash(route: Route): string {
-  return route.page === "main" ? "#/" : route.section ? `#/settings/${route.section}` : "#/settings";
-}
-
 const now = () => new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const argsKey = (args: Record<string, unknown>) =>
   JSON.stringify(Object.fromEntries(Object.entries(args).filter(([k]) => k !== "_starfall_confirmed").sort()));
@@ -214,21 +154,6 @@ const VIEW_OUT_S = shadeTokens.Time["3x"] / 1000;
 const VIEW_IN_S = shadeTokens.Time["3x"] / 1000; // matched out/in: mismatched durations read as jitter
 const LAYOUT_S = shadeTokens.Time["2x"] / 1000;
 const LAYOUT_TAB_S = shadeTokens.Time.Subtle[2] / 1000;
-
-function isReducedMotion(): boolean {
-  if (typeof window === "undefined" || !window.matchMedia) return false;
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-function canUseViewTransition(): boolean {
-  return typeof document !== "undefined"
-    && typeof document.startViewTransition === "function"
-    && !isReducedMotion();
-}
-
-function routesEqual(a: Route, b: Route): boolean {
-  return a.page === b.page && (a.page !== "settings" || b.page !== "settings" || a.section === b.section);
-}
 
 const BTN_M_STYLE = {
   fontSize: shadeTokens.Type.Readable.Label.L.fontSize,
@@ -242,104 +167,10 @@ const ROW_NO_SCALE = {
   animate: { scale: 1, y: 0 },
 } as const;
 
-// Smooth accordion body — height only (Shifat 2026-12-21): content stays
-// fully opaque and static while the clip grows/shrinks. No opacity, no
-// blur, no masked y-slide, no animateLayout crossfade — blur/fade belongs
-// to the page transition only. Height (never scale) = zero distortion.
-function AccordionBody({ open, className = "settings-disclosure-body", children }: {
-  open: boolean;
-  className?: string;
-  children: import("react").ReactNode;
-}) {
-  const reduced = isReducedMotion();
-  return (
-    <AnimatePresence initial={false}>
-      {open && (
-        <motion.div
-          key="content"
-          initial={reduced ? false : { height: 0 }}
-          animate={{ height: "auto", transition: accordionOpenTransition }}
-          exit={{ height: 0, transition: accordionCloseTransition }}
-          transition={reduced ? { duration: 0 } : undefined}
-          style={{ overflow: "hidden" }}
-        >
-          <div className={className}>
-            {children}
-          </div>
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
-}
-
-// Nested connector disclosure ("More options" / actions) — literal Shade-DS
-// Accordion (src/components/core/Accordion.tsx), replacing native <details>
-// whose instant open/close popped inside the accordion.
-function MoreDisclosure({ label, bodyClassName = "more-body", children }: {
-  label: string;
-  bodyClassName?: string;
-  children: import("react").ReactNode;
-}) {
-  return (
-    <Accordion title={label}>
-      <div className={bodyClassName}>{children}</div>
-    </Accordion>
-  );
-}
-
-function LabelSlot({ active, candidates }: { active: string; candidates: string[] }) {
-  return (
-    <span className="label-slot">
-      {candidates.map((text) => (
-        <span key={text} className={text === active ? undefined : "is-ghost"} aria-hidden={text !== active || undefined}>
-          {text}
-        </span>
-      ))}
-    </span>
-  );
-}
-
-function SwitchRow({
-  label,
-  description,
-  checked,
-  stateText,
-  disabled,
-  onToggle,
-}: {
-  label: string;
-  description?: string;
-  checked: boolean;
-  stateText?: string;
-  disabled?: boolean;
-  onToggle: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      className="switch-row"
-      disabled={disabled}
-      onClick={onToggle}
-    >
-      <span className="switch-copy">
-        <span className="switch-label">{label}</span>
-        {description && <span className="switch-desc">{description}</span>}
-      </span>
-      <span className="switch-meta">
-        {stateText && <span className="switch-state">{stateText}</span>}
-        <span className={`switch-track ${checked ? "is-on" : ""}`} aria-hidden="true">
-          <span className="switch-thumb" />
-        </span>
-      </span>
-    </button>
-  );
-}
 
 
 /* ---- Auto sync: connector stamping (dirty = hash changed) ---- */
-const CONNECTOR_SYNC_KEY = "starfall.connectorSync.v1";
+const CONNECTOR_SYNC_KEY = STORAGE_KEYS.connectorSync;
 type ConnectorStamp = { hash: string; updatedAt: number; deleted?: boolean; url?: string };
 function connectorHash(c: McpServerConfig): string {
   return JSON.stringify([c.name, c.url, c.token, c.headers, c.proxyUrl, c.scopes, c.paused,
@@ -355,10 +186,10 @@ function saveConnectorStamps(stamps: Record<string, ConnectorStamp>): void {
 
 export default function App() {
   const [voice, setVoice] = useState<string>(() => {
-    try { return localStorage.getItem("starfall-voice") || "Kore"; } catch { return "Kore"; }
+    try { return localStorage.getItem(STORAGE_KEYS.voice) || "Kore"; } catch { return "Kore"; }
   });
   const [thinking, setThinking] = useState<ThinkingLevel>(() => {
-    try { return (localStorage.getItem("starfall-thinking") as ThinkingLevel) || "MINIMAL"; }
+    try { return (localStorage.getItem(STORAGE_KEYS.thinking) as ThinkingLevel) || "MINIMAL"; }
     catch { return "MINIMAL"; }
   });
   const [lastDeletedSchedule, setLastDeletedSchedule] = useState<ScheduleRecord | null>(null);
@@ -379,7 +210,7 @@ export default function App() {
   const [automaticOpen, setAutomaticOpen] = useState(false);
   const [themeMode, setThemeMode] = useState<ShadeThemeMode>(() => {
     try {
-      const saved = window.localStorage.getItem("starfall.themeMode");
+      const saved = window.localStorage.getItem(STORAGE_KEYS.themeMode);
       if (saved === "light" || saved === "dark" || saved === "system") return saved;
     } catch { /* ignore */ }
     return "system";
@@ -423,14 +254,14 @@ export default function App() {
   // the username must never be shown as a name. The user can set their real
   // first name here; it wins over the GitHub profile name.
   const [preferredName, setPreferredName] = useState(() => {
-    try { return localStorage.getItem("starfall.preferredName") ?? ""; } catch { return ""; }
+    try { return localStorage.getItem(STORAGE_KEYS.preferredName) ?? ""; } catch { return ""; }
   });
   // Cached greeting first name, read synchronously on first render so a
   // reload paints "Hello, {name}!" instantly instead of flashing "Hello!"
   // and shifting width when /api/auth/me resolves. Refreshed in background.
   const [cachedGreeting, setCachedGreeting] = useState<{ login: string; firstName: string } | null>(() => {
     try {
-      const raw = localStorage.getItem("starfall.greetingName");
+      const raw = localStorage.getItem(STORAGE_KEYS.greetingName);
       if (!raw) return null;
       const parsed = JSON.parse(raw) as { login?: unknown; firstName?: unknown };
       return typeof parsed.login === "string" && typeof parsed.firstName === "string" && parsed.firstName
@@ -450,7 +281,7 @@ export default function App() {
     if (!github) return;
     if (!github.user) {
       setCachedGreeting(null);
-      try { localStorage.removeItem("starfall.greetingName"); } catch { /* private mode */ }
+      try { localStorage.removeItem(STORAGE_KEYS.greetingName); } catch { /* private mode */ }
       return;
     }
     const firstName = deriveFirstName(github.user);
@@ -465,7 +296,7 @@ export default function App() {
         : { login: github.user!.login, firstName },
     );
     try {
-      localStorage.setItem("starfall.greetingName", JSON.stringify({ login: github.user.login, firstName }));
+      localStorage.setItem(STORAGE_KEYS.greetingName, JSON.stringify({ login: github.user.login, firstName }));
     } catch { /* private mode */ }
   }, [github]);
   const [syncMsg, setSyncMsg] = useState("");
@@ -938,7 +769,7 @@ export default function App() {
   useEffect(() => {
     const resolved = applyShadeTokens(document.documentElement, themeMode);
     setResolvedTheme(resolved);
-    try { window.localStorage.setItem("starfall.themeMode", themeMode); } catch { /* ignore */ }
+    try { window.localStorage.setItem(STORAGE_KEYS.themeMode, themeMode); } catch { /* ignore */ }
     if (themeMode !== "system") return;
     return subscribeSystemShadeTheme(() => {
       setResolvedTheme(applyShadeTokens(document.documentElement, "system"));
@@ -2713,7 +2544,7 @@ export default function App() {
         if (!name) return { error: "What name should I greet you with?" };
         const pretty = name.charAt(0).toUpperCase() + name.slice(1);
         setPreferredName(pretty);
-        try { localStorage.setItem("starfall.preferredName", pretty); } catch { /* private mode */ }
+        try { localStorage.setItem(STORAGE_KEYS.preferredName, pretty); } catch { /* private mode */ }
         return { result: `Hello, ${pretty}! Name saved.` };
       }
       case "internal_voice": {
@@ -2722,13 +2553,13 @@ export default function App() {
         const voiceName = LIVE_VOICES.find((v) => v.toLowerCase() === wanted);
         if (!voiceName) return { error: `Pick a voice like ${LIVE_VOICES.slice(0, 6).join(", ")}.` };
         setVoice(voiceName);
-        try { localStorage.setItem("starfall-voice", voiceName); } catch { /* private mode */ }
+        try { localStorage.setItem(STORAGE_KEYS.voice, voiceName); } catch { /* private mode */ }
         return { result: `Voice set to ${voiceName}${liveState === "live" ? " from your next talk" : ""}.` };
       }
       case "internal_thinking": {
         const level = /low|deep|smart/.test(`${argString(args, "level")} ${t}`) ? "LOW" : "MINIMAL";
         setThinking(level as ThinkingLevel);
-        try { localStorage.setItem("starfall-thinking", level); } catch { /* private mode */ }
+        try { localStorage.setItem(STORAGE_KEYS.thinking, level); } catch { /* private mode */ }
         return { result: level === "LOW" ? "Deeper thinking on." : "Fast thinking on." };
       }
       case "internal_memory_settings": {
@@ -2996,7 +2827,7 @@ export default function App() {
         if (!confirmed) return park("sign out of your account");
         await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
         setCachedGreeting(null);
-        try { localStorage.removeItem("starfall.greetingName"); } catch { /* private mode */ }
+        try { localStorage.removeItem(STORAGE_KEYS.greetingName); } catch { /* private mode */ }
         setGithub({ configured: true, user: null });
         return { result: "Signed out. This device keeps its local memory." };
       }
@@ -4864,7 +4695,7 @@ export default function App() {
                                   customRadius={btnRadius}
                                   className="btn-tap account-action-btn"
                                   style={{ width: "100%", ...BTN_M_STYLE }}
-                                  onClick={() => void fetch("/api/auth/logout", { method: "POST" }).then(() => { setCachedGreeting(null); try { localStorage.removeItem("starfall.greetingName"); } catch { /* private mode */ } setGithub({ configured: true, user: null }); })}
+                                  onClick={() => void fetch("/api/auth/logout", { method: "POST" }).then(() => { setCachedGreeting(null); try { localStorage.removeItem(STORAGE_KEYS.greetingName); } catch { /* private mode */ } setGithub({ configured: true, user: null }); })}
                                 >
                                   <SignOut size={16} weight="regular" aria-hidden="true" />
                                   <span>Sign out</span>
@@ -4968,7 +4799,7 @@ export default function App() {
                                 autoComplete="given-name"
                                 onChange={(e) => {
                                   setPreferredName(e.target.value);
-                                  try { localStorage.setItem("starfall.preferredName", e.target.value); } catch { /* private mode */ }
+                                  try { localStorage.setItem(STORAGE_KEYS.preferredName, e.target.value); } catch { /* private mode */ }
                                 }}
                               />
                             </div>
