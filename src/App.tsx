@@ -79,7 +79,7 @@ import {
   type PendingAttachment,
 } from "./attachments";
 import { Button } from "./components/core/Button";
-import { MagneticWaterButton } from "./components/MagneticWaterButton";
+import { MagneticGlowButton } from "./components/MagneticGlowButton";
 import { McpIcon } from "./components/McpIcon";
 import { MorphIcon } from "./components/MorphIcon";
 import { HomeGreeting } from "./components/HomeGreeting";
@@ -2571,7 +2571,7 @@ export default function App() {
                       <Microphone size={18} weight="fill" aria-hidden="true" />
                     </Button>
                   )}
-                  <MagneticWaterButton
+                  <MagneticGlowButton
                     type="button"
                     className="composer-btn"
                     onClick={activeWorking ? stopActive : typed.trim() ? sendTyped : startTalking}
@@ -2585,7 +2585,7 @@ export default function App() {
                           ? <ArrowUp size={20} weight="regular" aria-hidden="true" />
                           : <Microphone size={20} weight="fill" aria-hidden="true" />}
                     </MorphIcon>
-                  </MagneticWaterButton>
+                  </MagneticGlowButton>
                 </div>
               </div>
               {!hasThread && (
