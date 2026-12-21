@@ -422,3 +422,5 @@
   padding: var(--shade-space-xs) var(--shade-space-m) var(--shade-space-xl);
 }
 .connector-actions > button { flex: 1 1 0; }
+
+.settings-input::placeholder { font-family: var(--shade-font-readable); }

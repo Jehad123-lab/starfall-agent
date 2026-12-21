@@ -2184,7 +2184,7 @@ export default function App() {
     // (Motion requires .layout() on the implicit root subject), and
     // SettingsView started a second animateView for the same tap, which
     // interrupted/skipped the first. Now: single transition, .layout()
-    // opt-in, matched timing, fade always paired with blur.
+    // opt-in, matched timing, blur fade in/out only — no slide/morph.
     const applyRoute = () => {
       setRoute(next);
       if (next.page === "settings") {
@@ -2197,16 +2197,12 @@ export default function App() {
       applyRoute();
       return;
     }
-    const forward =
-      next.page === "settings" && (prev.page !== "settings" || Boolean(next.section && !prev.section));
-    const dx = forward ? 8 : -8;
     const view = animateView(() => flushSync(applyRoute), { interrupt: "immediate" })
       .layout({ duration: VIEW_IN_S, ease: MOTION_EASE })
       .old(
         {
           opacity: [1, 0],
           filter: ["blur(0px)", "blur(4px)"],
-          transform: ["translateX(0px)", `translateX(${-dx}px)`],
         },
         { duration: VIEW_OUT_S, ease: MOTION_EASE },
       )
@@ -2214,7 +2210,6 @@ export default function App() {
         {
           opacity: [0, 1],
           filter: ["blur(4px)", "blur(0px)"],
-          transform: [`translateX(${dx}px)`, "translateX(0px)"],
         },
         { duration: VIEW_IN_S, ease: MOTION_EASE },
       );
@@ -3108,7 +3103,6 @@ export default function App() {
               </MorphIcon>
             </span>
             <span className="rail-label">AI key</span>
-            <span className="rail-hint">Free, no card</span>
           </a>
           <a
             className={`rail-item ${route.page === "settings" && route.section === "activity" ? "active" : ""}`}
@@ -3705,7 +3699,6 @@ export default function App() {
                                 onClick={() => navigate({ page: "settings", section: "upsy" })}
                               >
                                 <span className="settings-row-lead">
-                                  <span className="settings-row-icon"><LinkIcon size={18} aria-hidden="true" /></span>
                                   <span className="settings-row-text">
                                     <span className="settings-row-label">Upsy</span>
                                     <span className="settings-row-helper">Sign in or paste a key.</span>

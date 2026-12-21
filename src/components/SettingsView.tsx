@@ -397,7 +397,7 @@ export function SettingsView({
                     <span className="settings-row-icon"><McpIcon size={18} aria-hidden="true" /></span>
                     <span className="settings-row-text">
                       <span className="settings-row-label">Other connectors</span>
-                      <span className="settings-row-helper">Phone, computer, and custom MCP links.</span>
+                      <span className="settings-row-helper">Phone, computer, custom links.</span>
                     </span>
                   </span>
                   <span className="settings-row-trail">
@@ -423,7 +423,7 @@ export function SettingsView({
                     <span className="settings-row-icon"><SunDim size={18} aria-hidden="true" /></span>
                     <span className="settings-row-text">
                       <span className="settings-row-label">Appearance</span>
-                      <span className="settings-row-helper">Light, dark, or match device theme.</span>
+                      <span className="settings-row-helper">Light, dark, or system.</span>
                     </span>
                   </span>
                   <span className="settings-row-trail">
@@ -443,7 +443,7 @@ export function SettingsView({
                     <span className="settings-row-icon"><Brain size={18} aria-hidden="true" /></span>
                     <span className="settings-row-text">
                       <span className="settings-row-label">Memory</span>
-                      <span className="settings-row-helper">Saved facts and cloud sync controls.</span>
+                      <span className="settings-row-helper">Saved facts.</span>
                     </span>
                   </span>
                   <span className="settings-row-trail">
@@ -463,7 +463,7 @@ export function SettingsView({
                     <span className="settings-row-icon"><Clock size={18} aria-hidden="true" /></span>
                     <span className="settings-row-text">
                       <span className="settings-row-label">Schedules</span>
-                      <span className="settings-row-helper">Recurring tasks and quiet hours.</span>
+                      <span className="settings-row-helper">Recurring tasks.</span>
                     </span>
                   </span>
                   <span className="settings-row-trail">
@@ -489,7 +489,7 @@ export function SettingsView({
                     <span className="settings-row-icon"><Key size={18} aria-hidden="true" /></span>
                     <span className="settings-row-text">
                       <span className="settings-row-label">AI key</span>
-                      <span className="settings-row-helper">Gemini key for voice and reasoning.</span>
+                      <span className="settings-row-helper">Gemini voice key.</span>
                     </span>
                   </span>
                   <span className="settings-row-trail">
@@ -509,7 +509,7 @@ export function SettingsView({
                     <span className="settings-row-icon"><UserCircle size={18} aria-hidden="true" /></span>
                     <span className="settings-row-text">
                       <span className="settings-row-label">Account</span>
-                      <span className="settings-row-helper">GitHub profile and backup status.</span>
+                      <span className="settings-row-helper">Profile and backup.</span>
                     </span>
                   </span>
                   <span className="settings-row-trail">
