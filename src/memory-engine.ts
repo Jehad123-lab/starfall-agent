@@ -1,8 +1,7 @@
 // Ledger — Starfall's long-context memory policy layer.
 //
-// Named for the ledger book a Bangladeshi shopkeeper keeps: every entry
-// stays in the book, corrections are new lines that close old ones, and
-// nothing is torn out. Canonical records live outside the model (encrypted
+// Ledger pattern: every entry stays, corrections are new lines that
+// close old ones, and nothing is torn out. Canonical records live outside the model (encrypted
 // IndexedDB + ciphertext cloud sync in memory.ts — untouched here); the
 // model only ever sees a small curated working set built from them.
 //
