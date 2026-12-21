@@ -150,11 +150,9 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
     return resolvedMV;
   };
 
-  const fallbackBg = variant === 'primary' 
-    ? theme.Color.Accent.Surface['1'] 
-    : (variant === 'destructive' 
-       ? theme.Color.Error.Surface['1'] 
-       : (variant === 'secondary' ? theme.Color.Base.Surface['2'] : 'transparent'));
+  const fallbackBg = variant === 'primary'
+    ? theme.Color.Accent.Surface['1']
+    : (variant === 'secondary' ? theme.Color.Base.Surface['2'] : 'transparent');
 
   const fallbackColor = variant === 'primary' 
     ? theme.Color.Accent.Content['1'] 
@@ -167,11 +165,8 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
   const resolvedColor = useResolvedMotionValue(customColor, fallbackColor);
 
   const getButtonShadow = () => {
-    if (variant === 'outline' || variant === 'secondary') {
+    if (variant === 'outline' || variant === 'secondary' || variant === 'destructive') {
       return theme.border.getBorder1px(theme.Color.Base.Content['3']).boxShadow;
-    }
-    if (variant === 'destructive') {
-      return theme.border.getBorder1px(theme.Color.Error.Content['1']).boxShadow;
     }
     return 'none';
   };
@@ -200,7 +195,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
         return {
           background: resolvedFill,
           color: resolvedColor,
-          ...theme.border.getBorder1px(theme.Color.Error.Content['1']),
+          ...theme.border.getBorder1px(theme.Color.Base.Content['3']),
         };
       case 'tertiary':
       default:

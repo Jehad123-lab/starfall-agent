@@ -496,6 +496,10 @@ export default function App() {
     const el = tabsScrollRef.current;
     if (!el) return;
     const maxScroll = el.scrollWidth - el.clientWidth;
+    if (maxScroll <= 2) {
+      setTabsFade({ left: false, right: false });
+      return;
+    }
     setTabsFade({
       left: el.scrollLeft > 4,
       right: maxScroll - el.scrollLeft > 4,
@@ -507,8 +511,28 @@ export default function App() {
     const tab = activeTabRef.current;
     const scroller = tabsScrollRef.current;
     if (tab && scroller) {
-      const targetLeft = tab.offsetLeft - (scroller.clientWidth - tab.offsetWidth) / 2;
-      scroller.scrollLeft = Math.max(0, targetLeft);
+      const maxScroll = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+      if (maxScroll <= 2) {
+        scroller.scrollLeft = 0;
+      } else {
+        const pad = shadeTokens.Space.L;
+        const scrollerRect = scroller.getBoundingClientRect();
+        const tabRect = tab.getBoundingClientRect();
+        const tabStart = tabRect.left - scrollerRect.left + scroller.scrollLeft;
+        const tabEnd = tabStart + tabRect.width;
+        const fitsFromStart = tabEnd + pad <= scroller.clientWidth;
+        if (fitsFromStart) {
+          scroller.scrollLeft = 0;
+        } else {
+          const minScroll = tabStart - pad;
+          const maxVisibleScroll = tabEnd + pad - scroller.clientWidth;
+          if (scroller.scrollLeft < maxVisibleScroll) {
+            scroller.scrollLeft = Math.min(maxScroll, Math.max(0, maxVisibleScroll));
+          } else if (scroller.scrollLeft > minScroll) {
+            scroller.scrollLeft = Math.max(0, minScroll);
+          }
+        }
+      }
     }
     let alive = true;
     const raf = window.requestAnimationFrame(updateTabsFade);
@@ -2618,7 +2642,7 @@ export default function App() {
                 variant="tertiary"
                 size="M"
                 customRadius="full"
-                customColor={shadeTokens.Base.Content[2]}
+                customColor={shadeTokens.Base.Content[1]}
                 className="settings-back"
                 onClick={() => navigate({ page: "main" })}
                 aria-label="Back"
@@ -2627,7 +2651,7 @@ export default function App() {
                 <ArrowLeft size={20} weight="regular" aria-hidden="true" />
               </Button>
               <h2 id="settings-title" ref={settingsHeadingRef} className="settings-title" tabIndex={-1}>
-                <GearSix className="settings-title-icon" size={20} weight="regular" aria-hidden="true" />
+                <GearSix className="settings-title-icon" size={22} weight="regular" aria-hidden="true" />
                 <span>Settings</span>
               </h2>
             </div>
@@ -3275,56 +3299,67 @@ export default function App() {
                   <div className="section-head">
                     <p className="section-sub">
                       {github?.user
-                        ? "Memory and always-on schedules stay on by default."
+                        ? "Memory and schedules stay on by default."
                         : github?.configured
                           ? "Sign in with GitHub to sync across devices."
-                          : "Sign-in is not turned on here. Everything still works on this device."}
+                          : "Sign-in is off here. Everything works on this device."}
                     </p>
-                    <span className="summary-meta">
-                      {github?.user ? "Signed in" : github?.configured ? "Signed out" : "This device"}
-                    </span>
+                    {!github?.user && (
+                      <span className="summary-meta">
+                        {github?.configured ? "Signed out" : "This device"}
+                      </span>
+                    )}
                   </div>
                   {github?.user && (
                     <div className="account-profile">
                       {avatarUrl && (
-                        <img
-                          className="account-profile-avatar"
-                          src={avatarUrl}
-                          alt={`${github.user.login} GitHub avatar`}
-                          width={40}
-                          height={40}
-                          referrerPolicy="no-referrer"
-                        />
+                        <span className="account-profile-avatar">
+                          <img
+                            src={avatarUrl}
+                            alt={`${github.user.login} GitHub avatar`}
+                            width={44}
+                            height={44}
+                            referrerPolicy="no-referrer"
+                          />
+                        </span>
                       )}
                       <div className="account-profile-meta">
                         <strong className="account-profile-name">{github.user.name || github.user.login}</strong>
-                        <span className="hint">@{github.user.login}</span>
+                        <span className="account-profile-handle">@{github.user.login}</span>
                       </div>
+                      <span className="pill account-status-pill">Signed in</span>
                     </div>
                   )}
                   {(github?.user || github?.configured) && (
-                    <div className="row">
+                    <div className="account-actions">
                       {github?.user ? (
                         <>
-                          <Button type="button" variant="outline" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => void fetch("/api/auth/logout", { method: "POST" }).then(() => setGithub({ configured: true, user: null }))}>
-                            <SignOut size={16} weight="regular" aria-hidden="true" />
-                            <span>Sign out</span>
-                          </Button>
-                          <Button type="button" variant="secondary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} disabled={syncBusy} onClick={() => {
-                            setSyncBusy(true);
-                            void syncAccountMemory()
-                              .then((r) => { applyMemory(r.state); setSyncMsg(r.message); })
-                              .catch((err) => setSyncMsg(err instanceof Error ? err.message : "Account sync failed."))
-                              .finally(() => setSyncBusy(false));
-                          }}>
-                            <ArrowsClockwise size={16} weight="regular" aria-hidden="true" />
-                            <LabelSlot active={syncBusy ? "Syncing…" : "Sync now"} candidates={["Sync now", "Syncing…"]} />
-                          </Button>
-                          {!confirmDeleteAccount
-                            ? <Button type="button" variant="destructive" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => setConfirmDeleteAccount(true)}>Delete account data</Button>
-                            : (<>
-                                <span className="pill">Delete cloud data?</span>
-                                <Button type="button" variant="destructive" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => {
+                          <div className="account-actions-pair">
+                            <Button type="button" variant="outline" size="M" customRadius={shadeTokens.Radius.L} className="btn-tap account-action-btn" style={{ width: "100%", ...BTN_M_STYLE }} onClick={() => void fetch("/api/auth/logout", { method: "POST" }).then(() => setGithub({ configured: true, user: null }))}>
+                              <SignOut size={16} weight="regular" aria-hidden="true" />
+                              <span>Sign out</span>
+                            </Button>
+                            <Button type="button" variant="secondary" size="M" customRadius={shadeTokens.Radius.L} className="btn-tap account-action-btn" style={{ width: "100%", ...BTN_M_STYLE }} disabled={syncBusy} onClick={() => {
+                              setSyncBusy(true);
+                              void syncAccountMemory()
+                                .then((r) => { applyMemory(r.state); setSyncMsg(r.message); })
+                                .catch((err) => setSyncMsg(err instanceof Error ? err.message : "Account sync failed."))
+                                .finally(() => setSyncBusy(false));
+                            }}>
+                              <ArrowsClockwise size={16} weight="regular" aria-hidden="true" />
+                              <LabelSlot active={syncBusy ? "Syncing…" : "Sync now"} candidates={["Sync now", "Syncing…"]} />
+                            </Button>
+                          </div>
+                          {!confirmDeleteAccount ? (
+                            <Button type="button" variant="destructive" size="M" customRadius={shadeTokens.Radius.L} className="btn-tap account-action-btn" style={{ width: "100%", ...BTN_M_STYLE }} onClick={() => setConfirmDeleteAccount(true)}>
+                              <Trash size={16} weight="regular" aria-hidden="true" />
+                              <span>Delete account data</span>
+                            </Button>
+                          ) : (
+                            <div className="account-confirm-row">
+                              <span className="pill">Delete cloud data?</span>
+                              <div className="account-actions-pair">
+                                <Button type="button" variant="destructive" size="M" customRadius={shadeTokens.Radius.L} className="btn-tap account-action-btn" style={{ width: "100%", ...BTN_M_STYLE }} onClick={() => {
                                   void deleteAccountData()
                                     .then(async () => {
                                       setConfirmDeleteAccount(false);
@@ -3338,16 +3373,18 @@ export default function App() {
                                     })
                                     .catch((err) => setSyncMsg(err instanceof Error ? err.message : "Delete failed."));
                                 }}>Yes, delete</Button>
-                                <Button type="button" variant="tertiary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => setConfirmDeleteAccount(false)}>Keep</Button>
-                              </>)}
+                                <Button type="button" variant="outline" size="M" customRadius={shadeTokens.Radius.L} className="btn-tap account-action-btn" style={{ width: "100%", ...BTN_M_STYLE }} onClick={() => setConfirmDeleteAccount(false)}>Keep</Button>
+                              </div>
+                            </div>
+                          )}
                         </>
                       ) : (
                         <Button type="button" variant="primary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => { window.location.assign("/api/auth/github"); }}>Sign in with GitHub</Button>
                       )}
                     </div>
                   )}
-                  {syncMsg && <p className="hint" style={{ marginTop: shadeTokens.Space.S }} role="status">{syncMsg}</p>}
-                  <div className="switch-list" style={{ marginTop: shadeTokens.Space.L }} role="group" aria-label="Preferences">
+                  {syncMsg && <p className="hint account-sync-msg" role="status">{syncMsg}</p>}
+                  <div className="switch-list account-switch-list" role="group" aria-label="Preferences">
                     <SwitchRow
                       label="Sounds"
                       description={reducedMotion
