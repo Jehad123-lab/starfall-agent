@@ -11,7 +11,17 @@
 // with header x-goog-api-key (from Google's blog/guides; not live-verified in this
 // build because no API key was available — failures fall back honestly).
 
-import { fetchWithTimeout } from "../src/connecting.ts";
+// Inline deadline fetch: this module also runs as a Vercel Edge Function,
+// which rejects .ts-extension imports from src/ (deploy ERROR 2026-12-21).
+async function fetchWithTimeout(url: string, init: RequestInit, ms: number): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    return await fetch(url, { ...init, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export interface IntentState {
   gazeTarget: string | null;
