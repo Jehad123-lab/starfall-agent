@@ -815,25 +815,31 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   pointer-events: none;
   animation: mwb-glow-spin calc(var(--shade-time-4x) * 20) linear infinite;
 }
-/* Wide halo (-16px inset, 20px blur, 0.55 opacity) — balanced soft bleed into #121212 */
+/* Wide halo (-12px inset, 16px blur, 0.55 opacity) — balanced soft bleed into #121212 */
 .mwb-scale::before {
-  inset: calc(-1 * var(--shade-space-l));
-  filter: blur(calc(var(--shade-space-l) + var(--shade-space-xs)));
+  inset: calc(-1 * var(--shade-space-m));
+  filter: blur(var(--shade-space-l));
   opacity: calc(var(--shade-opacity-medium) + var(--shade-opacity-subtle) / 2);
 }
-/* Nearer halo (-8px inset, 12px blur, 0.5 opacity) — defined vivid-light aura around the white disc */
+/* Nearer halo (-6px inset, 10px blur, 0.5 opacity) — defined vivid-light aura around the white disc */
 .mwb-scale::after {
-  inset: calc(-1 * var(--shade-space-s));
-  filter: blur(var(--shade-space-m));
+  inset: calc(-1 * var(--shade-space-m) / 2);
+  filter: blur(calc(var(--shade-space-s) + var(--shade-space-2xs)));
   opacity: var(--shade-opacity-medium);
 }
 @media (hover: hover) and (pointer: fine) {
-  .mwb-mover:has(.mwb-btn:not(:disabled):hover) .mwb-scale {
+  .mwb-mover:has(.mwb-btn:not(:disabled):hover) .mwb-scale:not(.is-waving):not(.is-waving-a):not(.is-waving-b) {
     transform: scale(1.03);
   }
 }
-.mwb-mover:has(.mwb-btn:not(:disabled):active) .mwb-scale {
+.mwb-mover:has(.mwb-btn:not(:disabled):active) .mwb-scale:not(.is-waving):not(.is-waving-a):not(.is-waving-b) {
   transform: scale(0.94);
+}
+.mwb-scale.is-waving-a {
+  animation: mwb-scale-pulse-a calc(var(--shade-time-4x) + var(--shade-time-1x) / 2) ease-out;
+}
+.mwb-scale.is-waving-b {
+  animation: mwb-scale-pulse-b calc(var(--shade-time-4x) + var(--shade-time-1x) / 2) ease-out;
 }
 @supports (background: conic-gradient(in oklch, red, blue)) {
   .mwb-scale::before,
@@ -853,15 +859,6 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   background: var(--shade-accent-surface-1);
   pointer-events: none;
 }
-.mwb-ring {
-  position: absolute;
-  inset: 0;
-  border-radius: var(--shade-radius-full);
-  border: none;
-  box-shadow: var(--shade-border-1px-accent);
-  pointer-events: none;
-  animation: mwb-water-ring calc(var(--shade-time-4x) + var(--shade-time-1x) / 2) cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
 .mwb-btn {
   position: relative;
   z-index: 1;
@@ -871,14 +868,27 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
     transform: rotate(360deg);
   }
 }
-@keyframes mwb-water-ring {
+/* Two identical pulse keyframes so alternating is-waving-a / is-waving-b restarts cleanly on rapid re-click */
+@keyframes mwb-scale-pulse-a {
   0% {
-    transform: scale(0.96);
-    opacity: var(--shade-opacity-medium);
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.12);
   }
   100% {
-    transform: scale(1.65);
-    opacity: 0;
+    transform: scale(1);
+  }
+}
+@keyframes mwb-scale-pulse-b {
+  0% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
   }
 }
 
@@ -1449,6 +1459,12 @@ select {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;
+  }
+  .mwb-scale.is-waving-a,
+  .mwb-scale.is-waving-b,
+  .mwb-scale::before,
+  .mwb-scale::after {
+    animation: none !important;
   }
 }
 

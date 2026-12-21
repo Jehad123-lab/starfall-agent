@@ -7,22 +7,103 @@ export interface MagneticWaterButtonProps extends ButtonProps {
   proximityRadius?: number;
   /** Maximum magnetic translation in CSS px. */
   maxOffset?: number;
-  /** Duration of the watery SVG ripple & ring in ms. Defaults to Shade-DS Time.4x + Time.1x/2 (450ms). */
+  /** Total duration of the #09 feImage ripple displacement in ms. Defaults to 1400ms (snappy voice adaptation of original 5s/3s). */
   waveDurationMs?: number;
 }
 
 interface WaveState {
   key: number;
-  seed: number;
+  x: number;
+  y: number;
+  discSize: number;
+  uri: string;
 }
 
 const DEFAULT_PROXIMITY_RADIUS = 72;
 const DEFAULT_MAX_OFFSET = 6;
-const DEFAULT_WAVE_DURATION_MS = shadeTokens.Time["4x"] + shadeTokens.Time["1x"] / 2; // 450ms
+// Snappy voice adaptation of Codrops #09 (original: 5s expand, 3s displacement scale -> 1400ms expand, 840ms displacement).
+const DEFAULT_WAVE_DURATION_MS = 1400;
+const RIPPLE_SCALE_RATIO = 3 / 5; // 840ms when waveDurationMs is 1400ms
+const RIPPLE_EXPANSION_RATIO = 600 / 80; // 7.5x disc size, matching original 600px / 80px button
+const RIPPLE_MAX_SCALE = 30;
+const RIPPLE_MAP_SIZE = 128;
+const SCALE_PULSE_DURATION_MS = shadeTokens.Time["4x"] + shadeTokens.Time["1x"] / 2; // 450ms (matches original 0.45s transition)
 const SPRING_STIFFNESS = 320;
 const SPRING_DAMPING = 24;
 const SPRING_MAX_STEP = 0.008;
 const LOCK_SCALE = { scale: 1, y: 0 } as const;
+
+const easeOutQuad = (t: number): number => 1 - (1 - t) * (1 - t);
+
+let cachedRippleDataUri: string | null = null;
+
+/**
+ * Generates and caches a 128px concentric sine-ring radial displacement map
+ * (PNG data URI, R = x disp, G = y disp, neutral 128, radial fade + feathered rim alpha).
+ * No external ripple.png asset required.
+ */
+function getRippleDataUri(): string | null {
+  if (cachedRippleDataUri !== null) return cachedRippleDataUri || null;
+  if (typeof document === "undefined") return null;
+
+  try {
+    const size = RIPPLE_MAP_SIZE;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      cachedRippleDataUri = "";
+      return null;
+    }
+
+    const img = ctx.createImageData(size, size);
+    const data = img.data;
+    const half = (size - 1) / 2;
+    const maxR = size / 2;
+
+    for (let y = 0; y < size; y++) {
+      const dy = y - half;
+      for (let x = 0; x < size; x++) {
+        const dx = x - half;
+        const dist = Math.hypot(dx, dy);
+        const r = dist / maxR;
+        const i = (y * size + x) * 4;
+
+        if (r >= 1) {
+          data[i] = 128;
+          data[i + 1] = 128;
+          data[i + 2] = 128;
+          data[i + 3] = 0;
+          continue;
+        }
+
+        const ux = dist > 0 ? dx / dist : 0;
+        const uy = dist > 0 ? dy / dist : 0;
+        // 3 concentric sine cycles with smooth radial envelope fading to 0 at center and rim.
+        const wave = Math.sin(r * Math.PI * 6);
+        const envelope = Math.sin(Math.pow(r, 0.78) * Math.PI);
+        const disp = wave * envelope;
+
+        // Softly feather outer rim alpha for clean feComposite masking.
+        const edgeT = r <= 0.82 ? 0 : Math.min(1, (r - 0.82) / 0.18);
+        const edgeAlpha = 1 - edgeT * edgeT * (3 - 2 * edgeT);
+
+        data[i] = Math.max(0, Math.min(255, Math.round(128 + ux * disp * 127)));
+        data[i + 1] = Math.max(0, Math.min(255, Math.round(128 + uy * disp * 127)));
+        data[i + 2] = 128;
+        data[i + 3] = Math.round(edgeAlpha * 255);
+      }
+    }
+
+    ctx.putImageData(img, 0, 0);
+    cachedRippleDataUri = canvas.toDataURL("image/png");
+    return cachedRippleDataUri;
+  } catch {
+    cachedRippleDataUri = "";
+    return null;
+  }
+}
 
 function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState<boolean>(() => {
@@ -44,21 +125,27 @@ function useMediaQuery(query: string): boolean {
 
 /**
  * Primary circle wrapper for Shade-DS Button adding:
- * 1. Watery press ripple: ephemeral SVG feTurbulence + feDisplacementMap on the
- *    background disc layer only (icon stays crisp) + transform/opacity ring.
- *    Filter DOM & style are removed as soon as the wave finishes (zero idle cost).
+ * 1. Ripple click displacement (adapted from Codrops DistortedButtonEffects #09
+ *    by Adrien Denat, ripple based on Blake Bowen; reimplemented with no TweenMax
+ *    and no external ripple.png): ephemeral SVG feImage + feDisplacementMap +
+ *    feComposite filter applied strictly to .mwb-disc (icon stays crisp).
+ *    Click point is captured relative to .mwb-anchor (keyboard = center); feImage
+ *    expands centered 0 -> 7.5x disc over 1400ms while displacement scale eases
+ *    30 -> 0 over 840ms (3:5 ratio matching original 5s/3s). Paired with a 0.45s
+ *    transform-only scale pulse (1 -> 1.12 -> 1) on .mwb-scale. Filter DOM & wave
+ *    classes are removed as soon as finished (zero idle cost).
  * 2. Magnetic hover proximity: fine mouse pointers within proximityRadius gently
  *    pull the inner mover via rAF damped spring capped at maxOffset. Center is
  *    measured on the stationary anchor to avoid jitter loops or layout shifts.
- * 3. Outer blurry light glow: seamless two-layer pastel Gemini halo behind the
- *    disc (.mwb-scale::before wide 48px blur at -40px inset, .mwb-scale::after
- *    nearer 28px blur at -20px inset; explicit Shifat exception to
- *    no-idle-shadow for this button only). No border beam or ring. Uses ONLY
- *    light airy pastel Gemini star tints (never dark/black/deep edges;
- *    yellowDeep removed) blended smoothly in OKLCH with no plateaus or muddy
- *    midpoints. Lives inside .mwb-scale (isolation: isolate, overflow: visible)
- *    so magnetic pull and press scaling carry the glow together unclipped while
- *    SVG watery distortion stays isolated to .mwb-disc.
+ * 3. Outer blurry light glow: seamless two-layer vivid-light Gemini halo behind
+ *    the disc (.mwb-scale::before wide 16px blur at -12px inset, .mwb-scale::after
+ *    nearer 10px blur at -6px inset; explicit Shifat exception to no-idle-shadow
+ *    for this button only). No border beam or ring. Uses ONLY light airy vivid
+ *    Gemini star tints (never dark/black/deep edges; yellowDeep removed) blended
+ *    smoothly in OKLCH with no plateaus or muddy midpoints. Lives inside
+ *    .mwb-scale (isolation: isolate, overflow: visible) so magnetic pull and
+ *    press/wave scaling carry the glow together unclipped while SVG ripple
+ *    displacement stays isolated to .mwb-disc.
  */
 export const MagneticWaterButton = React.forwardRef<HTMLButtonElement, MagneticWaterButtonProps>(({
   proximityRadius = DEFAULT_PROXIMITY_RADIUS,
@@ -73,11 +160,13 @@ export const MagneticWaterButton = React.forwardRef<HTMLButtonElement, MagneticW
   ...rest
 }, ref) => {
   const rawId = useId();
-  const filterId = `mwb-water-${rawId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const filterId = `mwb-ripple-${rawId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
 
   const anchorRef = useRef<HTMLSpanElement>(null);
   const moverRef = useRef<HTMLSpanElement>(null);
+  const scaleRef = useRef<HTMLSpanElement>(null);
   const discRef = useRef<HTMLSpanElement>(null);
+  const feImageRef = useRef<SVGFEImageElement>(null);
   const dispRef = useRef<SVGFEDisplacementMapElement>(null);
 
   const waveSeqRef = useRef(0);
@@ -89,47 +178,117 @@ export const MagneticWaterButton = React.forwardRef<HTMLButtonElement, MagneticW
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const finePointer = useMediaQuery("(pointer: fine)");
 
-  const triggerWave = useCallback(() => {
+  const triggerWave = useCallback((clientX?: number, clientY?: number) => {
     if (disabled || reducedMotion) return;
+    const uri = getRippleDataUri();
+    if (!uri) return;
+
+    const anchor = anchorRef.current;
+    const fallbackSize = shadeTokens.Height.L;
+    let discSize: number = fallbackSize;
+    let x: number = fallbackSize / 2;
+    let y: number = fallbackSize / 2;
+
+    if (anchor) {
+      const rect = anchor.getBoundingClientRect();
+      discSize = rect.width > 0 ? rect.width : fallbackSize;
+      const height = rect.height > 0 ? rect.height : fallbackSize;
+      if (typeof clientX === "number" && typeof clientY === "number") {
+        x = Math.max(0, Math.min(discSize, clientX - rect.left));
+        y = Math.max(0, Math.min(height, clientY - rect.top));
+      } else {
+        x = discSize / 2;
+        y = height / 2;
+      }
+    }
+
     const seq = ++waveSeqRef.current;
-    setWave({ key: seq, seed: (seq % 17) + 1 });
+    setWave({ key: seq, x, y, discSize, uri });
   }, [disabled, reducedMotion]);
 
-  // Ephemeral SVG displacement animation — mounted only during active click (~450ms).
+  // Ephemeral Codrops #09 feImage ripple displacement — mounted only during active click (~1400ms).
   useEffect(() => {
     if (!wave) {
       if (discRef.current) discRef.current.style.filter = "";
+      if (scaleRef.current) {
+        scaleRef.current.classList.remove("is-waving", "is-waving-a", "is-waving-b");
+      }
       return;
     }
     if (reducedMotion || disabled) {
       if (discRef.current) discRef.current.style.filter = "";
+      if (scaleRef.current) {
+        scaleRef.current.classList.remove("is-waving", "is-waving-a", "is-waving-b");
+      }
       setWave(null);
       return;
     }
 
     const disc = discRef.current;
+    const scaleNode = scaleRef.current;
     if (disc) disc.style.filter = `url(#${filterId})`;
+
+    // Restart scale pulse cleanly on rapid re-click by alternating identical keyframe classes.
+    const parityClass = wave.key % 2 === 0 ? "is-waving-a" : "is-waving-b";
+    if (scaleNode) {
+      scaleNode.classList.remove("is-waving", "is-waving-a", "is-waving-b");
+      scaleNode.classList.add("is-waving", parityClass);
+    }
+
+    const targetSize = wave.discSize * RIPPLE_EXPANSION_RATIO;
+    const scaleDuration = waveDurationMs * RIPPLE_SCALE_RATIO;
+    const pulseDuration = Math.min(SCALE_PULSE_DURATION_MS, waveDurationMs);
+
+    const initImg = feImageRef.current;
+    if (initImg) {
+      initImg.setAttribute("x", wave.x.toFixed(2));
+      initImg.setAttribute("y", wave.y.toFixed(2));
+      initImg.setAttribute("width", "0");
+      initImg.setAttribute("height", "0");
+    }
+    if (dispRef.current) {
+      dispRef.current.setAttribute("scale", String(RIPPLE_MAX_SCALE));
+    }
 
     const start = performance.now();
     let rafId = 0;
+    let pulseCleared = false;
 
     const tick = (now: number) => {
       const elapsed = now - start;
       const t = Math.min(1, elapsed / waveDurationMs);
+      const img = feImageRef.current;
       const disp = dispRef.current;
+
+      if (!pulseCleared && elapsed >= pulseDuration) {
+        pulseCleared = true;
+        if (scaleRef.current) {
+          scaleRef.current.classList.remove("is-waving", "is-waving-a", "is-waving-b");
+        }
+      }
 
       if (t >= 1) {
         if (disp) disp.setAttribute("scale", "0");
         if (discRef.current) discRef.current.style.filter = "";
+        if (scaleRef.current) {
+          scaleRef.current.classList.remove("is-waving", "is-waving-a", "is-waving-b");
+        }
         setWave(null);
         return;
       }
 
-      // Fast liquid rise peaking around ~100ms, damped wobble settling smoothly back to 0.
-      const envelope = Math.sin(Math.PI * Math.pow(t, 0.52));
-      const wobble = 0.85 + 0.15 * Math.cos(t * Math.PI * 3);
-      const scale = envelope * wobble * 18;
-      if (disp) disp.setAttribute("scale", scale.toFixed(2));
+      const expandSize = targetSize * easeOutQuad(t);
+      if (img) {
+        img.setAttribute("x", (wave.x - expandSize / 2).toFixed(2));
+        img.setAttribute("y", (wave.y - expandSize / 2).toFixed(2));
+        img.setAttribute("width", expandSize.toFixed(2));
+        img.setAttribute("height", expandSize.toFixed(2));
+      }
+
+      const ts = Math.min(1, elapsed / scaleDuration);
+      const dispScale = RIPPLE_MAX_SCALE * (1 - easeOutQuad(ts));
+      if (disp) disp.setAttribute("scale", dispScale.toFixed(2));
+
       rafId = window.requestAnimationFrame(tick);
     };
 
@@ -137,6 +296,9 @@ export const MagneticWaterButton = React.forwardRef<HTMLButtonElement, MagneticW
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
       if (discRef.current) discRef.current.style.filter = "";
+      if (scaleRef.current) {
+        scaleRef.current.classList.remove("is-waving", "is-waving-a", "is-waving-b");
+      }
     };
   }, [wave, filterId, waveDurationMs, reducedMotion, disabled]);
 
@@ -254,7 +416,7 @@ export const MagneticWaterButton = React.forwardRef<HTMLButtonElement, MagneticW
     if (disabled) return;
     if (e.pointerType === "touch" || e.button === 0) {
       pointerWaveActiveRef.current = true;
-      triggerWave();
+      triggerWave(e.clientX, e.clientY);
     }
   };
 
@@ -290,7 +452,7 @@ export const MagneticWaterButton = React.forwardRef<HTMLButtonElement, MagneticW
       } else {
         const fromPointer = pointerWaveActiveRef.current;
         pointerWaveActiveRef.current = false;
-        if (!fromPointer) triggerWave();
+        if (!fromPointer) triggerWave(e.clientX, e.clientY);
       }
     }
     onClick?.(e);
@@ -316,41 +478,39 @@ export const MagneticWaterButton = React.forwardRef<HTMLButtonElement, MagneticW
           <defs>
             <filter
               id={filterId}
-              x="-25%"
-              y="-25%"
-              width="150%"
-              height="150%"
+              x="-75%"
+              y="-75%"
+              width="250%"
+              height="250%"
               colorInterpolationFilters="sRGB"
             >
-              <feTurbulence
-                type="fractalNoise"
-                baseFrequency="0.065 0.085"
-                numOctaves={1}
-                seed={wave.seed}
-                result="noise"
+              <feImage
+                ref={feImageRef}
+                href={wave.uri}
+                x={wave.x}
+                y={wave.y}
+                width={0}
+                height={0}
+                result="ripple"
+                preserveAspectRatio="none"
               />
               <feDisplacementMap
                 ref={dispRef}
                 in="SourceGraphic"
-                in2="noise"
-                scale={0}
+                in2="ripple"
+                scale={RIPPLE_MAX_SCALE}
                 xChannelSelector="R"
                 yChannelSelector="G"
+                result="dm"
               />
+              <feComposite operator="in" in="dm" in2="ripple" />
+              <feComposite in2="SourceGraphic" />
             </filter>
           </defs>
         </svg>
       )}
       <span ref={moverRef} className="mwb-mover">
-        <span className="mwb-scale">
-          {wave && (
-            <span
-              key={wave.key}
-              className="mwb-ring"
-              style={{ animationDuration: `${waveDurationMs}ms` }}
-              aria-hidden="true"
-            />
-          )}
+        <span ref={scaleRef} className="mwb-scale">
           <span ref={discRef} className="mwb-disc" aria-hidden="true" />
           <Button
             ref={ref}
