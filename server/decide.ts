@@ -11,6 +11,18 @@
 // with header x-goog-api-key (from Google's blog/guides; not live-verified in this
 // build because no API key was available — failures fall back honestly).
 
+// Inline deadline fetch: this module also runs as a Vercel Edge Function,
+// which rejects .ts-extension imports from src/ (deploy ERROR 2026-12-21).
+async function fetchWithTimeout(url: string, init: RequestInit, ms: number): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    return await fetch(url, { ...init, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export interface IntentState {
   gazeTarget: string | null;
   gazePoint: { x: number; y: number };
@@ -43,6 +55,10 @@ export interface DecideResponse {
   urgency: number;
   source: "gemini-decision-2" | "local-fallback";
   note: string;
+  /** Why Decision 2 did not decide — "no-key" is the ONLY case that may
+   *  ask the person for a key; "api" means a key exists but the call
+   *  failed, and the person must hear that plainly instead. */
+  failure?: { kind: "no-key" | "api"; status?: number; message: string };
 }
 
 export const ACTION_DESCRIPTIONS: Record<string, string> = {
@@ -127,10 +143,6 @@ function localIntent(req: DecideRequest): DecideResponse {
     }
     if (/\b(yes|yeah|confirm|go ahead|do it)\b/.test(t)) bump("internal_confirm", 1.4);
     if (/\b(stop|cancel|never mind|forget it)\b/.test(t)) bump("internal_cancel", 1.4);
-    if (/\bforget everything\b/.test(t)) bump("internal_forget_everything", 1.6);
-    else if (/\bforget\b/.test(t)) bump("internal_forget", 1.4);
-    if (/\bremember\b|\bmy name is\b|\bi prefer\b/.test(t)) bump("internal_remember", 1.2);
-    if (/what do you remember|do you remember/.test(t)) bump("internal_recall", 1.4);
   }
 
   const total = Object.values(scores).reduce((a, b) => a + b, 0) || 1;
@@ -140,7 +152,7 @@ function localIntent(req: DecideRequest): DecideResponse {
     probabilities[k] = v / total;
     if (probabilities[k] > (probabilities[best] ?? 0)) best = k;
   }
-  const risky = ["cancel", "drag_start", "ask_confirm", "internal_forget", "internal_forget_everything"].includes(best) || best.startsWith("tool_");
+  const risky = ["cancel", "drag_start"].includes(best);
   return {
     action: best,
     confidence: probabilities[best] ?? 0,
@@ -153,10 +165,14 @@ function localIntent(req: DecideRequest): DecideResponse {
   };
 }
 
-export async function decide(req: DecideRequest, apiKey: string | undefined, signal?: AbortSignal): Promise<DecideResponse> {
+export async function decide(req: DecideRequest, apiKey: string | undefined): Promise<DecideResponse> {
   const candidates = [...new Set(req.candidates.length ? req.candidates : DEFAULT_CANDIDATES)].slice(0, 255);
   const clean: DecideRequest = { state: req.state, candidates, candidateDescriptions: req.candidateDescriptions, contextText: req.contextText };
-  if (!apiKey) return localIntent(clean);
+  if (!apiKey) {
+    const fallback = localIntent(clean);
+    fallback.failure = { kind: "no-key", message: "No AI key saved on this device." };
+    return fallback;
+  }
 
   const criteria: Record<string, string> = {};
   for (const c of candidates) criteria[c] = req.candidateDescriptions?.[c] ?? ACTION_DESCRIPTIONS[c] ?? c.replaceAll("_", " ");
@@ -210,13 +226,26 @@ export async function decide(req: DecideRequest, apiKey: string | undefined, sig
   };
 
   try {
-    const res = await fetch("https://generativelanguage.googleapis.com/v1beta/decisions", {
+    const res = await fetchWithTimeout("https://generativelanguage.googleapis.com/v1beta/decisions", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
       body: JSON.stringify(body),
-      signal,
-    });
-    if (!res.ok) throw new Error(`Decisions API HTTP ${res.status}`);
+    }, 12_000);
+    if (!res.ok) {
+      // Surface Google's own error (status + message) for diagnosis —
+      // a bare "brain hit a problem" hid the real cause on 2026-12-21.
+      // Error bodies never contain the key.
+      let detail = "";
+      try {
+        const body = (await res.json()) as { error?: { status?: string; message?: string } };
+        detail = [body.error?.status, body.error?.message].filter(Boolean).join(": ").slice(0, 220);
+      } catch { /* non-JSON error body */ }
+      const err = new Error(
+        `Decisions API HTTP ${res.status}${detail ? ` ${detail}` : ""}`,
+      ) as Error & { status?: number };
+      err.status = res.status;
+      throw err;
+    }
     const data = (await res.json()) as {
       answers?: Record<
         string,
@@ -230,6 +259,13 @@ export async function decide(req: DecideRequest, apiKey: string | undefined, sig
       >;
     };
     const choice = data.answers?.intended_action;
+    // Lenient: if the top choice field is absent, take the highest
+    // probability option instead of failing the whole decision.
+    if (choice && !choice.choice && choice.probabilities) {
+      choice.choice = Object.entries(choice.probabilities)
+        .filter(([k]) => candidates.includes(k))
+        .sort((a, b) => b[1] - a[1])[0]?.[0];
+    }
     if (!choice?.choice || !candidates.includes(choice.choice)) {
       throw new Error("Unexpected Decisions response shape");
     }
@@ -244,9 +280,14 @@ export async function decide(req: DecideRequest, apiKey: string | undefined, sig
       note: "Gemini Decision 2 read intent from eye + mouth + voice + screen in one call ($0 output tokens).",
     };
   } catch (err) {
-    if (signal?.aborted) throw err; // cancel is cancel — no fallback guess
     const fallback = localIntent(clean);
-    fallback.note = `Decision 2 call failed (${err instanceof Error ? err.message : "unknown error"}); local fallback used. Check your key in the app.`;
+    const message = err instanceof Error ? err.message : "unknown error";
+    fallback.note = `Decision 2 call failed (${message}); local fallback used.`;
+    fallback.failure = {
+      kind: "api",
+      status: (err as { status?: number })?.status,
+      message,
+    };
     return fallback;
   }
 }
