@@ -78,8 +78,9 @@ with instructions and links — [Upsy](https://upsy.ai) ·
 [WinPod](https://github.com/shifatmasud/winpod) (Windows) ·
 [BrowserPod](https://github.com/shifatmasud/browserpod) (browser).
 No other preset connectors; anything else is a **custom connector** you
-add by HTTPS link. **Upsy for cloud** gives the cloud executor its own
-Upsy grant, so the agent runs on Vercel even when your machine is off;
+add by HTTPS link. **Upsy is one connector** — connecting it also gives
+the cloud executor its own grant, so the agent runs on Vercel even when
+your machine is off;
 pods need their machine on. Pair in the UI with endpoint + token,
 scopes, allowlist, pause/revoke, log. Private MCP addresses stay on
 your device — never in this repo.

@@ -258,8 +258,8 @@ export default function App() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.hash.split("?")[1] ?? "");
     const result = params.get("upsy-cloud");
-    if (result === "connected") setStatus("Upsy connected for cloud. Schedules now run even when your machine is off.");
-    else if (result === "failed") setStatus("Upsy cloud sign-in did not finish. Tap Connect Upsy for cloud to try again.");
+    if (result === "connected") setStatus("Upsy connected. Schedules now run even when your machine is off.");
+    else if (result === "failed") setStatus("Upsy sign-in did not finish. Tap Turn on cloud in Upsy to try again.");
     void fetch("/api/upsy-cloud?action=status", { credentials: "same-origin" })
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { connected?: boolean } | null) => setUpsyCloudConnected(Boolean(d?.connected)))
@@ -3205,6 +3205,8 @@ export default function App() {
       }
       case "internal_upsy_disconnect": {
         if (!confirmed) return park("disconnect Upsy");
+        await fetch("/api/upsy-cloud?action=disconnect", { method: "POST", credentials: "same-origin" }).catch(() => undefined);
+        setUpsyCloudConnected(false);
         await removeSecret(UPSY_API_KEY_SECRET);
         await removeSecret(UPSY_OAUTH_TOKEN_SECRET);
         await clearOAuthTokens("upsy");
@@ -3833,7 +3835,10 @@ export default function App() {
               const btnRadius = shadeTokens.Radius.L;
               const isBuilderPreset = (_s: McpServerConfig) => false;
               const upsyServer = servers.find((s) => s.id === "upsy-mcp");
-              const upsyStatusLabel = upsyDisplayStatus(upsyConnected, upsyServer?.status);
+              const upsyCloudOn = upsyCloudConnected || (upsyServer?.token ?? "").startsWith("upsy_sk_");
+              const upsyStatusLabel = upsyConnected && !upsyCloudOn
+                ? "Cloud off"
+                : upsyDisplayStatus(upsyConnected, upsyServer?.status);
               const upsyStatusTone = upsyStatusLabel === "Connected"
                 ? "is-connected"
                 : upsyStatusLabel === "Connecting…"
@@ -4104,7 +4109,7 @@ export default function App() {
                                 <span className="settings-row-lead">
                                   <span className="settings-row-text">
                                     <span className="settings-row-label">Upsy</span>
-                                    <span className="settings-row-helper">{upsyCloudConnected ? "Cloud on — runs even when your machine is off." : "Sign in, paste a key, or connect for cloud."}</span>
+                                    <span className="settings-row-helper">{(upsyCloudConnected || (upsyServer?.token ?? "").startsWith("upsy_sk_")) ? "Your apps and memory — runs in the cloud." : upsyConnected ? "Connected — cloud off." : "Your apps and memory — runs in the cloud."}</span>
                                   </span>
                                 </span>
                                 <span className="settings-row-trail">

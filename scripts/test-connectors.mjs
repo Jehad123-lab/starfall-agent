@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import {
   DEFAULT_CONNECTORS, POD_PRESETS, unifyServers, catalogForServer,
-  cloudLabel, isCloudUploadable,
+  cloudLabel, isCloudUploadable, upsyUnifiedState,
 } from "../src/connectors.ts";
 
 // Default list = Upsy + 3 pods, each with instructions + links. Nothing else.
@@ -54,5 +54,23 @@ assert.equal(isCloudUploadable({ id: "upsy-mcp", url: "https://upsy.ai/connect",
 assert.equal(isCloudUploadable({ id: "upsy-mcp", url: "https://upsy.ai/connect", token: "upsy_sk_abc" }), true);
 assert.equal(isCloudUploadable({ id: "p", url: "https://pod.example/mcp", token: "t" }), true);
 assert.equal(isCloudUploadable({ id: "p", url: "", token: "" }), false);
+
+// ONE Upsy connector (Shifat 2026-12-21 "Why 2 connector?"): device +
+// cloud are one state, one pill, one next action. No second connector.
+assert.deepEqual(upsyUnifiedState(false, false, null),
+  { pill: "Not connected", cloudOn: false, action: "connect" });
+assert.deepEqual(upsyUnifiedState(true, false, "oauth"),
+  { pill: "Cloud off", cloudOn: false, action: "turn-on-cloud" });
+assert.deepEqual(upsyUnifiedState(true, true, "oauth"),
+  { pill: "Connected", cloudOn: true, action: "none" });
+// API key uploads to cloud itself — already one connected connector.
+assert.deepEqual(upsyUnifiedState(true, false, "api_key"),
+  { pill: "Connected", cloudOn: true, action: "none" });
+assert.deepEqual(upsyUnifiedState(false, true, null),
+  { pill: "Cloud on", cloudOn: true, action: "connect" });
+// Copy never presents a second "Upsy for cloud" connector.
+for (const c of DEFAULT_CONNECTORS)
+  for (const line of c.instructions) assert.ok(!/for cloud/i.test(line), line);
+assert.ok(!/for cloud/i.test(cloudLabel({ id: "upsy-mcp", name: "Upsy" }, false)));
 
 console.log("test-connectors: ok");

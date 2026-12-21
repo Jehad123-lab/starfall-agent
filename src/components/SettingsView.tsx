@@ -41,6 +41,7 @@ type UpsyMethod = "oauth" | "api_key" | null;
 
 
 import { UPSY_API_KEY_SECRET, UPSY_OAUTH_TOKEN_SECRET } from "../upsy-secrets";
+import { upsyUnifiedState } from "../connectors";
 import type { ToastNotice, ToastTone } from "../toasts";
 export interface SettingsViewProps {
   /** Initial detail section when navigated via deep link; null = list-first. */
@@ -336,6 +337,10 @@ export function SettingsView({
     setUpsyStatus("disconnecting");
     setLastAction("disconnect");
     try {
+      // One connector: disconnect clears device sign-in AND cloud grant.
+      await fetch("/api/upsy-cloud?action=disconnect", { method: "POST", credentials: "same-origin" })
+        .catch(() => undefined);
+      setUpsyCloudConnected(false);
       await removeSecret(UPSY_API_KEY_SECRET);
       await removeSecret(UPSY_OAUTH_TOKEN_SECRET);
       await clearOAuthTokens("upsy");
@@ -414,26 +419,6 @@ export function SettingsView({
             <ul className="settings-row-list">
               <motion.li layout="position" className="settings-row-item">
                 <button
-                  ref={(el) => { rowRefs.current.upsy = el; }}
-                  type="button"
-                  className="settings-row-btn"
-                  onClick={() => openDetail("upsy")}
-                >
-                  <span className="settings-row-lead">
-                    <span className="settings-row-icon"><LinkIcon size={18} aria-hidden="true" /></span>
-                    <span className="settings-row-text">
-                      <span className="settings-row-label">Upsy</span>
-                      <span className="settings-row-helper">Sign in or paste a key.</span>
-                    </span>
-                  </span>
-                  <span className="settings-row-trail">
-                    <span className="settings-row-meta">{upsySummary}</span>
-                    <CaretRight size={16} aria-hidden="true" />
-                  </span>
-                </button>
-              </motion.li>
-              <motion.li layout="position" className="settings-row-item">
-                <button
                   ref={(el) => { rowRefs.current.connectors = el; }}
                   type="button"
                   className="settings-row-btn"
@@ -442,8 +427,8 @@ export function SettingsView({
                   <span className="settings-row-lead">
                     <span className="settings-row-icon"><McpIcon size={18} aria-hidden="true" /></span>
                     <span className="settings-row-text">
-                      <span className="settings-row-label">Other connectors</span>
-                      <span className="settings-row-helper">Phone, computer, custom links.</span>
+                      <span className="settings-row-label">Connectors</span>
+                      <span className="settings-row-helper">Upsy, pods and custom links.</span>
                     </span>
                   </span>
                   <span className="settings-row-trail">
@@ -610,107 +595,90 @@ export function SettingsView({
         </motion.div>
       ) : detail === "upsy" ? (
         <motion.div key={detail} layout="position" className="settings-detail-stack settings-scroll" ref={disclosureScopeRef}>
+          {/* ONE Upsy connector: device sign-in + cloud are one state,
+              one pill, one primary action (never a second cloud card). */}
           <motion.section layout="position" className="settings-card">
-            <div className="settings-card-head">
-              <h3 className="settings-card-title">Status</h3>
-              <span
-                className={`settings-status-pill is-${upsyStatus}`}
-                role="status"
-                aria-live="polite"
-              >
-                {upsySummary}
-              </span>
-            </div>
-            <p className="settings-card-helper">
-              Connect Upsy so Starfall can use your apps and memory.
-            </p>
-            {upsyStatus === "connected" && (
-              <div className="settings-card-actions">
-                <Button transition={gentleSpring} 
-                  type="button"
-                  variant="secondary"
-                  size="M"
-                  customRadius={shadeTokens.Radius.L}
-                  onClick={() => void handleTestConnection()}
-                >
-                  Test connection
-                </Button>
-                <Button transition={gentleSpring} 
-                  type="button"
-                  variant="destructive"
-                  size="M"
-                  customRadius={shadeTokens.Radius.L}
-                  onClick={() => void handleDisconnectUpsy()}
-                >
-                  Disconnect
-                </Button>
-              </div>
-            )}
-          </motion.section>
-
-          <motion.section layout="position" className="settings-card">
-            <p className="settings-card-helper">
-              Recommended. Sign in securely — no key to copy.
-            </p>
-            <Button transition={gentleSpring} 
-              type="button"
-              variant="primary"
-              size="M"
-              customRadius={shadeTokens.Radius.L}
-              style={{ width: "100%" }}
-              disabled={upsyStatus === "connecting" || upsyStatus === "disconnecting"}
-              onClick={() => void handleUpsyOAuth()}
-            >
-              <LinkIcon size={16} aria-hidden="true" />
-              <span>
-                {upsyStatus === "connecting" && lastAction === "oauth"
-                  ? "Starting sign-in…"
-                  : "Sign in with Upsy"}
-              </span>
-            </Button>
-          </motion.section>
-
-          <motion.section layout="position" className="settings-card">
-            <div className="settings-card-head">
-              <h3 className="settings-card-title">Upsy for cloud</h3>
-              <span className={`settings-status-pill ${upsyCloudConnected ? "is-connected" : ""}`} role="status">
-                {upsyCloudConnected ? "Cloud on" : "Cloud off"}
-              </span>
-            </div>
-            <p className="settings-card-helper">
-              {upsyCloudConnected
-                ? "Starfall runs in the cloud through Upsy, even when your machine is off."
-                : "Connect once and Starfall runs in the cloud through Upsy, even when your machine is off. Needs GitHub sign-in under Account."}
-            </p>
-            <div className="settings-card-actions">
-              {upsyCloudConnected ? (
-                <Button transition={gentleSpring}
-                  type="button"
-                  variant="destructive"
-                  size="M"
-                  customRadius={shadeTokens.Radius.L}
-                  onClick={() => void fetch("/api/upsy-cloud?action=disconnect", { method: "POST", credentials: "same-origin" })
-                    .then(() => setUpsyCloudConnected(false))
-                    .catch(() => undefined)}
-                >
-                  Disconnect cloud
-                </Button>
-              ) : (
-                <Button transition={gentleSpring}
-                  type="button"
-                  variant="primary"
-                  size="M"
-                  customRadius={shadeTokens.Radius.L}
-                  style={{ width: "100%" }}
-                  onClick={() => { window.location.href = "/api/upsy-cloud?action=start"; }}
-                >
-                  <span>Connect Upsy for cloud</span>
-                </Button>
-              )}
-            </div>
-          </motion.section>
-
-          <motion.section layout="position" className="settings-card settings-disclosure" data-layout="position">
+            {(() => {
+              const unified = upsyUnifiedState(
+                upsyStatus === "connected", upsyCloudConnected, upsyMethod);
+              const busy = upsyStatus === "connecting" || upsyStatus === "disconnecting";
+              const pill = busy || upsyStatus === "error" ? upsySummary : unified.pill;
+              return (
+                <>
+                  <div className="settings-card-head">
+                    <h3 className="settings-card-title">Upsy</h3>
+                    <span
+                      className={`settings-status-pill ${unified.pill === "Connected" || unified.pill === "Cloud on" ? "is-connected" : `is-${upsyStatus}`}`}
+                      role="status"
+                      aria-live="polite"
+                    >
+                      {pill}
+                    </span>
+                  </div>
+                  <p className="settings-card-helper">
+                    {unified.action === "none"
+                      ? "Your apps and memory. Runs in the cloud, even when your machine is off."
+                      : unified.action === "turn-on-cloud"
+                        ? "Connected. Turn on cloud so Starfall keeps running when your machine is off. Needs GitHub sign-in under Account."
+                        : "Connect once. Your apps and memory, in the cloud — even when your machine is off."}
+                  </p>
+                  {unified.action === "connect" && (
+                    <Button transition={gentleSpring}
+                      type="button"
+                      variant="primary"
+                      size="M"
+                      customRadius={shadeTokens.Radius.L}
+                      style={{ width: "100%" }}
+                      disabled={busy}
+                      onClick={() => void handleUpsyOAuth()}
+                    >
+                      <LinkIcon size={16} aria-hidden="true" />
+                      <span>
+                        {upsyStatus === "connecting" && lastAction === "oauth"
+                          ? "Starting sign-in…"
+                          : "Connect Upsy"}
+                      </span>
+                    </Button>
+                  )}
+                  {unified.action === "turn-on-cloud" && (
+                    <Button transition={gentleSpring}
+                      type="button"
+                      variant="primary"
+                      size="M"
+                      customRadius={shadeTokens.Radius.L}
+                      style={{ width: "100%" }}
+                      disabled={busy}
+                      onClick={() => { window.location.href = "/api/upsy-cloud?action=start"; }}
+                    >
+                      <span>Turn on cloud</span>
+                    </Button>
+                  )}
+                  {upsyStatus === "connected" && (
+                    <div className="settings-card-actions">
+                      <Button transition={gentleSpring}
+                        type="button"
+                        variant="secondary"
+                        size="M"
+                        customRadius={shadeTokens.Radius.L}
+                        onClick={() => void handleTestConnection()}
+                      >
+                        Test connection
+                      </Button>
+                      <Button transition={gentleSpring}
+                        type="button"
+                        variant="destructive"
+                        size="M"
+                        customRadius={shadeTokens.Radius.L}
+                        onClick={() => void handleDisconnectUpsy()}
+                      >
+                        Disconnect
+                      </Button>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
+            <div className="settings-disclosure">
             <button
               type="button"
               className="settings-disclosure-trigger"
@@ -800,6 +768,7 @@ export function SettingsView({
               </motion.form>
             )}
             </AnimatePresence>
+            </div>
           </motion.section>
         </motion.div>
       ) : detail === "appearance" ? (

@@ -23,9 +23,9 @@ export const DEFAULT_CONNECTORS: ConnectorCatalogEntry[] = [
     helper: "Your apps and memory. Runs in the cloud, even when your machine is off.",
     cloud: "cloud",
     instructions: [
-      "Sign in with Upsy, or paste an Upsy API key.",
-      "Tap Connect Upsy for cloud so schedules keep running when your machine is off.",
-      "Your phone, mail, calendar and other Upsy apps then work from anywhere.",
+      "Tap Connect Upsy once — sign in, or paste an Upsy API key.",
+      "Starfall then keeps running in the cloud, even when your machine is off.",
+      "Your phone, mail, calendar and other Upsy apps work from anywhere.",
     ],
     links: [
       { label: "Upsy", url: "https://upsy.ai" },
@@ -126,7 +126,7 @@ export function cloudLabel(
   if (server.id === "upsy-mcp" || server.name === "Upsy") {
     return upsyCloudConnected
       ? "Runs in the cloud — even when your machine is off."
-      : "Connect Upsy for cloud to run even when your machine is off.";
+      : "Turn on cloud in Upsy to run even when your machine is off.";
   }
   const catalog = catalogForServer(server);
   if (catalog?.cloud === "device") return "Needs that machine on.";
@@ -139,6 +139,24 @@ export function cloudLabel(
  * uploading either would die fast or break the device sign-in. Cloud Upsy
  * uses its own grant (api/upsy-cloud.ts) or a long-lived Upsy API key.
  */
+/**
+ * ONE Upsy connector (Shifat 2026-12-21: "Why 2 connector?"). Device
+ * sign-in and the cloud grant are two halves of the same connector —
+ * one pill, one next action, never a second "Upsy for cloud" card.
+ * An API key uploads to the cloud executor itself, so it is cloud-on.
+ */
+export function upsyUnifiedState(
+  deviceConnected: boolean,
+  cloudConnected: boolean,
+  method: "oauth" | "api_key" | null,
+): { pill: string; cloudOn: boolean; action: "connect" | "turn-on-cloud" | "none" } {
+  const cloudOn = cloudConnected || (deviceConnected && method === "api_key");
+  if (deviceConnected && cloudOn) return { pill: "Connected", cloudOn, action: "none" };
+  if (deviceConnected) return { pill: "Cloud off", cloudOn, action: "turn-on-cloud" };
+  if (cloudOn) return { pill: "Cloud on", cloudOn, action: "connect" };
+  return { pill: "Not connected", cloudOn, action: "connect" };
+}
+
 export function isCloudUploadable(server: { id: string; url: string; token?: string }): boolean {
   if (!server.url) return false;
   if (server.id === "upsy-mcp") return (server.token ?? "").startsWith("upsy_sk_");
