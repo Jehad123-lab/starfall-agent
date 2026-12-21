@@ -99,5 +99,11 @@
       "path": "/api/cron/run",
       "schedule": "0 3 * * *"
     }
-  ]
+  ],
+  "fluid": true,
+  "functions": {
+    "api/**/*.ts": {
+      "maxDuration": 300
+    }
+  }
 }
