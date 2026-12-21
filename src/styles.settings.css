@@ -206,7 +206,12 @@
      while hover surface breathes evenly on both sides. */
   width: calc(100% + var(--shade-space-m) * 2);
   margin-inline: calc(-1 * var(--shade-space-m));
-  padding-inline: var(--shade-space-m);
+  padding: var(--shade-space-m);
+  align-items: flex-start;
+}
+.settings-disclosure-trigger .settings-chevron {
+  /* Optical: chevron centred on the title line, not the whole block. */
+  margin-top: calc((var(--shade-title-m-lh) - 16px) / 2);
 }
 
 .settings-disclosure-body {
@@ -290,7 +295,9 @@
 }
 
 .settings-record-item {
-  padding: var(--shade-space-m) 0;
+  /* Inside the negative-margin row list: inline padding brings text back
+     to the page edge instead of clipping past it. */
+  padding: var(--shade-space-m);
   display: flex;
   flex-direction: column;
   gap: var(--shade-space-s);
@@ -402,3 +409,8 @@
     transition: none;
   }
 }
+
+/* Record actions: equal balance, neither button shouts. */
+.settings-record-actions { display: flex; }
+.settings-record-actions > button { flex: 1 1 0; }
+.settings-record-head .pill { padding: 0; background: transparent; }

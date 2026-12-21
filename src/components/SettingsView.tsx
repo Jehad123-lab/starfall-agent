@@ -377,7 +377,7 @@ export function SettingsView({
                     <span className="settings-row-icon"><LinkIcon size={18} aria-hidden="true" /></span>
                     <span className="settings-row-text">
                       <span className="settings-row-label">Upsy</span>
-                      <span className="settings-row-helper">OAuth sign-in or API key for your apps.</span>
+                      <span className="settings-row-helper">Sign in or paste a key for your apps.</span>
                     </span>
                   </span>
                   <span className="settings-row-trail">
@@ -576,7 +576,7 @@ export function SettingsView({
               </span>
             </div>
             <p className="settings-card-helper">
-              Endpoint: <span className="mono">{UPSY_CONNECT_URL}</span>
+              Connect Upsy so Starfall can use your apps and memory.
             </p>
             {upsyInfo && (
               <div className="settings-notice is-success" role="status" aria-live="polite">
@@ -622,18 +622,8 @@ export function SettingsView({
           </motion.section>
 
           <motion.section layout="position" className="settings-card">
-            <h3 className="settings-card-title">Sign in with Upsy</h3>
             <p className="settings-card-helper">
-              Recommended. Uses OAuth 2.1 with PKCE (S256) and dynamic client registration for{" "}
-              <a
-                href={UPSY_CONNECT_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="settings-link"
-              >
-                {UPSY_CONNECT_URL}
-              </a>
-              .
+              Recommended. Sign in securely — no key to copy.
             </p>
             <Button
               type="button"
@@ -664,7 +654,7 @@ export function SettingsView({
               <span className="settings-row-text">
                 <span className="settings-row-label">Use an API key instead</span>
                 <span className="settings-row-helper">
-                  Paste an Upsy API key (starts with upsy_sk_).
+                  Paste your Upsy key.
                 </span>
               </span>
               <CaretDown
@@ -722,7 +712,7 @@ export function SettingsView({
                   </Button>
                 </div>
                 <p id={apiKeyHelpId} className="settings-card-helper">
-                  Stored encrypted on-device and masked after saving. Never logged or echoed.
+                  Saved safely on this device.
                 </p>
                 {keyValidationError && (
                   <div id={apiKeyErrId} className="settings-notice is-error" role="alert">
