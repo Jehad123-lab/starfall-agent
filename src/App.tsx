@@ -72,7 +72,7 @@ import {
 } from "./schedule";
 import {
   MCP_PRESETS, ALL_SCOPES, listMcpTools, callMcpTool, disconnectMcp, preloadMcpSdk,
-  newMcpServer, isDestructive, type McpServerConfig, type McpScope,
+  newMcpServer, isDestructive, inferScope, type McpServerConfig, type McpScope,
 } from "./mcp";
 import {
   connectorConfigKey, isLatestConnectionAttempt, mergeLoadedServers,
@@ -1129,7 +1129,10 @@ export default function App() {
     const confirmed = args._starfall_confirmed === true;
     const cleanArgs = { ...args };
     delete cleanArgs._starfall_confirmed;
-    if (isDestructive(tool.scope)) {
+    const nestedTool = toolName === "app_call" && typeof args.tool === "string" ? args.tool : "";
+    const destructiveCall = isDestructive(tool.scope)
+      || (nestedTool !== "" && (isDestructive(inferScope(nestedTool)) || /reply|type/i.test(nestedTool)));
+    if (destructiveCall) {
       const matchesPending = pendingRef.current
         && pendingRef.current.server.id === server.id
         && pendingRef.current.tool === toolName
@@ -1188,7 +1191,7 @@ export default function App() {
             `Starfall app state: ${appStateRef.current || "loading"}. ` +
             `You operate the whole Starfall PWA via internal_* tools; never tell the person to set things up manually.`;
         },
-        executeTool: (c, args, why) => executeToolRef.current(c.serverId, c.tool, args, why),
+        executeTool: (c, args, why) => executeToolRef.current(c.serverId, c.nested?.via ?? c.tool, args, why),
         executeInternal: (action, intent) => executeInternalRef.current(action, intent),
         onEvent: onDispatchEvent,
         onCycles: () => setCycles((c) => c + 1),

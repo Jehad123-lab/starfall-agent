@@ -14,6 +14,9 @@
 import { decide, type DecideResponse } from "./gemini.ts";
 import type { ToolCandidate } from "./gemini.ts";
 import { APP_TOOL_DESCRIPTIONS } from "./app-tools.ts";
+import {
+  findPhoneApp, isPhoneIntent, nestedDestructive, parseNestedTools, parseUpsyApps,
+} from "./upsy-apps.ts";
 
 export interface DispatchIntent {
   /** Person's words / action text. */
@@ -26,7 +29,11 @@ export interface DispatchIntent {
   heardAt: number;
 }
 
-export interface DispatchCandidate extends ToolCandidate { destructive: boolean }
+export interface DispatchCandidate extends ToolCandidate {
+  destructive: boolean;
+  /** Tool lives inside a Upsy app; execution goes via app_call. */
+  nested?: { app: string; appName: string; via: string };
+}
 
 export type DispatchStage =
   | "heard" | "decided" | "tool_started" | "done" | "queued"
@@ -83,6 +90,7 @@ export class Dispatcher {
   private generation = 0;
   private writeChains = new Map<string, Promise<unknown>>();
   private queued: DispatchIntent[] = [];
+  private nestedCache = new Map<string, { at: number; tools: DispatchCandidate[] }>();
   private deps: DispatchDeps;
 
   constructor(deps: DispatchDeps) { this.deps = deps; }
@@ -119,8 +127,9 @@ export class Dispatcher {
     intent: DispatchIntent,
     apiKey: string | undefined,
     cap: number,
+    extra: DispatchCandidate[] = [],
   ): Promise<{ verdict: DecideResponse; byId: Map<string, DispatchCandidate> }> {
-    const allTools = this.deps.candidates();
+    const allTools = [...extra, ...this.deps.candidates()];
     const rankedTools = rankByWords(
       allTools.map((c) => ({ c, text: `${c.serverName} ${c.tool} ${c.description}` })),
       intent.text, intent.suggestedTool,
@@ -164,17 +173,52 @@ export class Dispatcher {
     return { verdict, byId };
   }
 
+  /** Expand Upsy nested phone tools (app_tools/app_call) into candidates.
+   *  Shifat's phone is connected inside Upsy as "My phone"; without this
+   *  Decision 2 only ever sees app_tools/app_call and cannot pick phone_*. */
+  private async expandNestedPhone(intent: DispatchIntent): Promise<DispatchCandidate[]> {
+    if (!isPhoneIntent(intent.text, intent.suggestedTool)) return [];
+    const all = this.deps.candidates();
+    const appTools = all.find((c) => c.tool === "app_tools");
+    const appCall = all.find((c) => c.tool === "app_call" && c.serverId === appTools?.serverId);
+    if (!appTools || !appCall) return [];
+    const cached = this.nestedCache.get(appTools.serverId);
+    if (cached && Date.now() - cached.at < 5 * 60_000) return cached.tools;
+    try {
+      const listed = await this.deps.executeTool(appTools, {}, intent.text);
+      const phone = findPhoneApp(parseUpsyApps(String(listed.result ?? "")));
+      if (!phone) return [];
+      const detailed = await this.deps.executeTool(appTools, { app: phone.id }, intent.text);
+      const tools = parseNestedTools(String(detailed.result ?? "")).map((t) => ({
+        serverId: appTools.serverId,
+        serverName: `${appTools.serverName} · ${phone.name}`,
+        tool: t.name,
+        description: t.description,
+        inputSchema: t.inputSchema,
+        destructive: nestedDestructive(t.name),
+        nested: { app: phone.id, appName: phone.name, via: "app_call" },
+      }));
+      if (tools.length) this.nestedCache.set(appTools.serverId, { at: Date.now(), tools });
+      return tools;
+    } catch { return []; }
+  }
+
   async run(intent: DispatchIntent): Promise<Record<string, unknown>> {
     const gen = this.generation;
     this.emit(intent, "heard", `Heard: “${intent.text}”`);
     const apiKey = await this.deps.apiKey();
-    let { verdict, byId } = await this.decideOnce(intent, apiKey, 64);
+    const nested = await this.expandNestedPhone(intent);
+    if (nested.length) {
+      this.emit(intent, "waiting",
+        `Found ${nested.length} phone tools inside Upsy — deciding in parallel.`);
+    }
+    let { verdict, byId } = await this.decideOnce(intent, apiKey, 64, nested);
     // A key exists but the Decisions call failed: retry once with a much
     // smaller shortlist before giving up. Never blame the key.
     if (verdict.source !== "gemini-decision-2" && verdict.failure?.kind === "api" && intent.source !== "demo") {
       this.emit(intent, "waiting",
         `Decision 2 call failed (${verdict.failure.message}); retrying with a smaller shortlist.`);
-      ({ verdict, byId } = await this.decideOnce(intent, apiKey, 24));
+      ({ verdict, byId } = await this.decideOnce(intent, apiKey, 24, nested));
     }
     if (gen !== this.generation) {
       this.emit(intent, "cancelled", "Action was stopped before finishing.");
@@ -232,7 +276,11 @@ export class Dispatcher {
         `Running ${candidate.tool.replaceAll("_", " ")} on ${candidate.serverName}`,
         `Working on it — ${candidate.tool.replaceAll("_", " ")}.`);
       const result = await this.deps.executeTool(
-        candidate, intent.args ?? {}, intent.text);
+        candidate,
+        candidate.nested
+          ? { app: candidate.nested.app, tool: candidate.tool, arguments: intent.args ?? {} }
+          : intent.args ?? {},
+        intent.text);
       if (gen !== this.generation) {
         this.emit(intent, "cancelled", "Action was stopped before finishing.");
         return { cancelled: true };

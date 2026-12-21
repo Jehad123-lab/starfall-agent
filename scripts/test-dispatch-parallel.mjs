@@ -118,5 +118,47 @@ function makeDispatcher(events, executed, apiKey = "mock-key") {
   assert.ok(events.some((e) => /AI key/i.test(e.speak ?? "")));
 }
 
+// 5) Real Upsy shape: phone tools are NESTED inside app_tools/app_call,
+//    not top-level. Dispatcher must expand "My phone" app tools so
+//    Decision 2 can choose phone_click and execution goes via app_call.
+{
+  fetchImpl = async (url, init) => {
+    const body = JSON.parse(init.body);
+    const criteria = body.questions.intended_action.criteria;
+    const id = Object.keys(criteria).find((k) => criteria[k].includes("phone_click"));
+    assert.ok(id, "nested phone_click must be a Decision 2 candidate");
+    return okDecision(id)(url, init);
+  };
+  const events = []; const executed = [];
+  const nestedCandidates = [
+    { serverId: "upsy", serverName: "Upsy", tool: "app_tools", description: "Lists apps connected to Upsy", inputSchema: {}, destructive: false },
+    { serverId: "upsy", serverName: "Upsy", tool: "app_call", description: "Runs one of an app's tools", inputSchema: {}, destructive: false },
+  ];
+  const d = new Dispatcher({
+    apiKey: async () => "mock-key",
+    candidates: () => nestedCandidates,
+    contextText: () => "Memory summary: none.",
+    executeTool: async (c, args) => {
+      executed.push({ tool: c.tool, via: c.nested?.via, args });
+      if (c.tool === "app_tools" && !args.app) return { result: "- github: GitHub, repos\n- mcp-phone1: My phone, the user's own MCP server" };
+      if (c.tool === "app_tools") return { result: JSON.stringify([
+        { name: "phone_status", description: "Phone state", inputSchema: { type: "object" } },
+        { name: "phone_click", description: "Click a target on the phone screen", inputSchema: { type: "object" } },
+        { name: "phone_reply_notification", description: "Reply to a notification", inputSchema: { type: "object" } },
+      ]) };
+      return { result: "clicked" };
+    },
+    executeInternal: async () => ({ result: "internal" }),
+    onEvent: (e) => events.push(e),
+    onCycles: () => {},
+  });
+  await d.run({ text: "use upsy to control my phone and tap home", args: { text: "Home" }, source: "live", heardAt: Date.now() });
+  const call = executed.find((x) => x.tool === "phone_click");
+  assert.ok(call, `phone_click must execute, got ${JSON.stringify(executed)}`);
+  assert.equal(call.via, "app_call");
+  assert.deepEqual(call.args, { app: "mcp-phone1", tool: "phone_click", arguments: { text: "Home" } });
+  assert.ok(events.some((e) => e.stage === "done"));
+}
+
 globalThis.fetch = realFetch;
-console.log("dispatch parallel mock tests passed (4)");
+console.log("dispatch parallel mock tests passed (5)");

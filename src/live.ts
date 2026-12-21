@@ -60,6 +60,9 @@ export const HUMANE_SYSTEM_INSTRUCTION = [
   "schedule, or ANY change inside Starfall itself (theme, sounds, name,",
   "voice, settings screens, memory/schedule switches, connectors, Upsy,",
   "account, AI key screen, install, notifications, new chat, sidebar,",
+  "phone control through Upsy (their phone is connected inside Upsy as " +
+  "My phone; Decision 2 expands its tools itself — never say phone " +
+  "control is unavailable),",
   "setup/status), call propose_action ONCE with their exact words as",
   "intent and structured args_json when values are clear. You can operate",
   "the whole Starfall app for them — never tell them to go find a setting",
