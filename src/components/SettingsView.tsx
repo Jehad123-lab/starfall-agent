@@ -15,6 +15,7 @@ import { Link as LinkIcon } from "@phosphor-icons/react/dist/csr/Link";
 import { SunDim } from "@phosphor-icons/react/dist/csr/SunDim";
 import { UserCircle } from "@phosphor-icons/react/dist/csr/UserCircle";
 import { Button } from "./core/Button";
+import { gentleSpring, accordionOpenTransition, accordionCloseTransition } from "../motion";
 import { McpIcon } from "./McpIcon";
 import { loadSecret, maskKey, removeSecret, saveSecret } from "../byok";
 import { clearOAuthTokens, refreshOAuthToken, startOAuth, UPSY_CONNECT_URL } from "../mcp-oauth";
@@ -373,7 +374,7 @@ export function SettingsView({
   return (
     <div className="settings-page settings-list-first" aria-labelledby="settings-title">
       <div className="settings-header">
-        <Button
+        <Button transition={gentleSpring} 
           type="button"
           variant="tertiary"
           size="M"
@@ -622,7 +623,7 @@ export function SettingsView({
             {upsyError && (
               <div className="settings-notice is-error" role="alert">
                 <p>{upsyError}</p>
-                <Button
+                <Button transition={gentleSpring} 
                   type="button"
                   variant="secondary"
                   size="M"
@@ -635,7 +636,7 @@ export function SettingsView({
             )}
             {upsyStatus === "connected" && (
               <div className="settings-card-actions">
-                <Button
+                <Button transition={gentleSpring} 
                   type="button"
                   variant="secondary"
                   size="M"
@@ -644,7 +645,7 @@ export function SettingsView({
                 >
                   Test connection
                 </Button>
-                <Button
+                <Button transition={gentleSpring} 
                   type="button"
                   variant="destructive"
                   size="M"
@@ -661,7 +662,7 @@ export function SettingsView({
             <p className="settings-card-helper">
               Recommended. Sign in securely — no key to copy.
             </p>
-            <Button
+            <Button transition={gentleSpring} 
               type="button"
               variant="primary"
               size="M"
@@ -704,9 +705,9 @@ export function SettingsView({
             {apiKeyOpen && (
               <motion.form
                 initial={reducedMotion ? false : { height: 0 }}
-                animate={{ height: "auto" }}
-                exit={{ height: 0 }}
-                transition={reducedMotion ? { duration: 0 } : { height: { duration: 0.5, ease: [0.16, 1, 0.3, 1] } }}
+                animate={{ height: "auto", transition: accordionOpenTransition }}
+                exit={{ height: 0, transition: accordionCloseTransition }}
+                transition={reducedMotion ? { duration: 0 } : undefined}
                 style={{ overflow: "hidden" }}
                 id={apiKeyPanelId}
                 className="settings-disclosure-body"
@@ -734,7 +735,7 @@ export function SettingsView({
                       keyValidationError ? `${apiKeyHelpId} ${apiKeyErrId}` : apiKeyHelpId
                     }
                   />
-                  <Button
+                  <Button transition={gentleSpring} 
                     type="button"
                     variant="secondary"
                     size="M"
@@ -756,7 +757,7 @@ export function SettingsView({
                   </div>
                 )}
                 <div className="settings-card-actions">
-                  <Button
+                  <Button transition={gentleSpring} 
                     type="submit"
                     variant="primary"
                     size="M"

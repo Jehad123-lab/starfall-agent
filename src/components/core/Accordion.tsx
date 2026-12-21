@@ -18,6 +18,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Plus } from '@phosphor-icons/react/dist/csr/Plus';
 import { useTheme } from './sub-components/theme-shim';
 import { playSound } from '../../services/soundService';
+import { easeOutBack, easeInBack, accordionOpenTransition, accordionCloseTransition } from '../../motion';
 
 interface AccordionProps {
   title: string;
@@ -87,7 +88,7 @@ const Accordion: React.FC<AccordionProps> = ({ title, children, defaultOpen = fa
             scale: isHovered ? 1.1 : 1,
             color: isOpen ? theme.Color.Base.Content[1] : theme.Color.Base.Content[3]
           }}
-          transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
+          transition={{ duration: parseInt(isOpen ? theme.time['Time.3x'] : theme.time['Time.2x']) / 1000, ease: isOpen ? easeOutBack : easeInBack }}
         >
           <Plus size={parseInt(theme.space['Space.L'])} weight="bold" />
         </motion.div>
@@ -98,11 +99,8 @@ const Accordion: React.FC<AccordionProps> = ({ title, children, defaultOpen = fa
           <motion.div
             key="content"
             initial={{ height: 0 }}
-            animate={{ height: 'auto' }}
-            exit={{ height: 0 }}
-            transition={{
-              height: { duration: 0.5, ease: [0.16, 1, 0.3, 1] }
-            }}
+            animate={{ height: 'auto', transition: accordionOpenTransition }}
+            exit={{ height: 0, transition: accordionCloseTransition }}
             style={{ overflow: 'hidden' }}
           >
             <div style={contentWrapperStyle}>

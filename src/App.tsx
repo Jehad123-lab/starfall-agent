@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
+import { AnimatePresence, LayoutGroup, MotionConfig, motion } from "framer-motion";
+import { gentleSpring, accordionOpenTransition, accordionCloseTransition, appearTransition, departTransition, easeOutBack, easeInBack } from "./motion";
 import { animateLayout, animateView } from "framer-motion/dom";
 import { ArrowCounterClockwise } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise";
 import { ArrowLeft } from "@phosphor-icons/react/dist/csr/ArrowLeft";
@@ -257,11 +258,9 @@ function AccordionBody({ open, className = "settings-disclosure-body", children 
         <motion.div
           key="content"
           initial={reduced ? false : { height: 0 }}
-          animate={{ height: "auto" }}
-          exit={{ height: 0 }}
-          transition={reduced ? { duration: 0 } : {
-            height: { duration: 0.5, ease: [0.16, 1, 0.3, 1] },
-          }}
+          animate={{ height: "auto", transition: accordionOpenTransition }}
+          exit={{ height: 0, transition: accordionCloseTransition }}
+          transition={reduced ? { duration: 0 } : undefined}
           style={{ overflow: "hidden" }}
         >
           <div className={className}>
@@ -1391,7 +1390,7 @@ export default function App() {
         animateLayout(
           attachStripRef.current,
           () => { flushSync(() => setAttachments((prev) => [...prev, ...accepted])); },
-          { duration: LAYOUT_S, ease: MOTION_EASE },
+          { duration: shadeTokens.Time["3x"] / 1000, ease: easeOutBack },
         );
       } else {
         setAttachments((prev) => [...prev, ...accepted]);
@@ -1414,7 +1413,7 @@ export default function App() {
       animateLayout(
         attachStripRef.current,
         () => { flushSync(() => setAttachments((prev) => prev.filter((a) => a.id !== id))); },
-        { duration: LAYOUT_S, ease: MOTION_EASE },
+        { duration: shadeTokens.Time["2x"] / 1000, ease: easeInBack },
       );
     } else {
       setAttachments((prev) => prev.filter((a) => a.id !== id));
@@ -3089,6 +3088,7 @@ export default function App() {
 
 
   return (
+    <MotionConfig transition={gentleSpring}>
     <div className="shell">
       <div
         className={`panel-scrim ${panelOpen ? "is-open" : ""}`}
@@ -3118,7 +3118,7 @@ export default function App() {
             </svg>
             <span className="brand-name">Starfall Agent</span>
           </div>
-          <Button
+          <Button transition={gentleSpring} 
             ref={panelCloseRef}
             type="button"
             variant="tertiary"
@@ -3136,7 +3136,7 @@ export default function App() {
           </Button>
         </div>
 
-        <Button
+        <Button transition={gentleSpring} 
           type="button"
           variant="tertiary"
           size="M"
@@ -3351,7 +3351,7 @@ export default function App() {
         <h1 className="sr-only">Starfall Agent</h1>
         <header className="topbar">
           <div className="topbar-left">
-            <Button
+            <Button transition={gentleSpring} 
               ref={menuBtnRef}
               type="button"
               variant="tertiary"
@@ -3379,8 +3379,8 @@ export default function App() {
         </header>
 
         {updateReady && (
-          <motion.div layout="position" className="banner" role="status">Update ready.
-            <Button variant="primary" size="M" customRadius={shadeTokens.Radius.XL - shadeTokens.Space.M} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => window.location.reload()}>
+          <motion.div layout="position" className="banner" role="status" initial={reducedMotion ? false : { scale: 0.96, y: -6 }} animate={{ scale: 1, y: 0, transition: appearTransition }} exit={{ scale: 0.96, y: -6, transition: departTransition }}>Update ready.
+            <Button transition={gentleSpring}  variant="primary" size="M" customRadius={shadeTokens.Radius.XL - shadeTokens.Space.M} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => window.location.reload()}>
               <ArrowsClockwise size={16} weight="regular" aria-hidden="true" />
               <span>Refresh</span>
             </Button>
@@ -3398,7 +3398,7 @@ export default function App() {
               ) : (
                 <motion.div layout="position" className="thread" role="log" aria-live="polite">
                   {messages.map((m) => (
-                    <motion.div layout="position" key={m.id} className={`msg ${m.role}`}>
+                    <motion.div layout="position" key={m.id} className={`msg ${m.role}`} initial={reducedMotion ? false : { scale: 0.98, y: 8 }} animate={{ scale: 1, y: 0, transition: appearTransition }} exit={{ scale: 0.98, y: 8, transition: departTransition }}>
                       {m.attachments && m.attachments.length > 0 && (
                         <div className="msg-attachments">
                           {m.attachments.map((a, idx) => (
@@ -3423,7 +3423,7 @@ export default function App() {
                       {m.text && <div className="msg-text">{m.text}</div>}
                       {m.role === "assistant" && m.text && (
                         <div className="msg-actions">
-                          <Button
+                          <Button transition={gentleSpring} 
                             type="button"
                             variant="tertiary"
                             size="M"
@@ -3463,11 +3463,11 @@ export default function App() {
               )}
 
               {pending && (
-                <motion.div layout="position" className="confirm-bar" role="alert">
+                <motion.div layout="position" className="confirm-bar" role="alert" initial={reducedMotion ? false : { scale: 0.96, y: 8 }} animate={{ scale: 1, y: 0, transition: appearTransition }} exit={{ scale: 0.96, y: 8, transition: departTransition }}>
                   <span>Allow <strong>{pending.tool.replaceAll("_", " ")}</strong> on {pending.server.name}?</span>
                   <div className="row">
-                    <Button variant="primary" size="M" customRadius={shadeTokens.Radius.XL - shadeTokens.Space.M} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => void confirmPending()}>Allow</Button>
-                    <Button variant="outline" size="M" customRadius={shadeTokens.Radius.XL - shadeTokens.Space.M} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={cancelPending}>Cancel</Button>
+                    <Button transition={gentleSpring}  variant="primary" size="M" customRadius={shadeTokens.Radius.XL - shadeTokens.Space.M} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => void confirmPending()}>Allow</Button>
+                    <Button transition={gentleSpring}  variant="outline" size="M" customRadius={shadeTokens.Radius.XL - shadeTokens.Space.M} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={cancelPending}>Cancel</Button>
                   </div>
                 </motion.div>
               )}
@@ -3500,7 +3500,7 @@ export default function App() {
                         <span className="attach-name" title={a.name}>{a.name}</span>
                         <span className="attach-size">{formatFileSize(a.size)}</span>
                       </span>
-                      <Button
+                      <Button transition={gentleSpring} 
                         type="button"
                         variant="tertiary"
                         size="S"
@@ -3519,7 +3519,7 @@ export default function App() {
               )}
               <motion.div layout="position" className="composer">
                 <div className="composer-add-slot">
-                  <Button
+                  <Button transition={gentleSpring} 
                     type="button"
                     variant="tertiary"
                     size="M"
@@ -3542,7 +3542,7 @@ export default function App() {
                         pointerEvents: "none",
                       }}
                       animate={reducedMotion ? { rotate: 0, scale: 1 } : { rotate: attachments.length * 90, scale: attachments.length > 0 ? 1.06 : 1 }}
-                      transition={reducedMotion ? { duration: 0 } : { type: "spring", stiffness: 520, damping: 28 }}
+                      transition={reducedMotion ? { duration: 0 } : gentleSpring}
                     >
                       <Plus size={20} weight="regular" aria-hidden="true" />
                     </motion.span>
@@ -3566,7 +3566,7 @@ export default function App() {
                 </div>
                 <div className="composer-action-slot">
                   {!activeWorking && typed.trim() && (
-                    <Button type="button" variant="tertiary" size="M" customRadius="full" customColor="var(--shade-base-content-2)" className="composer-btn-mic" onClick={startTalking} aria-label="Talk" title="Talk">
+                    <Button transition={gentleSpring}  type="button" variant="tertiary" size="M" customRadius="full" customColor="var(--shade-base-content-2)" className="composer-btn-mic" onClick={startTalking} aria-label="Talk" title="Talk">
                       <Microphone size={18} weight="fill" aria-hidden="true" />
                     </Button>
                   )}
@@ -3705,7 +3705,7 @@ export default function App() {
                         <div className="settings-card-actions connector-actions">
                           {!isConnected ? (
                             <>
-                              <Button
+                              <Button transition={gentleSpring} 
                                 type="button"
                                 variant="primary"
                                 size="M"
@@ -3718,7 +3718,7 @@ export default function App() {
                                 <LabelSlot active={isPairing ? "Connecting…" : "Connect"} candidates={["Connect", "Connecting…"]} />
                               </Button>
                               {showOAuth && (
-                                <Button
+                                <Button transition={gentleSpring} 
                                   type="button"
                                   variant="outline"
                                   size="M"
@@ -3739,7 +3739,7 @@ export default function App() {
                             </>
                           ) : (
                             <>
-                              <Button
+                              <Button transition={gentleSpring} 
                                 type="button"
                                 variant="secondary"
                                 size="M"
@@ -3755,7 +3755,7 @@ export default function App() {
                                 </MorphIcon>
                                 <LabelSlot active={server.paused ? "Resume" : "Pause"} candidates={["Pause", "Resume"]} />
                               </Button>
-                              <Button
+                              <Button transition={gentleSpring} 
                                 type="button"
                                 variant="destructive"
                                 size="M"
@@ -3818,7 +3818,7 @@ export default function App() {
                             {isConnected && (
                               <div className="settings-card-actions" style={{ marginTop: shadeTokens.Space.M }} role="group" aria-label={`${server.name} permissions`}>
                                 {ALL_SCOPES.map((scope: McpScope) => (
-                                  <Button
+                                  <Button transition={gentleSpring} 
                                     type="button"
                                     key={scope}
                                     variant={server.scopes.includes(scope) ? "secondary" : "outline"}
@@ -3918,7 +3918,7 @@ export default function App() {
                                 </ul>
                               )}
                               <div className="settings-card-actions">
-                                <Button
+                                <Button transition={gentleSpring} 
                                   type="button"
                                   variant="outline"
                                   size="M"
@@ -3983,7 +3983,7 @@ export default function App() {
                             {lastSavedId && visibleRecords(memory.records).some((r) => r.id === lastSavedId) && (
                               <div className="row">
                                 <span className="pill">Just remembered</span>
-                                <Button
+                                <Button transition={gentleSpring} 
                                   type="button"
                                   variant="tertiary"
                                   size="M"
@@ -4043,7 +4043,7 @@ export default function App() {
                                         }
                                       }}
                                     />
-                                    <Button
+                                    <Button transition={gentleSpring} 
                                       type="button"
                                       variant={newMemText.trim() ? "primary" : "secondary"}
                                       size="M"
@@ -4094,7 +4094,7 @@ export default function App() {
                                             onChange={(e) => setEditMemText(e.target.value)}
                                           />
                                           <div className="row btn-row-action">
-                                            <Button
+                                            <Button transition={gentleSpring} 
                                               type="button"
                                               variant={editMemText.trim() && editMemText.trim() !== r.text.trim() ? "primary" : "secondary"}
                                               size="M"
@@ -4109,7 +4109,7 @@ export default function App() {
                                               <Check size={16} weight="regular" aria-hidden="true" />
                                               <span>Save</span>
                                             </Button>
-                                            <Button
+                                            <Button transition={gentleSpring} 
                                               type="button"
                                               variant="tertiary"
                                               size="M"
@@ -4126,7 +4126,7 @@ export default function App() {
                                         <>
                                           <p className="settings-record-text">{r.text}</p>
                                           <div className="settings-card-actions settings-record-actions">
-                                            <Button
+                                            <Button transition={gentleSpring} 
                                               type="button"
                                               variant="secondary"
                                               size="M"
@@ -4138,7 +4138,7 @@ export default function App() {
                                               <PencilSimple size={16} weight="regular" aria-hidden="true" />
                                               <span>Edit</span>
                                             </Button>
-                                            <Button
+                                            <Button transition={gentleSpring} 
                                               type="button"
                                               variant="destructive"
                                               size="M"
@@ -4190,7 +4190,7 @@ export default function App() {
                                     />
                                   </div>
                                   <div className="settings-card-actions">
-                                    <Button
+                                    <Button transition={gentleSpring} 
                                       type="button"
                                       variant="secondary"
                                       size="M"
@@ -4206,7 +4206,7 @@ export default function App() {
                                     >
                                       Create code
                                     </Button>
-                                    <Button
+                                    <Button transition={gentleSpring} 
                                       type="button"
                                       variant="secondary"
                                       size="M"
@@ -4223,7 +4223,7 @@ export default function App() {
                                       />
                                     </Button>
                                     {hasSyncCode && (
-                                      <Button
+                                      <Button transition={gentleSpring} 
                                         type="button"
                                         variant="destructive"
                                         size="M"
@@ -4276,7 +4276,7 @@ export default function App() {
                               </button>
                               <AccordionBody open={otherAppsOpen}>
                                   <div className="settings-card-actions">
-                                    <Button
+                                    <Button transition={gentleSpring} 
                                       type="button"
                                       variant="outline"
                                       size="M"
@@ -4296,7 +4296,7 @@ export default function App() {
                                       aria-label="Upload memory file"
                                       onChange={(e) => { const f = e.target.files?.[0]; if (f) void importMemoryFile(f); e.target.value = ""; }}
                                     />
-                                    <Button
+                                    <Button transition={gentleSpring} 
                                       type="button"
                                       variant="outline"
                                       size="M"
@@ -4345,7 +4345,7 @@ export default function App() {
 
                             <div className="settings-danger-row">
                               {!confirmForgetAll ? (
-                                <Button
+                                <Button transition={gentleSpring} 
                                   type="button"
                                   variant="tertiary"
                                   size="M"
@@ -4359,7 +4359,7 @@ export default function App() {
                               ) : (
                                 <div className="row">
                                   <span className="pill">Forget all memories?</span>
-                                  <Button
+                                  <Button transition={gentleSpring} 
                                     type="button"
                                     variant="destructive"
                                     size="M"
@@ -4374,7 +4374,7 @@ export default function App() {
                                   >
                                     Yes, forget all
                                   </Button>
-                                  <Button
+                                  <Button transition={gentleSpring} 
                                     type="button"
                                     variant="tertiary"
                                     size="M"
@@ -4417,7 +4417,7 @@ export default function App() {
                                     }
                                   }}
                                 />
-                                <Button
+                                <Button transition={gentleSpring} 
                                   type="button"
                                   variant={schedWords.trim() ? "primary" : "secondary"}
                                   size="M"
@@ -4434,10 +4434,10 @@ export default function App() {
                             </section>
 
                             {pendingSchedRun && (
-                              <motion.div layout="position" className="confirm-bar" role="alert">
+                              <motion.div layout="position" className="confirm-bar" role="alert" initial={reducedMotion ? false : { scale: 0.96, y: 8 }} animate={{ scale: 1, y: 0, transition: appearTransition }} exit={{ scale: 0.96, y: 8, transition: departTransition }}>
                                 <span>Run <strong>{pendingSchedRun.actionText}</strong>?</span>
                                 <div className="row">
-                                  <Button
+                                  <Button transition={gentleSpring} 
                                     type="button"
                                     variant="primary"
                                     size="M"
@@ -4452,7 +4452,7 @@ export default function App() {
                                   >
                                     Allow
                                   </Button>
-                                  <Button
+                                  <Button transition={gentleSpring} 
                                     type="button"
                                     variant="outline"
                                     size="M"
@@ -4493,7 +4493,7 @@ export default function App() {
                                         {schedule.lastRunAt ? ` · last ${new Date(schedule.lastRunAt).toLocaleString()}` : ""}
                                       </p>
                                       <div className="settings-card-actions">
-                                        <Button
+                                        <Button transition={gentleSpring} 
                                           type="button"
                                           variant="secondary"
                                           size="M"
@@ -4512,7 +4512,7 @@ export default function App() {
                                           </MorphIcon>
                                           <LabelSlot active={schedule.enabled ? "Pause" : "Resume"} candidates={["Pause", "Resume"]} />
                                         </Button>
-                                        <Button
+                                        <Button transition={gentleSpring} 
                                           type="button"
                                           variant="secondary"
                                           size="M"
@@ -4525,7 +4525,7 @@ export default function App() {
                                         >
                                           Snooze 30m
                                         </Button>
-                                        <Button
+                                        <Button transition={gentleSpring} 
                                           type="button"
                                           variant={schedule.trusted ? "secondary" : "outline"}
                                           size="M"
@@ -4537,7 +4537,7 @@ export default function App() {
                                         >
                                           Trusted
                                         </Button>
-                                        <Button
+                                        <Button transition={gentleSpring} 
                                           type="button"
                                           variant={schedule.cloud !== false ? "secondary" : "outline"}
                                           size="M"
@@ -4549,7 +4549,7 @@ export default function App() {
                                         >
                                           <LabelSlot active={schedule.cloud !== false ? "Always-on" : "This device"} candidates={["Always-on", "This device"]} />
                                         </Button>
-                                        <Button
+                                        <Button transition={gentleSpring} 
                                           type="button"
                                           variant="secondary"
                                           size="M"
@@ -4561,7 +4561,7 @@ export default function App() {
                                           <Play size={16} weight="regular" aria-hidden="true" />
                                           <span>Run now</span>
                                         </Button>
-                                        <Button
+                                        <Button transition={gentleSpring} 
                                           type="button"
                                           variant="destructive"
                                           size="M"
@@ -4586,7 +4586,7 @@ export default function App() {
                             {lastDeletedSchedule && (
                               <div className="row" role="status">
                                 <span className="pill">Deleted “{lastDeletedSchedule.title}”</span>
-                                <Button
+                                <Button transition={gentleSpring} 
                                   type="button"
                                   variant="tertiary"
                                   size="M"
@@ -4707,7 +4707,7 @@ export default function App() {
                                       aria-label="Then do this"
                                       onChange={(e) => setEventAction(e.target.value)}
                                     />
-                                    <Button
+                                    <Button transition={gentleSpring} 
                                       type="button"
                                       variant="secondary"
                                       size="M"
@@ -4752,7 +4752,7 @@ export default function App() {
                             </div>
                             <p className="settings-card-helper">Saved on this device and only talks to Google.</p>
                             <div className="settings-card-actions">
-                              <Button
+                              <Button transition={gentleSpring} 
                                 type="button"
                                 variant="outline"
                                 size="M"
@@ -4763,7 +4763,7 @@ export default function App() {
                               >
                                 Get free key
                               </Button>
-                              <Button
+                              <Button transition={gentleSpring} 
                                 type="button"
                                 variant="destructive"
                                 size="M"
@@ -4798,7 +4798,7 @@ export default function App() {
                               />
                             </div>
                             <div className="settings-card-actions">
-                              <Button
+                              <Button transition={gentleSpring} 
                                 type="button"
                                 variant={keyInput.trim() ? "outline" : "primary"}
                                 size="M"
@@ -4809,7 +4809,7 @@ export default function App() {
                               >
                                 Get free key
                               </Button>
-                              <Button
+                              <Button transition={gentleSpring} 
                                 type="button"
                                 variant={keyInput.trim() ? "primary" : "secondary"}
                                 size="M"
@@ -4857,7 +4857,7 @@ export default function App() {
                               <span className="pill account-status-pill">Signed in</span>
                             </div>
                             <div className="account-actions">
-                                <Button
+                                <Button transition={gentleSpring} 
                                   type="button"
                                   variant="secondary"
                                   size="M"
@@ -4870,7 +4870,7 @@ export default function App() {
                                   <span>Sign out</span>
                                 </Button>
                               {!confirmDeleteAccount ? (
-                                <Button
+                                <Button transition={gentleSpring} 
                                   type="button"
                                   variant="destructive"
                                   size="M"
@@ -4886,7 +4886,7 @@ export default function App() {
                                 <div className="account-confirm-row">
                                   <span className="pill">Delete cloud data?</span>
                                   <div className="account-actions-pair">
-                                    <Button
+                                    <Button transition={gentleSpring} 
                                       type="button"
                                       variant="destructive"
                                       size="M"
@@ -4910,7 +4910,7 @@ export default function App() {
                                     >
                                       Yes, delete
                                     </Button>
-                                    <Button
+                                    <Button transition={gentleSpring} 
                                       type="button"
                                       variant="outline"
                                       size="M"
@@ -4932,7 +4932,7 @@ export default function App() {
                             <p className="settings-card-helper">
                               Sync memory and always-on schedules across your devices.
                             </p>
-                            <Button
+                            <Button transition={gentleSpring} 
                               type="button"
                               variant="primary"
                               size="M"
@@ -5049,7 +5049,7 @@ export default function App() {
                           </p>
                           {!installed && installEvent ? (
                             <div className="settings-card-actions">
-                              <Button
+                              <Button transition={gentleSpring} 
                                 type="button"
                                 variant="primary"
                                 size="M"
@@ -5067,7 +5067,7 @@ export default function App() {
                             </div>
                           ) : !installed && !isIos() ? (
                             <div className="settings-card-actions">
-                              <Button
+                              <Button transition={gentleSpring} 
                                 type="button"
                                 variant="secondary"
                                 size="M"
@@ -5094,5 +5094,6 @@ export default function App() {
         </main>
       </div>
     </div>
+    </MotionConfig>
   );
 }

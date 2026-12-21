@@ -128,7 +128,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   visibility: hidden;
   pointer-events: none;
   transition:
-    opacity var(--shade-time-subtle-2) cubic-bezier(0.32, 0.72, 0, 1),
+    opacity var(--shade-time-subtle-2) cubic-bezier(0.36, 0, 0.66, -0.25),
     visibility 0s linear var(--shade-time-subtle-2);
 }
 .panel-scrim.is-open {
@@ -136,7 +136,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   visibility: visible;
   pointer-events: auto;
   transition:
-    opacity var(--shade-time-subtle-2) cubic-bezier(0.32, 0.72, 0, 1),
+    opacity var(--shade-time-subtle-2) cubic-bezier(0.34, 1.25, 0.64, 1),
     visibility 0s;
 }
 
@@ -170,14 +170,14 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   will-change: transform;
   backface-visibility: hidden;
   transition:
-    transform var(--shade-time-subtle-2) cubic-bezier(0.32, 0.72, 0, 1),
+    transform var(--shade-time-subtle-2) cubic-bezier(0.36, 0, 0.66, -0.25),
     visibility 0s linear var(--shade-time-subtle-2);
 }
 .rail.is-open {
   transform: translate3d(0, 0, 0);
   visibility: visible;
   transition:
-    transform var(--shade-time-subtle-2) cubic-bezier(0.32, 0.72, 0, 1),
+    transform var(--shade-time-subtle-2) cubic-bezier(0.34, 1.25, 0.64, 1),
     visibility 0s;
 }
 
@@ -666,7 +666,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   background: var(--shade-base-surface-2);
   border: none;
   overflow: hidden;
-  animation: chip-enter var(--shade-time-subtle-1) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: chip-enter var(--shade-time-3x) cubic-bezier(0.34, 1.56, 0.64, 1) both; /* easeOutBack appear */
 }
 @keyframes chip-enter {
   from {
@@ -870,7 +870,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   overflow: visible;
   isolation: isolate;
   --mwb-glow-boost: 0;
-  transition: --mwb-glow-boost var(--shade-time-subtle-1) cubic-bezier(0.22, 1, 0.36, 1);
+  transition: --mwb-glow-boost var(--shade-time-2x) cubic-bezier(0.36, 0, 0.66, -0.56); /* easeInBack departure (release) */
   /* Safe fallback stops (no plateau, vivid light hues, never dark/deep) for older WebViews */
   --mwb-gemini-stops:
     var(--gemini-red) 0deg,
@@ -884,6 +884,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
    settle. Scale only — no new border/ring element, no fade, no blur anim. */
 .mwb-scale.is-pressing {
   --mwb-glow-boost: 0.07;
+  transition: --mwb-glow-boost var(--shade-time-3x) cubic-bezier(0.34, 1.56, 0.64, 1); /* easeOutBack appear (press) */
 }
 @supports (color: color-mix(in oklch, red, blue)) {
   .mwb-scale {
@@ -1149,7 +1150,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   height: calc(var(--shade-space-xl) - var(--shade-space-xs));
   border-radius: var(--shade-radius-full);
   background: var(--shade-base-content-2);
-  transition: transform var(--shade-time-subtle-1) cubic-bezier(0.22, 1, 0.36, 1), background var(--shade-time-subtle-1) ease;
+  transition: transform var(--shade-time-3x) cubic-bezier(0.34, 1.56, 0.64, 1), background var(--shade-time-subtle-1) ease; /* switch thumb gentle back settle */
 }
 .switch-track.is-on .switch-thumb {
   transform: translateX(calc(var(--shade-space-l) + var(--shade-space-xs)));
@@ -1292,10 +1293,11 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 }
 .more-trigger:hover { color: var(--shade-base-content-1); }
 .more-trigger .disclosure-icon {
-  transition: transform var(--shade-time-subtle-1) ease;
+  transition: transform var(--shade-time-2x) cubic-bezier(0.36, 0, 0.66, -0.56);
   flex: none;
 }
 .more-trigger .disclosure-icon.is-open {
+  transition: transform var(--shade-time-3x) cubic-bezier(0.34, 1.56, 0.64, 1);
   transform: rotate(90deg);
 }
 .more-body {

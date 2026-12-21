@@ -8,8 +8,8 @@ export interface MagneticGlowButtonProps extends ButtonProps {
 
 const DEFAULT_PROXIMITY_RADIUS = 72;
 const DEFAULT_MAX_OFFSET = 6;
-const SPRING_STIFFNESS = 320;
-const SPRING_DAMPING = 24;
+const SPRING_STIFFNESS = 170; // gentle drag inertia (motion.ts dragSpring)
+const SPRING_DAMPING = 21;
 const SPRING_MAX_STEP = 0.008;
 const LOCK_SCALE = { scale: 1, y: 0 } as const;
 

@@ -2,8 +2,9 @@ import type { CSSProperties, ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { shadeTokens } from "../theme";
 
-const MORPH_EASE_IN = [0.22, 1, 0.36, 1] as const;
-const MORPH_EASE_OUT = [0.4, 0, 1, 1] as const;
+import { easeOutBack, easeInBack } from "../motion";
+const MORPH_EASE_IN = easeOutBack; // appear
+const MORPH_EASE_OUT = easeInBack; // departure
 const MORPH_IN_S = shadeTokens.Time["2x"] / 1000;
 const MORPH_OUT_S = shadeTokens.Time.Subtle[1] / 1000;
 
