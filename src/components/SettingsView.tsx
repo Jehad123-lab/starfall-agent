@@ -400,7 +400,7 @@ export function SettingsView({
       </div>
 
       {detail === null ? (
-        <div className="settings-groups" data-layout="settings-list">
+        <div className="settings-groups" data-layout="position">
           <section className="settings-group" aria-labelledby="sg-connections">
             <h3 id="sg-connections" className="settings-group-heading">Connections</h3>
             <ul className="settings-row-list">
@@ -691,7 +691,7 @@ export function SettingsView({
             </Button>
           </section>
 
-          <section className="settings-card settings-disclosure" data-layout="upsy-api-key">
+          <section className="settings-card settings-disclosure" data-layout="position">
             <button
               type="button"
               className="settings-disclosure-trigger"

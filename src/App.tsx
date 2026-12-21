@@ -301,7 +301,6 @@ export default function App() {
   const [resolvedTheme, setResolvedTheme] = useState<ShadeResolvedTheme>(() =>
     applyShadeTokens(document.documentElement, themeMode),
   );
-  const [upsyConnected, setUpsyConnected] = useState(false);
   const [soundsOn, setSoundsOn] = useState<boolean>(() => isSoundsEnabled());
   const [reducedMotion, setReducedMotion] = useState<boolean>(() => isReducedMotion());
   const [panelOpen, setPanelOpen] = useState(false);
@@ -601,7 +600,6 @@ export default function App() {
       if (!result) return;
       if (result.serverId === "upsy") {
         await saveSecret(UPSY_OAUTH_TOKEN_SECRET, result.token);
-        setUpsyConnected(true);
         log("Signed in to Upsy and saved token securely on this device.", "mcp");
         return;
       }
@@ -2221,7 +2219,7 @@ export default function App() {
             onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "connectors" }); }}
           >
             {railSection === "connectors" && (
-              <span className="rail-active-bg" data-layout-id="rail-active-bg" aria-hidden="true" />
+              <span className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
             )}
             <span className="rail-icon-box">
               <MorphIcon
@@ -2242,7 +2240,7 @@ export default function App() {
             onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "memory" }); }}
           >
             {railSection === "memory" && (
-              <span className="rail-active-bg" data-layout-id="rail-active-bg" aria-hidden="true" />
+              <span className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
             )}
             <span className="rail-icon-box">
               <MorphIcon
@@ -2263,7 +2261,7 @@ export default function App() {
             onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "schedules" }); }}
           >
             {railSection === "schedules" && (
-              <span className="rail-active-bg" data-layout-id="rail-active-bg" aria-hidden="true" />
+              <span className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
             )}
             <span className="rail-icon-box">
               <MorphIcon
@@ -2284,7 +2282,7 @@ export default function App() {
             onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "key" }); }}
           >
             {railSection === "key" && (
-              <span className="rail-active-bg" data-layout-id="rail-active-bg" aria-hidden="true" />
+              <span className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
             )}
             <span className="rail-icon-box">
               <MorphIcon
@@ -2306,7 +2304,7 @@ export default function App() {
             onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "activity" }); }}
           >
             {railSection === "activity" && (
-              <span className="rail-active-bg" data-layout-id="rail-active-bg" aria-hidden="true" />
+              <span className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
             )}
             <span className="rail-icon-box">
               <MorphIcon
@@ -2328,7 +2326,7 @@ export default function App() {
               onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "install" }); }}
             >
               {railSection === "install" && (
-                <span className="rail-active-bg" data-layout-id="rail-active-bg" aria-hidden="true" />
+                <span className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
               )}
               <span className="rail-icon-box">
                 <MorphIcon
@@ -2353,7 +2351,7 @@ export default function App() {
             onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "account" }); }}
           >
             {railSection === "account" && (
-              <span className="rail-active-bg" data-layout-id="rail-active-bg" aria-hidden="true" />
+              <span className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
             )}
             {github?.user ? (
               <>
@@ -2432,11 +2430,7 @@ export default function App() {
           <div className={`stage-canvas ${hasThread ? "has-thread" : "is-empty"}`}>
             <section className={`thread-area ${hasThread ? "has-thread" : "is-empty"}`} aria-label="Conversation">
               {!hasThread ? (
-                <HomeGreeting
-                  user={github?.user}
-                  upsyConnected={upsyConnected}
-                  onOpenUpsySettings={() => navigate({ page: "settings", section: "upsy" })}
-                />
+                <HomeGreeting user={github?.user} />
               ) : (
                 <div className="thread" role="log" aria-live="polite">
                   {messages.map((m) => (
@@ -2682,7 +2676,6 @@ export default function App() {
             onChangeThemeMode={setThemeMode}
             onCloseSettings={() => navigate({ page: "main" })}
             onSelectDetail={(next) => navigate({ page: "settings", section: next })}
-            onUpsyConnectionChange={setUpsyConnected}
             summaries={{
               connectors: connectedCount ? `${connectedCount} connected` : "None",
               memory: memory?.settings.enabled ? `${visibleRecords(memory.records).length} saved` : "Off",

@@ -1,6 +1,4 @@
 import { motion, useReducedMotion } from "framer-motion";
-import { GearSix } from "@phosphor-icons/react/dist/csr/GearSix";
-import { Button } from "./core/Button";
 import { shadeTokens } from "../theme";
 
 export interface HomeGreetingUser {
@@ -10,8 +8,6 @@ export interface HomeGreetingUser {
 
 export interface HomeGreetingProps {
   user: HomeGreetingUser | null | undefined;
-  upsyConnected: boolean;
-  onOpenUpsySettings: () => void;
 }
 
 /**
@@ -30,23 +26,20 @@ export function deriveFirstName(user: HomeGreetingUser | null | undefined): stri
 
 /**
  * Gemini-style personal home greeting for the Starfall home screen.
- * Styled strictly with Shade-DS tokens, Button clone, and Motion (reduced-motion safe).
+ * Greeting only — no subtitle, no home actions. Styled with Shade-DS tokens
+ * and Motion (reduced-motion safe, fade paired with blur).
  */
-export function HomeGreeting({
-  user,
-  upsyConnected,
-  onOpenUpsySettings,
-}: HomeGreetingProps) {
+export function HomeGreeting({ user }: HomeGreetingProps) {
   const reducedMotion = useReducedMotion();
   const firstName = deriveFirstName(user);
-  const greetingText = firstName ? `Hello, ${firstName}` : "Hello";
+  const greetingText = firstName ? `Hello, ${firstName}!` : "Hello!";
 
   return (
     <motion.div
-      layout={!reducedMotion}
+      layout={reducedMotion ? false : "position"}
       className="empty-state home-greeting"
-      initial={reducedMotion ? false : { opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
+      initial={reducedMotion ? false : { opacity: 0, y: 12, filter: "blur(6px)" }}
+      animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
       transition={
         reducedMotion
           ? { duration: 0 }
@@ -54,21 +47,6 @@ export function HomeGreeting({
       }
     >
       <h1 className="home-greeting-title">{greetingText}</h1>
-      <p className="empty-sub">Talk or type. I remember and act for you.</p>
-      {!upsyConnected && (
-        <div className="home-greeting-actions">
-          <Button
-            type="button"
-            variant="outline"
-            size="M"
-            customRadius={shadeTokens.Radius.Full}
-            onClick={onOpenUpsySettings}
-          >
-            <GearSix size={16} weight="regular" aria-hidden="true" />
-            <span>Connect Upsy in Settings</span>
-          </Button>
-        </div>
-      )}
     </motion.div>
   );
 }

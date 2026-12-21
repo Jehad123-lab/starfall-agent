@@ -25,10 +25,6 @@
   color: var(--shade-base-content-1);
 }
 
-.home-greeting-actions {
-  margin-top: var(--shade-space-s);
-}
-
 /* ---- List-First Settings ---- */
 
 .settings-list-first {
