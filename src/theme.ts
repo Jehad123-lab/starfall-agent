@@ -62,21 +62,22 @@ export const getOutline2px = (color: string) => ({
 });
 
 /**
- * Sampled Google Gemini 2025+ soft rounded spark logo gradient stops
- * (Wikimedia Google_Gemini_icon_2025.svg, extracted from official About Gemini inline SVG).
- * Sample ONLY the star gradient colors — NEVER black background/text.
+ * Light-only Google Gemini star palette (high-lightness airy tints derived from
+ * the 2025+ soft rounded spark logo hues — Wikimedia Google_Gemini_icon_2025.svg).
+ * Standing rule (Shifat): sample ONLY light/bright star hues — NEVER dark, black,
+ * or deep/muddy edges (yellowDeep removed). Glow and beam must feel light and
+ * seamless on the dark Shade-DS UI.
  * Exception to Shade-DS tokens per Shifat's explicit order for the animated
- * Gemini border beam around the primary voice/Talk circle button.
- * Positions clockwise from top: red top, blueLight upper-right, blue right (dominant),
- * green bottom, yellowDeep lower-left, yellow left.
+ * Gemini border beam and soft two-layer outer glow around the primary voice button.
+ * Positions clockwise from top: red top, blueLight upper-right, blue right,
+ * green bottom, yellow left (no plateau, smooth OKLCH transitions).
  */
 export const geminiBeamColors = {
-  red: "#FC413D",
-  blue: "#3186FF",
-  blueLight: "#4893FC",
-  green: "#00B95C",
-  yellow: "#FFE432",
-  yellowDeep: "#FBBC04",
+  red: "#FF8D85",
+  blue: "#7CB6FF",
+  blueLight: "#9BC8FF",
+  green: "#6BEBA6",
+  yellow: "#FFF085",
 } as const;
 
 // Shade-DS Core dark tokens (from shifatmasud/Shade-DS Theme.tsx, MIT)
@@ -433,13 +434,12 @@ export const getShadeCssVars = (): Record<string, string> => {
     "--shade-data-weight": String(Type.Expressive.Data.fontWeight),
     "--shade-data-ls": Type.Expressive.Data.letterSpacing,
 
-    // Gemini 2025+ border beam stops (exception to Shade-DS; sampled from Wikimedia Google_Gemini_icon_2025.svg star gradient only, never black)
+    // Gemini light-only border beam & glow stops (exception to Shade-DS; light airy star tints only, never dark/black/deep)
     "--gemini-red": geminiBeamColors.red,
     "--gemini-blue": geminiBeamColors.blue,
     "--gemini-blue-light": geminiBeamColors.blueLight,
     "--gemini-green": geminiBeamColors.green,
     "--gemini-yellow": geminiBeamColors.yellow,
-    "--gemini-yellow-deep": geminiBeamColors.yellowDeep,
   };
 };
 

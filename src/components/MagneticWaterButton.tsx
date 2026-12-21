@@ -50,11 +50,14 @@ function useMediaQuery(query: string): boolean {
  * 2. Magnetic hover proximity: fine mouse pointers within proximityRadius gently
  *    pull the inner mover via rAF damped spring capped at maxOffset. Center is
  *    measured on the stationary anchor to avoid jitter loops or layout shifts.
- * 3. Gemini border beam: masked 2px conic-gradient ring (.mwb-beam) plus soft
- *    outer glow (.mwb-scale::before, explicit Shifat exception to no-idle-shadow
- *    for this button only) using the 2025+ Gemini star stops around the disc
- *    inside .mwb-scale (isolation: isolate, overflow: visible) so magnetic pull
- *    and press scaling carry them together unclipped while SVG watery distortion
+ * 3. Gemini border beam: masked 2px conic-gradient ring (.mwb-beam) plus a
+ *    seamless two-layer light outer glow (.mwb-scale::before wide 32px blur,
+ *    .mwb-scale::after nearer 16px blur; explicit Shifat exception to
+ *    no-idle-shadow for this button only). Uses ONLY light airy Gemini star
+ *    tints (never dark/black/deep edges; yellowDeep removed) blended smoothly
+ *    in OKLCH with no plateaus or muddy midpoints. Lives inside .mwb-scale
+ *    (isolation: isolate, overflow: visible) so magnetic pull and press
+ *    scaling carry beam and glow together unclipped while SVG watery distortion
  *    stays isolated to .mwb-disc.
  */
 export const MagneticWaterButton = React.forwardRef<HTMLButtonElement, MagneticWaterButtonProps>(({
