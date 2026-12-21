@@ -24,10 +24,10 @@ import { Pause } from "@phosphor-icons/react/dist/csr/Pause";
 import { PencilSimple } from "@phosphor-icons/react/dist/csr/PencilSimple";
 import { Play } from "@phosphor-icons/react/dist/csr/Play";
 import { Plus } from "@phosphor-icons/react/dist/csr/Plus";
+import { Question } from "@phosphor-icons/react/dist/csr/Question";
 import { SignOut } from "@phosphor-icons/react/dist/csr/SignOut";
 import { Stop } from "@phosphor-icons/react/dist/csr/Stop";
 import { Trash } from "@phosphor-icons/react/dist/csr/Trash";
-import { UploadSimple } from "@phosphor-icons/react/dist/csr/UploadSimple";
 import { UserCircle } from "@phosphor-icons/react/dist/csr/UserCircle";
 import { X } from "@phosphor-icons/react/dist/csr/X";
 import type { Icon } from "@phosphor-icons/react/dist/lib/types";
@@ -422,9 +422,12 @@ export default function App() {
       const targetLeft = tab.offsetLeft - (scroller.clientWidth - tab.offsetWidth) / 2;
       scroller.scrollLeft = Math.max(0, targetLeft);
     }
+    let alive = true;
     const raf = window.requestAnimationFrame(updateTabsFade);
     window.addEventListener("resize", updateTabsFade);
+    void document.fonts?.ready.then(() => { if (alive) updateTabsFade(); });
     return () => {
+      alive = false;
       window.cancelAnimationFrame(raf);
       window.removeEventListener("resize", updateTabsFade);
     };
@@ -1204,6 +1207,15 @@ export default function App() {
     void sendAttachmentsAndText(text, items, mode);
   };
 
+  const sendStarter = (text: string) => {
+    const mode = liveState === "live"
+      ? "live"
+      : keyRef.current
+        ? "not-live"
+        : "demo";
+    void sendAttachmentsAndText(text, [], mode);
+  };
+
   /**
    * 24/7 scheduling is ON by default. This uploads the executor profile
    * (schedules + paired hands) so Vercel runs it even when closed.
@@ -1524,8 +1536,8 @@ export default function App() {
     const tools = findMemoryTools(server);
     const tool = direction === "pull" ? tools.read : tools.write;
     if (!tool) { setSyncMsg(`No memory ${direction === "pull" ? "read" : "write"} tool found on ${server.name}. Pair & list tools first.`); return; }
-    if (direction === "pull" && !state.settings.syncRead) { setSyncMsg("Turn on MCP memory read first."); return; }
-    if (direction === "push" && !state.settings.syncWrite) { setSyncMsg("Turn on MCP memory write first."); return; }
+    if (direction === "pull" && !state.settings.syncRead) { setSyncMsg("Turn on read from other app first."); return; }
+    if (direction === "push" && !state.settings.syncWrite) { setSyncMsg("Turn on save to other app first."); return; }
     if (!tool.allowed || !server.scopes.includes(tool.scope)) {
       setSyncMsg(`Allow ${tool.name} (${tool.scope} scope) on ${server.name} first.`);
       return;
@@ -1533,12 +1545,12 @@ export default function App() {
     setSyncBusy(true);
     try {
       if (direction === "push") {
-        if (!(await memoryGate("save_memory", "Sync Starfall memory to my MCP memory server"))) {
+        if (!(await memoryGate("save_memory", "Sync Starfall memory to my other app memory server"))) {
           setSyncMsg("Decision 2 held that sync."); return;
         }
         await callMcpTool(server, tool.name, memoryToolArgs(tool, exportMemory(state)));
         setSyncMsg(`Memory pushed to ${server.name} via ${tool.name}.`);
-        log(`MCP memory push → ${server.name} ${tool.name}`, "memory");
+        log(`Other app memory push → ${server.name} ${tool.name}`, "memory");
       } else {
         const text = await callMcpTool(server, tool.name, memoryToolArgs(tool, "Starfall memory"));
         const incoming = parseSyncedMemory(text);
@@ -1551,10 +1563,10 @@ export default function App() {
         }
         touchMemory(next);
         setSyncMsg(`Pulled ${added} memories from ${server.name}.`);
-        log(`MCP memory pull ← ${server.name}: ${added} added.`, "memory");
+        log(`Other app memory pull ← ${server.name}: ${added} added.`, "memory");
       }
     } catch (err) {
-      setSyncMsg(err instanceof Error ? err.message : "MCP memory sync failed.");
+      setSyncMsg(err instanceof Error ? err.message : "Other app memory sync failed.");
     } finally { setSyncBusy(false); }
   };
 
@@ -1703,11 +1715,11 @@ export default function App() {
   const activityItems = feed.slice(0, 20);
   const showInstallNav = !installed && (Boolean(installEvent) || isIos());
   const isSettings = route.page === "settings";
-  const settingsNavItems: { id: SettingsSection; label: string; icon: Icon }[] = [
+  const settingsNavItems: { id: SettingsSection; label: string; hint?: string; icon: Icon }[] = [
     { id: "hands", label: "Hands", icon: HandPalm },
     { id: "memory", label: "Memory", icon: Brain },
     { id: "schedules", label: "Schedules", icon: Clock },
-    { id: "key", label: "Free key", icon: Key },
+    { id: "key", label: "AI key", hint: "Free, no card", icon: Key },
     { id: "account", label: "Account", icon: UserCircle },
     { id: "activity", label: "Activity", icon: ClockCounterClockwise },
     ...(showInstallNav ? [{ id: "install" as const, label: "Install", icon: DownloadSimple }] : []),
@@ -1837,7 +1849,16 @@ export default function App() {
       >
         <div className="rail-head">
           <div className="logo">
-            <div className="logo-mark" aria-hidden><span /><span /></div>
+            <svg
+              className="brand-star"
+              width="22"
+              height="22"
+              viewBox="0 0 100 100"
+              fill="currentColor"
+              aria-hidden="true"
+            >
+              <path d="M50 8 L57 43 L92 50 L57 57 L50 92 L43 57 L8 50 L43 43 Z" />
+            </svg>
             <span className="brand-name">Starfall Agent</span>
           </div>
           <Button
@@ -1912,7 +1933,8 @@ export default function App() {
             onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "key" }); }}
           >
             <span className="rail-icon-box"><Key className="rail-icon" size={20} weight="regular" aria-hidden="true" /></span>
-            <span className="rail-label">Free key</span>
+            <span className="rail-label">AI key</span>
+            <span className="rail-hint">Free, no card</span>
           </a>
           <a
             className={`rail-item ${route.page === "settings" && route.section === "activity" ? "active" : ""}`}
@@ -1955,7 +1977,7 @@ export default function App() {
             ) : (
               <>
                 <span className="rail-icon-box"><UserCircle className="rail-icon" size={20} weight="regular" aria-hidden="true" /></span>
-                <span className="rail-label">{github?.configured ? "Sign in" : "Local mode"}</span>
+                <span className="rail-label">{github?.configured ? "Sign in" : "On this phone"}</span>
               </>
             )}
           </a>
@@ -1981,8 +2003,7 @@ export default function App() {
             >
               <List size={20} weight="regular" aria-hidden="true" />
             </Button>
-            <div className="logo topbar-brand">
-              <div className="logo-mark" aria-hidden><span /><span /></div>
+            <div className="topbar-brand">
               <h1 className="brand-name">Starfall Agent</h1>
             </div>
           </div>
@@ -2014,6 +2035,7 @@ export default function App() {
               {!hasThread ? (
                 <div className="empty-state">
                   <h2 className="empty-title">What should I do?</h2>
+                  <p className="empty-sub">Talk in English or বাংলা. I remember and act for you.</p>
                 </div>
               ) : (
                 <div className="thread" role="log" aria-live="polite">
@@ -2156,7 +2178,7 @@ export default function App() {
                     ref={composerRef}
                     rows={1}
                     value={typed}
-                    placeholder="Tell me what to do…"
+                    placeholder="Speak or type…"
                     onChange={(e) => setTyped(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -2164,7 +2186,7 @@ export default function App() {
                         sendTyped();
                       }
                     }}
-                    aria-label="Tell me what to do"
+                    aria-label="Speak or type… বাংলায়ও বলতে পারেন"
                   />
                 </div>
                 <div className="composer-action-slot">
@@ -2172,10 +2194,15 @@ export default function App() {
                     <Button type="button" variant="primary" size="L" customRadius="full" className="composer-btn" onClick={stopActive} aria-label="Stop" title="Stop">
                       <Stop size={20} weight="fill" aria-hidden="true" />
                     </Button>
-                  ) : typed.trim() || attachments.length > 0 ? (
-                    <Button type="button" variant="primary" size="L" customRadius="full" className="composer-btn" onClick={sendTyped} aria-label="Send" title="Send">
-                      <ArrowUp size={20} weight="regular" aria-hidden="true" />
-                    </Button>
+                  ) : typed.trim() ? (
+                    <>
+                      <Button type="button" variant="tertiary" size="M" customRadius="full" customColor="#b0b4bc" className="composer-btn-mic" onClick={startTalking} aria-label="Talk" title="Talk">
+                        <Microphone size={18} weight="fill" aria-hidden="true" />
+                      </Button>
+                      <Button type="button" variant="primary" size="L" customRadius="full" className="composer-btn" onClick={sendTyped} aria-label="Send" title="Send">
+                        <ArrowUp size={20} weight="regular" aria-hidden="true" />
+                      </Button>
+                    </>
                   ) : (
                     <Button type="button" variant="primary" size="L" customRadius="full" className="composer-btn" onClick={startTalking} aria-label="Talk" title="Talk">
                       <Microphone size={20} weight="fill" aria-hidden="true" />
@@ -2183,6 +2210,49 @@ export default function App() {
                   )}
                 </div>
               </div>
+              {!hasThread && (
+                <div className="starter-chips" aria-label="Quick starters">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="M"
+                    customRadius="full"
+                    customColor="#b0b4bc"
+                    className="btn-auto starter-chip"
+                    style={{ fontSize: 13, lineHeight: "18px", fontWeight: 500 }}
+                    onClick={() => sendStarter("Remind me tomorrow 7pm")}
+                  >
+                    <Clock size={15} weight="regular" aria-hidden="true" />
+                    <span>Remind me 7pm</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="M"
+                    customRadius="full"
+                    customColor="#b0b4bc"
+                    className="btn-auto starter-chip"
+                    style={{ fontSize: 13, lineHeight: "18px", fontWeight: 500 }}
+                    onClick={() => sendStarter("Remember this")}
+                  >
+                    <Brain size={15} weight="regular" aria-hidden="true" />
+                    <span>Remember this</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="M"
+                    customRadius="full"
+                    customColor="#b0b4bc"
+                    className="btn-auto starter-chip"
+                    style={{ fontSize: 13, lineHeight: "18px", fontWeight: 500 }}
+                    onClick={() => sendStarter("What can you do?")}
+                  >
+                    <Question size={15} weight="regular" aria-hidden="true" />
+                    <span>What can you do?</span>
+                  </Button>
+                </div>
+              )}
             </div>
           </div>
           ) : (
@@ -2214,7 +2284,7 @@ export default function App() {
                 aria-label="Settings sections"
                 onScroll={updateTabsFade}
               >
-                {settingsNavItems.map(({ id, label, icon: TabIcon }) => {
+                {settingsNavItems.map(({ id, label, hint, icon: TabIcon }) => {
                   const isActive = route.section === id;
                   return (
                     <a
@@ -2223,6 +2293,7 @@ export default function App() {
                       href={`#/settings/${id}`}
                       className={`settings-tab ${isActive ? "active" : ""}`}
                       aria-current={isActive ? "page" : undefined}
+                      title={hint ? `${label} — ${hint}` : undefined}
                       onClick={(e) => {
                         e.preventDefault();
                         navigate({ page: "settings", section: id });
@@ -2231,6 +2302,7 @@ export default function App() {
                       <span className="settings-tab-pill">
                         <TabIcon size={16} weight="regular" aria-hidden="true" />
                         <span>{label}</span>
+                        {hint && <span className="settings-tab-hint">{hint}</span>}
                       </span>
                     </a>
                   );
@@ -2440,7 +2512,7 @@ export default function App() {
                               void saveFact(newMemKind, newMemText).then(() => setNewMemText(""));
                             }
                           }} />
-                        <Button type="button" variant="secondary" size="M" customRadius={12} className="btn-auto btn-tap btn-row-action" style={BTN_M_STYLE} enableSuccess={Boolean(newMemText.trim())} successLabel="Saved" onClick={() => {
+                        <Button type="button" variant={newMemText.trim() ? "primary" : "secondary"} size="M" customRadius={12} className="btn-auto btn-tap btn-row-action" style={BTN_M_STYLE} enableSuccess={Boolean(newMemText.trim())} successLabel="Saved" onClick={() => {
                           if (newMemText.trim()) void saveFact(newMemKind, newMemText).then(() => setNewMemText(""));
                         }}>
                           <Check size={16} weight="regular" aria-hidden="true" />
@@ -2459,7 +2531,7 @@ export default function App() {
                                 <input type="text" value={editMemText} aria-label="Edit memory"
                                   onChange={(e) => setEditMemText(e.target.value)} />
                                 <div className="row btn-row-action">
-                                  <Button type="button" variant="primary" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => {
+                                  <Button type="button" variant={editMemText.trim() && editMemText.trim() !== r.text.trim() ? "primary" : "secondary"} size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => {
                                     void updateMemory(r.id, editMemText).then(touchMemory);
                                     setEditMemId(null);
                                   }}>
@@ -2504,7 +2576,7 @@ export default function App() {
                           setSyncCodeInput(code);
                           setSyncMsg(`Your sync code: ${code} — save it somewhere safe, then tap Sync now.`);
                         }}>Generate</Button>
-                        <Button type="button" variant="primary" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} disabled={syncBusy} onClick={() => void doCloudSync()}>
+                        <Button type="button" variant="secondary" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} disabled={syncBusy} onClick={() => void doCloudSync()}>
                           <ArrowsClockwise size={16} weight="regular" aria-hidden="true" />
                           <LabelSlot
                             active={syncBusy ? "Syncing…" : hasSyncCode && !syncCodeInput ? "Sync now" : "Join + sync"}
@@ -2531,7 +2603,7 @@ export default function App() {
                         </p>
                       )}
 
-                      <h3 className="subsection-title">File + MCP memory</h3>
+                      <h3 className="subsection-title">Backup & other apps</h3>
                       <div className="row">
                         <Button type="button" variant="outline" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={exportMemoryFile}>
                           <Export size={16} weight="regular" aria-hidden="true" />
@@ -2546,27 +2618,27 @@ export default function App() {
                           onChange={(e) => { const f = e.target.files?.[0]; if (f) void importMemoryFile(f); e.target.value = ""; }}
                         />
                         <Button type="button" variant="outline" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => importFileRef.current?.click()}>
-                          <UploadSimple size={16} weight="regular" aria-hidden="true" />
+                          <DownloadSimple size={16} weight="regular" aria-hidden="true" />
                           <span>Import</span>
                         </Button>
                       </div>
                       <div className="row" style={{ marginTop: 10 }}>
-                        <select value={memory.settings.syncServerId} aria-label="MCP memory server"
+                        <select value={memory.settings.syncServerId} aria-label="Other app memory"
                           onChange={(e) => void saveMemorySettings({ ...memory.settings, syncServerId: e.target.value }).then(touchMemory)}>
-                          <option value="">No MCP memory server</option>
+                          <option value="">None</option>
                           {servers.filter((x) => hasMemoryTools(x)).map((x) => (
                             <option key={x.id} value={x.id}>{x.name}</option>
                           ))}
                         </select>
                       </div>
-                      <div className="switch-list" style={{ marginTop: 8 }} role="group" aria-label="MCP memory switches">
+                      <div className="switch-list" style={{ marginTop: 8 }} role="group" aria-label="Other app memory switches">
                         <SwitchRow
-                          label="MCP read"
+                          label="Read from other app"
                           checked={memory.settings.syncRead}
                           onToggle={() => void saveMemorySettings({ ...memory.settings, syncRead: !memory.settings.syncRead }).then(touchMemory)}
                         />
                         <SwitchRow
-                          label="MCP write"
+                          label="Save to other app"
                           checked={memory.settings.syncWrite}
                           onToggle={() => void saveMemorySettings({ ...memory.settings, syncWrite: !memory.settings.syncWrite }).then(touchMemory)}
                         />
@@ -2784,9 +2856,9 @@ export default function App() {
 
               {route.section === "key" && (
                 <section className="settings-section" id="key" aria-labelledby="key-heading">
-                  <h2 id="key-heading" className="sr-only">Free key</h2>
+                  <h2 id="key-heading" className="sr-only">AI key</h2>
                   <div className="section-head">
-                    <p className="section-sub">Encrypted on this device, sent only to Google. No key? Demo works.</p>
+                    <p className="section-sub">Free, no card. Encrypted on this device, sent only to Google. No key? Demo works.</p>
                     <span className="summary-meta">{keyReady ? "Saved" : "Not set"}</span>
                   </div>
                   <p className="hint">
@@ -2810,7 +2882,7 @@ export default function App() {
                           onChange={(e) => setKeyInput(e.target.value)}
                           onKeyDown={(e) => { if (e.key === "Enter") void saveKey(); }}
                           aria-label="Gemini API key" autoComplete="off" />
-                        <Button type="button" variant="primary" size="M" customRadius={12} className="btn-auto btn-tap btn-row-action" style={BTN_M_STYLE} disabled={keyBusy} onClick={() => void saveKey()}>
+                        <Button type="button" variant={keyInput.trim() ? "primary" : "secondary"} size="M" customRadius={12} className="btn-auto btn-tap btn-row-action" style={BTN_M_STYLE} disabled={keyBusy} onClick={() => void saveKey()}>
                           <LabelSlot active={keyBusy ? "Checking…" : "Save"} candidates={["Save", "Checking…"]} />
                         </Button>
                       </div>
@@ -2832,10 +2904,10 @@ export default function App() {
                         ? "Memory and 24/7 scheduling stay on by default."
                         : github?.configured
                           ? "Sign in with GitHub to sync across devices."
-                          : "GitHub sign-in isn't configured here. Local mode works."}
+                          : "GitHub sign-in isn't configured here. Works on this phone."}
                     </p>
                     <span className="summary-meta">
-                      {github?.user ? "Signed in" : github?.configured ? "Signed out" : "Local"}
+                      {github?.user ? "Signed in" : github?.configured ? "Signed out" : "On this phone"}
                     </span>
                   </div>
                   {github?.user && (
