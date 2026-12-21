@@ -61,6 +61,20 @@ export const getOutline2px = (color: string) => ({
   outlineOffset: "-2px",
 });
 
+/**
+ * Sampled Google Gemini logo gradient stops (Wikimedia Google_Gemini_logo.svg).
+ * Exception to Shade-DS tokens per Shifat's explicit order for the animated
+ * Gemini border beam around the primary voice/Talk circle button.
+ * Order: blue -> indigo -> purple -> pink -> red.
+ */
+export const geminiBeamColors = {
+  blue: "#439DDF",
+  indigo: "#4F87ED",
+  purple: "#9476C5",
+  pink: "#BC688E",
+  red: "#D6645D",
+} as const;
+
 // Shade-DS Core dark tokens (from shifatmasud/Shade-DS Theme.tsx, MIT)
 export const shadeTokens = {
   BaseUnits: shadeBaseUnits,
@@ -414,6 +428,13 @@ export const getShadeCssVars = (): Record<string, string> => {
     "--shade-data-lh": Type.Expressive.Data.lineHeight,
     "--shade-data-weight": String(Type.Expressive.Data.fontWeight),
     "--shade-data-ls": Type.Expressive.Data.letterSpacing,
+
+    // Gemini border beam stops (exception to Shade-DS; sampled from Wikimedia Google_Gemini_logo.svg)
+    "--gemini-blue": geminiBeamColors.blue,
+    "--gemini-indigo": geminiBeamColors.indigo,
+    "--gemini-purple": geminiBeamColors.purple,
+    "--gemini-pink": geminiBeamColors.pink,
+    "--gemini-red": geminiBeamColors.red,
   };
 };
 

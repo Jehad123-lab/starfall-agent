@@ -50,6 +50,9 @@ function useMediaQuery(query: string): boolean {
  * 2. Magnetic hover proximity: fine mouse pointers within proximityRadius gently
  *    pull the inner mover via rAF damped spring capped at maxOffset. Center is
  *    measured on the stationary anchor to avoid jitter loops or layout shifts.
+ * 3. Gemini border beam: masked 2px conic-gradient ring (.mwb-beam) around the
+ *    disc inside .mwb-scale so magnetic pull and press scaling carry it together
+ *    while SVG watery distortion stays isolated to .mwb-disc.
  */
 export const MagneticWaterButton = React.forwardRef<HTMLButtonElement, MagneticWaterButtonProps>(({
   proximityRadius = DEFAULT_PROXIMITY_RADIUS,
@@ -334,6 +337,7 @@ export const MagneticWaterButton = React.forwardRef<HTMLButtonElement, MagneticW
       )}
       <span ref={moverRef} className="mwb-mover">
         <span className="mwb-scale">
+          <span className="mwb-beam" aria-hidden="true" />
           {wave && (
             <span
               key={wave.key}
