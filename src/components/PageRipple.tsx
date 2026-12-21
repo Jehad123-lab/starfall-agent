@@ -1,4 +1,4 @@
-import { geminiBeamColors, shadeTokens } from "../theme";
+import { geminiBeamColors, shadeLightColors, shadeTokens } from "../theme";
 
 /**
  * Full-page single organic turbulence ring ripple (Shifat 2026-12-21 20:55
@@ -18,6 +18,13 @@ import { geminiBeamColors, shadeTokens } from "../theme";
  * feTurbulence + feDisplacementMap, so text/composer wobble as the
  * crest passes over them. Safari (no backdrop SVG filter) keeps the
  * blur/saturate fallback; the glow ring still shows everywhere.
+ *
+ * Refraction is the hero (21:06 correction): color is reduced to a
+ * whisper (halo/core/channel opacities roughly a third, backdrop
+ * saturation near neutral) while the page-displacement crest is wider
+ * and stronger, so the eye reads the UI bending, not a colored ring.
+ * A quiet white specular glint rides inside the crest (21:08) so
+ * attention is grabbed by light + refraction, never by color.
  *
  * Perf on weak phones: exactly one ripple at a time (a new click replaces
  * the running one), one rAF loop for ~2x Shade Time 4x, static turbulence
@@ -61,8 +68,8 @@ export function spawnPageRipple(originX: number, originY: number): void {
   refract.style.cssText = [
     "position:absolute",
     "inset:0",
-    "-webkit-backdrop-filter:blur(2px) saturate(1.5) brightness(1.06)",
-    "backdrop-filter:url(#pr-refract) saturate(1.45) brightness(1.05)",
+    "-webkit-backdrop-filter:blur(2px) saturate(1.08) brightness(1.02)",
+    "backdrop-filter:url(#pr-refract) saturate(1.08) brightness(1.02)",
   ].join(";");
   wrap.appendChild(refract);
 
@@ -94,7 +101,16 @@ export function spawnPageRipple(originX: number, originY: number): void {
           numOctaves="2" seed="7" result="noise"/>
         <feDisplacementMap id="pr-glow-displace" in="SourceGraphic" in2="noise" scale="14"
           xChannelSelector="R" yChannelSelector="G" result="displaced"/>
-        <feGaussianBlur in="displaced" stdDeviation="7"/>
+        <feGaussianBlur in="displaced" stdDeviation="9"/>
+      </filter>
+      <filter id="pr-specular" filterUnits="userSpaceOnUse"
+        x="-160" y="-160" width="${width + 320}" height="${height + 320}"
+        color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency="0.011 0.015"
+          numOctaves="2" seed="7" result="noise"/>
+        <feDisplacementMap id="pr-spec-displace" in="SourceGraphic" in2="noise" scale="14"
+          xChannelSelector="R" yChannelSelector="G" result="displaced"/>
+        <feGaussianBlur in="displaced" stdDeviation="2.5"/>
       </filter>
       <filter id="pr-refract" filterUnits="userSpaceOnUse"
         x="-160" y="-160" width="${width + 320}" height="${height + 320}"
@@ -116,6 +132,10 @@ export function spawnPageRipple(originX: number, originY: number): void {
         stroke="${blue}" stroke-width="26" opacity="0"/>
       <circle data-ring="core" cx="${originX}" cy="${originY}" r="0" fill="none"
         stroke="url(#pr-iridescent)" stroke-width="20" opacity="0"/>
+    </g>
+    <g filter="url(#pr-specular)">
+      <circle data-ring="spec" cx="${originX}" cy="${originY}" r="0" fill="none"
+        stroke="${shadeLightColors.Accent.Content[1]}" stroke-width="5" opacity="0"/>
     </g>`;
   wrap.appendChild(svg);
   document.body.appendChild(wrap);
@@ -128,9 +148,11 @@ export function spawnPageRipple(originX: number, originY: number): void {
     g: ring("g"),
     b: ring("b"),
     core: ring("core"),
+    spec: ring("spec"),
   };
   const displacement = svg.querySelector("#pr-glow-displace")!;
   const pageDisplacement = svg.querySelector("#pr-page-displace")!;
+  const specDisplacement = svg.querySelector("#pr-spec-displace")!;
 
   let rafId = 0;
   let start = 0;
@@ -155,29 +177,35 @@ export function spawnPageRipple(originX: number, originY: number): void {
     // Organic warp grows with the ring so the young ring stays round-ish
     // and the full-page ring undulates like liquid.
     displacement.setAttribute("scale", String(14 + eased * 34));
+    specDisplacement.setAttribute("scale", String(14 + eased * 34));
     // Page content under the crest refracts hardest mid-travel.
-    pageDisplacement.setAttribute("scale", String(Math.sin(t * Math.PI) * 42 * fadeIn));
+    pageDisplacement.setAttribute("scale", String(Math.sin(t * Math.PI) * 56 * fadeIn));
 
     rings.halo.setAttribute("r", String(radius));
     rings.halo.setAttribute("stroke-width", String(54 - eased * 18));
-    rings.halo.setAttribute("opacity", String(0.45 * fade));
+    rings.halo.setAttribute("opacity", String(0.14 * fade));
     rings.core.setAttribute("r", String(radius));
-    rings.core.setAttribute("opacity", String(0.7 * fade));
+    rings.core.setAttribute("opacity", String(0.22 * fade));
+    // Specular glint: quiet white water-surface highlight riding just
+    // inside the crest — grabs attention with the refraction, not color.
+    rings.spec.setAttribute("r", String(Math.max(0, radius - split * 0.6)));
+    rings.spec.setAttribute("stroke-width", String(5 - eased * 2));
+    rings.spec.setAttribute("opacity", String(0.38 * fade));
     rings.r.setAttribute("r", String(radius + split));
     rings.g.setAttribute("r", String(radius));
     rings.b.setAttribute("r", String(Math.max(0, radius - split)));
     for (const channel of [rings.r, rings.g, rings.b]) {
-      channel.setAttribute("opacity", String(0.2 * fade));
+      channel.setAttribute("opacity", String(0.07 * fade));
     }
 
-    const band = 72;
+    const band = 88;
     const mask =
       `radial-gradient(circle at ${originX}px ${originY}px, ` +
       `transparent ${Math.max(0, radius - band)}px, black ${Math.max(0, radius - band * 0.35)}px, ` +
       `black ${radius + band * 0.35}px, transparent ${radius + band}px)`;
     refract.style.maskImage = mask;
     refract.style.webkitMaskImage = mask;
-    refract.style.opacity = String(0.8 * fade);
+    refract.style.opacity = String(1 * fade);
 
     if (t < 1) {
       rafId = requestAnimationFrame(frame);
