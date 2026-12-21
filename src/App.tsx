@@ -321,6 +321,8 @@ export default function App() {
   const [github, setGithub] = useState<{
     configured: boolean;
     user: { login: string; name: string; avatar: string } | null;
+    owner?: boolean;
+    deployOwn?: string;
     defaults?: { memory: boolean; scheduling24: boolean; quietHours: string };
     account?: { provisioned: boolean; settings?: { memoryEnabled: boolean; scheduling24Enabled: boolean } } | null;
   } | null>(null);
@@ -332,7 +334,7 @@ export default function App() {
     try { return localStorage.getItem(STORAGE_KEYS.preferredName) ?? ""; } catch { return ""; }
   });
   useEffect(() => {
-    if (route.page !== "settings" || route.section !== "connectors" || !github?.user) return;
+    if (route.page !== "settings" || route.section !== "connectors" || !github?.owner) return;
     let live = true;
     void fetch("/api/computer", { credentials: "same-origin" })
       .then((r) => (r.ok ? r.json() : null))
@@ -3347,9 +3349,11 @@ export default function App() {
         return { result: "Upsy disconnected." };
       }
       case "internal_account_status":
-        return { result: github?.user
+        return { result: github?.user && github.owner
           ? `Signed in as ${github.user.login}. Memory, schedules, chat, connectors and your AI key live on the server.`
-          : "Not signed in. Sign in with GitHub and everything moves to the server — memory, schedules, chat, connectors and AI key." };
+          : github?.user
+            ? `Signed in as ${github.user.login}. This Starfall runs on its owner's Vercel, so cloud memory, computer and 24/7 jobs are owner-only here. Deploy your own free copy and they are all yours.`
+            : "Not signed in. This Starfall runs on its owner's Vercel; deploy your own free copy for cloud memory, computer and 24/7 jobs on your own quota." };
       case "internal_account_sign_in":
         if (github?.user) return { result: `Already signed in as ${github.user.login}.` };
         if (!github?.configured) return { error: "Sign-in is off on this deployment. Everything stays on this device." };
@@ -4372,14 +4376,24 @@ export default function App() {
                           <div className="settings-card-head">
                             <h3 className="settings-card-title">Computer</h3>
                             <span className="settings-status-pill" role="status">
-                              {github?.user ? "Ready" : "Sign in"}
+                              {github?.owner ? "Ready" : github?.user ? "Owner-only here" : "Sign in"}
                             </span>
                           </div>
                           <p className="settings-card-helper">
-                            {github?.user
+                            {github?.owner
                               ? `Starfall's own cloud computer and browser. ${computerStatus ? `${computerStatus.files} files, ${computerStatus.snapshots.length} snapshots.` : "Files persist between sessions."} Just ask.`
-                              : "Sign in with GitHub and Starfall gets its own cloud computer and browser. Just ask."}
+                              : github?.user
+                                ? "This Starfall runs on its owner's Vercel, so the cloud computer and browser are owner-only here — nobody else spends the owner's quota."
+                                : "The cloud computer and browser run on the deployment owner's Vercel quota."}
                           </p>
+                          {!github?.owner && github?.deployOwn ? (
+                            <p className="settings-card-helper">
+                              <a href={github.deployOwn} target="_blank" rel="noreferrer">
+                                Connect your Vercel — deploy your free copy
+                              </a>
+                              {" "}One tap creates Starfall in your own Vercel account — then computer, browser, memory and 24/7 jobs run on your quota, and you are the owner. This hosted copy is hosting only.
+                            </p>
+                          ) : null}
                         </motion.section>
 
                         <motion.section layout="position" className="settings-card settings-disclosure" data-layout="position">
