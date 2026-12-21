@@ -5,6 +5,9 @@
 // Tokens and client IDs are stored encrypted on-device via src/byok.ts.
 import { saveSecret, loadSecret, removeSecret } from "./byok";
 import {
+  browserStorages, clearPendingOAuth, loadPendingOAuth, savePendingOAuth,
+} from "./oauth-pending";
+import {
   clearOAuthRefresh, loadOAuthMeta, oauthExpiryMs,
   refreshOAuthToken as refreshWithVault, saveOAuthRefresh,
 } from "./oauth-refresh";
@@ -40,9 +43,20 @@ export interface OAuthDiscovery {
   scopesSupported?: string[];
 }
 
+/** Fetch with a hard deadline: a weak phone network must fail plainly, never hang. */
+async function fetchWithDeadline(url: string, init: RequestInit, ms: number): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchJson(url: string): Promise<Record<string, unknown> | null> {
   try {
-    const res = await fetch(url, { headers: { Accept: "application/json" } });
+    const res = await fetchWithDeadline(url, { headers: { Accept: "application/json" } }, 8_000);
     if (!res.ok) return null;
     return (await res.json()) as Record<string, unknown>;
   } catch {
@@ -128,7 +142,15 @@ export async function startOAuth(serverId: string, serverUrl: string): Promise<v
   }
 
   const redirectUri = `${window.location.origin}${window.location.pathname}`;
-  let clientId = await loadSecret(`oauth-client:${serverId}`);
+  // client_id is public, not a secret. Mirroring it in localStorage means one
+  // registration per device even if the encrypted vault is slow/unavailable —
+  // re-registering every attempt burns Upsy's 30/hour/IP limit, which mobile
+  // carrier NAT makes much easier to hit than on desktop.
+  const clientMirrorKey = `starfall-oauth-client:${serverId}`;
+  let clientId = await loadSecret(`oauth-client:${serverId}`).catch(() => null);
+  if (!clientId) {
+    try { clientId = window.localStorage.getItem(clientMirrorKey); } catch { clientId = null; }
+  }
 
   if (!clientId) {
     if (!discovery.registrationEndpoint) {
@@ -136,18 +158,23 @@ export async function startOAuth(serverId: string, serverUrl: string): Promise<v
         "This connector does not expose dynamic client registration. Use an API key instead.",
       );
     }
-    const res = await fetch(discovery.registrationEndpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        client_name: "Starfall PWA",
-        client_uri: window.location.origin,
-        redirect_uris: [redirectUri],
-        grant_types: ["authorization_code", "refresh_token"],
-        response_types: ["code"],
-        token_endpoint_auth_method: "none",
-      }),
-    });
+    let res: Response;
+    try {
+      res = await fetchWithDeadline(discovery.registrationEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          client_name: "Starfall PWA",
+          client_uri: window.location.origin,
+          redirect_uris: [redirectUri],
+          grant_types: ["authorization_code", "refresh_token"],
+          response_types: ["code"],
+          token_endpoint_auth_method: "none",
+        }),
+      }, 15_000);
+    } catch {
+      throw new Error("Sign-in could not reach the connector. Check your connection and tap Sign in again.");
+    }
     if (res.status === 429) {
       throw new Error(
         "Dynamic registration rate limit reached (30/hour per IP on Upsy). Please wait and try again.",
@@ -161,7 +188,10 @@ export async function startOAuth(serverId: string, serverUrl: string): Promise<v
       throw new Error("Sign-in did not return a client_id. Use an API key instead.");
     }
     clientId = data.client_id;
-    await saveSecret(`oauth-client:${serverId}`, clientId);
+    try { window.localStorage.setItem(clientMirrorKey, clientId); } catch { /* vault copy below */ }
+    await saveSecret(`oauth-client:${serverId}`, clientId).catch(() => undefined);
+  } else {
+    try { window.localStorage.setItem(clientMirrorKey, clientId); } catch { /* mirror is best effort */ }
   }
 
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -170,19 +200,19 @@ export async function startOAuth(serverId: string, serverUrl: string): Promise<v
   );
   const state = b64url(crypto.getRandomValues(new Uint8Array(16)));
 
-  sessionStorage.setItem(
-    "starfall-oauth",
-    JSON.stringify({
-      serverId,
-      verifier,
-      state,
-      tokenEndpoint: discovery.tokenEndpoint,
-      clientId,
-      issuer: discovery.issuer,
-      resource: discovery.resource,
-      redirectUri,
-    }),
-  );
+  // localStorage (shared across tabs) + sessionStorage mirror: on a phone the
+  // OAuth return often lands in a different tab/context than sign-in started.
+  savePendingOAuth({
+    serverId,
+    verifier,
+    state,
+    tokenEndpoint: discovery.tokenEndpoint,
+    clientId,
+    issuer: discovery.issuer,
+    resource: discovery.resource,
+    redirectUri,
+    createdAt: Date.now(),
+  }, browserStorages());
 
   const params = new URLSearchParams({
     response_type: "code",
@@ -211,62 +241,74 @@ export async function completeOAuthIfReturning(): Promise<CompletedOAuthResult |
   const iss = params.get("iss");
   const oauthError = params.get("error");
   const oauthErrorDesc = params.get("error_description");
-  const savedRaw = sessionStorage.getItem("starfall-oauth");
+  const storages = browserStorages();
+  const saved = loadPendingOAuth(storages, Date.now());
 
   if (!code && !oauthError) return null;
-  sessionStorage.removeItem("starfall-oauth");
-  history.replaceState(null, "", window.location.pathname + window.location.hash);
 
-  if (oauthError) {
-    throw new Error(oauthErrorDesc || `Sign-in failed (${oauthError}).`);
-  }
-  if (!savedRaw) {
-    throw new Error(
-      "PKCE verifier was not found for this browser tab. Start Sign in with Upsy again.",
-    );
-  }
-
-  const saved = JSON.parse(savedRaw) as {
-    serverId: string;
-    verifier: string;
-    state: string;
-    tokenEndpoint: string;
-    clientId: string;
-    issuer: string;
-    resource: string;
-    redirectUri: string;
+  // Only discard the pending record + code once sign-in succeeds or fails
+  // definitively. Discarding first meant any interruption (network drop,
+  // SW reload, tab kill on a weak phone) destroyed the single-use code and
+  // sign-in could never finish. Keeping both lets a reload retry by itself.
+  const finish = () => {
+    clearPendingOAuth(storages);
+    history.replaceState(null, "", window.location.pathname + window.location.hash);
   };
 
+  if (oauthError) {
+    finish();
+    throw new Error(oauthErrorDesc || `Sign-in failed (${oauthError}).`);
+  }
+  if (!saved) {
+    finish();
+    throw new Error(
+      "Sign-in finished in a different browser or app than it started, so this browser cannot complete it. Tap Sign in with Upsy here and stay in this browser until it connects.",
+    );
+  }
   if (state !== saved.state) {
-    throw new Error("Sign-in state mismatch. Cancelled for safety.");
+    finish();
+    throw new Error("Sign-in state mismatch. Cancelled for safety. Tap Sign in with Upsy again.");
   }
   if (iss && iss.replace(/\/$/, "") !== saved.issuer.replace(/\/$/, "")) {
+    finish();
     throw new Error("Sign-in issuer mismatch (RFC 9207). Cancelled for safety.");
   }
 
-  const res = await fetch(saved.tokenEndpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "authorization_code",
-      code: code ?? "",
-      redirect_uri: saved.redirectUri,
-      client_id: saved.clientId,
-      code_verifier: saved.verifier,
-      resource: saved.resource,
-    }),
-  });
+  let res: Response;
+  try {
+    res = await fetchWithDeadline(saved.tokenEndpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code: code ?? "",
+        redirect_uri: saved.redirectUri,
+        client_id: saved.clientId,
+        code_verifier: saved.verifier,
+        resource: saved.resource,
+      }),
+    }, 15_000);
+  } catch {
+    // Network/timeout: keep code + verifier; reloading Starfall retries.
+    throw new Error("Connection dropped while finishing sign-in. Reload Starfall and it will finish by itself.");
+  }
 
   if (!res.ok) {
-    throw new Error(`Sign-in could not finish (HTTP ${res.status}).`);
+    if (res.status >= 500) {
+      throw new Error("The connector had a hiccup finishing sign-in. Reload Starfall and it will retry by itself.");
+    }
+    finish();
+    throw new Error(`Sign-in could not finish (HTTP ${res.status}). Tap Sign in with Upsy again.`);
   }
 
   const data = (await res.json()) as {
     access_token?: string; refresh_token?: string; expires_in?: number;
   };
   if (!data.access_token) {
-    throw new Error("Sign-in did not return an access token. Try again.");
+    finish();
+    throw new Error("Sign-in did not return an access token. Tap Sign in with Upsy again.");
   }
+  finish();
   // Access tokens are short-lived (Upsy: 15 minutes). Keeping the rotating
   // refresh token is what lets Starfall reconnect by itself for 30 days.
   await saveOAuthRefresh(saved.serverId, data.refresh_token, {
