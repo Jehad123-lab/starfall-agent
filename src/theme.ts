@@ -483,9 +483,13 @@ export const applyShadeTokens = (
   root.setAttribute("data-shade-theme", resolved);
   root.style.colorScheme = resolved;
   // Browser chrome follows the exact Base Surface 1 token of the active theme.
+  // Both media-scoped metas get the resolved surface, so explicit
+  // light/dark wins over the OS scheme in browser chrome too.
   document
-    .querySelector('meta[name="theme-color"]')
-    ?.setAttribute("content", getShadePalette(resolved).Base.Surface[1]);
+    .querySelectorAll('meta[name="theme-color"]')
+    .forEach((meta) =>
+      meta.setAttribute("content", getShadePalette(resolved).Base.Surface[1]),
+    );
   const vars = getShadeCssVars(resolved);
   for (const [name, value] of Object.entries(vars)) {
     root.style.setProperty(name, value);

@@ -1,10 +1,11 @@
 /* Starfall service worker — offline shell only.
    Never caches API/model responses or anything carrying the user's key. */
-const VERSION = "starfall-v6";
+const VERSION = "starfall-v7";
 const SHELL = [
   "/",
   "/index.html",
   "/manifest.webmanifest",
+  "/boot-theme.js",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
   "/icons/maskable-512.png",
