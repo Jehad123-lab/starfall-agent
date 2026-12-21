@@ -1,4 +1,4 @@
-import { geminiBeamColors, shadeLightColors, shadeTokens } from "../theme";
+import { geminiBeamColors, shadeTokens } from "../theme";
 
 /**
  * Full-page single organic turbulence ring ripple (Shifat 2026-12-21 20:55
@@ -23,8 +23,9 @@ import { geminiBeamColors, shadeLightColors, shadeTokens } from "../theme";
  * whisper (halo/core/channel opacities roughly a third, backdrop
  * saturation near neutral) while the page-displacement crest is wider
  * and stronger, so the eye reads the UI bending, not a colored ring.
- * A quiet white specular glint rides inside the crest (21:08) so
- * attention is grabbed by light + refraction, never by color.
+ * Specular glint removed (21:11 correction): the thin white ring read
+ * as a solid wire. Attention is grabbed by refraction alone, never by
+ * a line or by color.
  *
  * Perf on weak phones: exactly one ripple at a time (a new click replaces
  * the running one), one rAF loop for ~2x Shade Time 4x, static turbulence
@@ -103,15 +104,6 @@ export function spawnPageRipple(originX: number, originY: number): void {
           xChannelSelector="R" yChannelSelector="G" result="displaced"/>
         <feGaussianBlur in="displaced" stdDeviation="9"/>
       </filter>
-      <filter id="pr-specular" filterUnits="userSpaceOnUse"
-        x="-160" y="-160" width="${width + 320}" height="${height + 320}"
-        color-interpolation-filters="sRGB">
-        <feTurbulence type="fractalNoise" baseFrequency="0.011 0.015"
-          numOctaves="2" seed="7" result="noise"/>
-        <feDisplacementMap id="pr-spec-displace" in="SourceGraphic" in2="noise" scale="14"
-          xChannelSelector="R" yChannelSelector="G" result="displaced"/>
-        <feGaussianBlur in="displaced" stdDeviation="2.5"/>
-      </filter>
       <filter id="pr-refract" filterUnits="userSpaceOnUse"
         x="-160" y="-160" width="${width + 320}" height="${height + 320}"
         color-interpolation-filters="sRGB">
@@ -133,10 +125,7 @@ export function spawnPageRipple(originX: number, originY: number): void {
       <circle data-ring="core" cx="${originX}" cy="${originY}" r="0" fill="none"
         stroke="url(#pr-iridescent)" stroke-width="20" opacity="0"/>
     </g>
-    <g filter="url(#pr-specular)">
-      <circle data-ring="spec" cx="${originX}" cy="${originY}" r="0" fill="none"
-        stroke="${shadeLightColors.Accent.Content[1]}" stroke-width="5" opacity="0"/>
-    </g>`;
+`;
   wrap.appendChild(svg);
   document.body.appendChild(wrap);
 
@@ -148,11 +137,9 @@ export function spawnPageRipple(originX: number, originY: number): void {
     g: ring("g"),
     b: ring("b"),
     core: ring("core"),
-    spec: ring("spec"),
   };
   const displacement = svg.querySelector("#pr-glow-displace")!;
   const pageDisplacement = svg.querySelector("#pr-page-displace")!;
-  const specDisplacement = svg.querySelector("#pr-spec-displace")!;
 
   let rafId = 0;
   let start = 0;
@@ -177,7 +164,6 @@ export function spawnPageRipple(originX: number, originY: number): void {
     // Organic warp grows with the ring so the young ring stays round-ish
     // and the full-page ring undulates like liquid.
     displacement.setAttribute("scale", String(14 + eased * 34));
-    specDisplacement.setAttribute("scale", String(14 + eased * 34));
     // Page content under the crest refracts hardest mid-travel.
     pageDisplacement.setAttribute("scale", String(Math.sin(t * Math.PI) * 56 * fadeIn));
 
@@ -186,11 +172,6 @@ export function spawnPageRipple(originX: number, originY: number): void {
     rings.halo.setAttribute("opacity", String(0.14 * fade));
     rings.core.setAttribute("r", String(radius));
     rings.core.setAttribute("opacity", String(0.22 * fade));
-    // Specular glint: quiet white water-surface highlight riding just
-    // inside the crest — grabs attention with the refraction, not color.
-    rings.spec.setAttribute("r", String(Math.max(0, radius - split * 0.6)));
-    rings.spec.setAttribute("stroke-width", String(5 - eased * 2));
-    rings.spec.setAttribute("opacity", String(0.38 * fade));
     rings.r.setAttribute("r", String(radius + split));
     rings.g.setAttribute("r", String(radius));
     rings.b.setAttribute("r", String(Math.max(0, radius - split)));
