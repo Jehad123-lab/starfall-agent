@@ -1,0 +1,170 @@
+// Unified connectors (Shifat 2026-12-21): Upsy + pods are the only
+// defaults, listed with instructions + links. No other preset connectors.
+// Anything else is a custom connector the person adds by link.
+//
+// Upsy is ONE server-side connector, zero split (Shifat 2026-12-21
+// 22:37 Dhaka: "It should be same server. No need extra cloud. No need
+// client side."). One Connect tap starts server OAuth (api/upsy.ts);
+// the token lives only on Starfall's server, encrypted per account.
+// The browser talks to Starfall's own /api/upsy MCP endpoint and never
+// holds an Upsy token or API key. The same server grant powers the
+// live app and the 24/7 executor, machine on or off. Pods run on
+// their device, so they need that machine on.
+// Pure module — mock-tested in scripts/test-connectors.mjs.
+
+/** Same-server Upsy MCP endpoint the browser talks to (no token client-side). */
+export const UPSY_MCP_URL = "/api/upsy";
+/** One Connect tap: server OAuth start (chains GitHub sign-in if needed). */
+export const UPSY_CONNECT_PATH = "/api/upsy?action=start";
+export const UPSY_STATUS_PATH = "/api/upsy?action=status";
+export const UPSY_DISCONNECT_PATH = "/api/upsy?action=disconnect";
+
+export interface ConnectorCatalogEntry {
+  id: "upsy" | "droidpod" | "winpod" | "browserpod";
+  name: string;
+  helper: string;
+  /** "cloud" = runs with machine off; "device" = needs that machine on. */
+  cloud: "cloud" | "device";
+  instructions: string[];
+  links: { label: string; url: string }[];
+}
+
+export const DEFAULT_CONNECTORS: ConnectorCatalogEntry[] = [
+  {
+    id: "upsy",
+    name: "Upsy",
+    helper: "Your apps and memory. Runs in the cloud, even when your machine is off.",
+    cloud: "cloud",
+    instructions: [
+      "Tap Connect Upsy once and sign in — that is all.",
+      "Starfall keeps it on the server, so it works everywhere, even when your machine is off.",
+      "Your phone, mail, calendar and other Upsy apps work from anywhere.",
+    ],
+    links: [
+      { label: "Upsy", url: "https://upsy.ai" },
+      { label: "Upsy API guide", url: "https://upsy.ai/guides/upsy-api" },
+    ],
+  },
+  {
+    id: "droidpod",
+    name: "DroidPod (phone)",
+    helper: "Control your Android phone. Needs the phone on.",
+    cloud: "device",
+    instructions: [
+      "Install DroidPod on your Android phone and turn it on.",
+      "Copy its connector link, paste it here, then tap Connect.",
+      "Starfall asks before anything risky on your phone.",
+    ],
+    links: [{ label: "DroidPod on GitHub", url: "https://github.com/HyunSeob/droidpod" }],
+  },
+  {
+    id: "winpod",
+    name: "WinPod (computer)",
+    helper: "Control your Windows computer. Needs the computer on.",
+    cloud: "device",
+    instructions: [
+      "Install WinPod on your Windows computer and turn it on.",
+      "Copy its connector link, paste it here, then tap Connect.",
+      "You can pause or revoke it any time, here or in WinPod.",
+    ],
+    links: [{ label: "WinPod on GitHub", url: "https://github.com/shifatmasud/winpod" }],
+  },
+  {
+    id: "browserpod",
+    name: "BrowserPod (browser)",
+    helper: "Control your browser. Needs the browser open.",
+    cloud: "device",
+    instructions: [
+      "Install the BrowserPod extension and turn it on.",
+      "Copy its connector link, paste it here, then tap Connect.",
+      "Starfall asks before sending or deleting anything.",
+    ],
+    links: [
+      { label: "BrowserPod on GitHub", url: "https://github.com/shifatmasud/browserpod" },
+      { label: "BrowserPod for Firefox", url: "https://addons.mozilla.org/addon/browserpod/" },
+    ],
+  },
+];
+
+export const POD_PRESETS = DEFAULT_CONNECTORS.slice(1).map((c) => ({
+  name: c.name,
+  url: "",
+  note: c.helper,
+}));
+
+/** Legacy preset names from before unification (empty ones are dropped). */
+const LEGACY_EMPTY = new Set([
+  "Phone", "Computer", "Browser", "Other app",
+  "Web automation (builders)", "Files, read-only (builders)",
+]);
+
+interface ServerLike { id: string; name: string; url: string; note?: string; token?: string }
+
+/**
+ * One unified list: drop empty legacy presets, ensure each pod preset is
+ * listed once, keep customs and anything the person connected.
+ * Never deletes a connector that has a link. A legacy client-side Upsy
+ * entry is migrated to the same-server endpoint with its token dropped —
+ * the server grant is the only Upsy credential now.
+ */
+export function unifyServers<T extends ServerLike>(
+  servers: T[],
+  makePreset: (preset: (typeof POD_PRESETS)[number]) => T = (p) =>
+    ({ id: `preset-${p.name}`, name: p.name, url: "", note: p.note }) as T,
+): T[] {
+  const migrated = servers.map((s) =>
+    s.id === "upsy-mcp" ? { ...s, url: UPSY_MCP_URL, token: "" } : s);
+  const kept = migrated.filter((s) => s.url || !LEGACY_EMPTY.has(s.name));
+  const names = new Set(kept.map((s) => s.name));
+  const missing = POD_PRESETS.filter((p) => !names.has(p.name)).map(makePreset);
+  // Pods first (catalog order), then customs in their existing order.
+  const podNames = POD_PRESETS.map((p) => p.name);
+  const pods = [...kept.filter((s) => podNames.includes(s.name)), ...missing]
+    .sort((a, b) => podNames.indexOf(a.name) - podNames.indexOf(b.name));
+  const rest = kept.filter((s) => !podNames.includes(s.name));
+  return [...pods, ...rest];
+}
+
+const LEGACY_TO_CATALOG: Record<string, ConnectorCatalogEntry["id"]> = {
+  Phone: "droidpod", Computer: "winpod", Browser: "browserpod",
+};
+
+export function catalogForServer(server: { name: string }): ConnectorCatalogEntry | null {
+  return DEFAULT_CONNECTORS.find((c) => c.name === server.name)
+    ?? DEFAULT_CONNECTORS.find((c) => c.id === LEGACY_TO_CATALOG[server.name])
+    ?? null;
+}
+
+/** Plain cloud-readiness line for a connector row. */
+export function cloudLabel(
+  server: { id: string; name: string; url?: string },
+): string {
+  if (server.id === "upsy-mcp" || server.name === "Upsy") {
+    return "Runs in the cloud — even when your machine is off.";
+  }
+  const catalog = catalogForServer(server);
+  if (catalog?.cloud === "device") return "Needs that machine on.";
+  return "Runs in the cloud — even when your machine is off.";
+}
+
+/**
+ * ONE Upsy state: connected on the server, or not. No second step,
+ * no client half, no cloud half.
+ */
+export function upsyState(
+  connected: boolean,
+): { pill: string; action: "connect" | "none" } {
+  return connected
+    ? { pill: "Connected", action: "none" }
+    : { pill: "Not connected", action: "connect" };
+}
+
+/**
+ * What may be uploaded to the 24/7 executor from the client. Upsy never:
+ * it already lives on the same server, so there is nothing to upload
+ * and no client token to leak or expire.
+ */
+export function isCloudUploadable(server: { id: string; url: string; token?: string }): boolean {
+  if (server.id === "upsy-mcp") return false;
+  return Boolean(server.url);
+}

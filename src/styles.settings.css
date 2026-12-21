@@ -1,0 +1,449 @@
+/* ==========================================================================
+   Starfall Home Greeting + ChatGPT-Style List-First Settings
+   - Ultra peaceful quiet UI (Shifat 2026-12-21): space & contrast are the
+     layout tools. No container colors, no borders, no dividers/lines here;
+     grouping is generous spacing + type contrast, hover/focus give feedback.
+   - Touch targets >= 48px (--shade-space-5xl), high contrast, reduced-motion safe.
+   ========================================================================== */
+
+.home-greeting {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--shade-space-m);
+  /* No vertical padding: the stage gap alone sets the greeting-to-composer
+     distance. Stacking padding here doubled it (XL + XL = 48px), which read
+     as a detached, unnatural void under the big Display type. */
+  padding: 0;
+  text-align: center;
+}
+
+.home-greeting-title {
+  margin: 0;
+  /* Big Shade-DS Theme.tsx type token: Expressive Display L_Mobile (48px),
+     Display L (52px) on wider screens. */
+  font-family: var(--shade-font-display);
+  font-size: var(--shade-display-l-mobile-size);
+  line-height: var(--shade-display-l-mobile-lh);
+  font-weight: var(--shade-display-l-weight);
+  letter-spacing: var(--shade-display-l-ls);
+  color: var(--shade-base-content-1);
+  text-wrap: balance;
+}
+
+@media (min-width: 768px) {
+  .home-greeting-title {
+    font-size: var(--shade-display-l-size);
+    line-height: var(--shade-display-l-lh);
+  }
+}
+
+/* ---- List-First Settings ---- */
+
+.settings-list-first {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--shade-space-2xl);
+  padding-bottom: var(--shade-space-2xl);
+}
+
+.settings-groups,
+.settings-detail-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--shade-space-xl);
+}
+
+.settings-group {
+  border: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--shade-space-s);
+}
+
+.settings-group-heading {
+  margin: 0;
+  padding-left: 0;
+  font-size: var(--shade-label-m-size);
+  line-height: var(--shade-label-m-lh);
+  font-weight: var(--shade-label-m-weight);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--shade-base-content-2);
+}
+
+.settings-row-list {
+  list-style: none;
+  /* Negative inline margin: row text/icon align to the page edge while the
+     hover surface still gets breathing room around the content. */
+  margin: 0 calc(-1 * var(--shade-space-m));
+  padding: 0;
+  background: transparent;
+  border: none;
+}
+
+.settings-row-btn,
+.settings-choice-row,
+.settings-disclosure-trigger {
+  width: 100%;
+  min-height: var(--shade-space-6xl);
+  padding: var(--shade-space-l) var(--shade-space-m);
+  border: none;
+  background: transparent;
+  color: var(--shade-base-content-1);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--shade-space-m);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--shade-time-subtle-1) ease;
+}
+
+.settings-row-btn,
+.settings-choice-row,
+.settings-disclosure-trigger {
+  border-radius: var(--shade-radius-xl);
+}
+
+.settings-row-btn:hover,
+.settings-choice-row:hover,
+.settings-disclosure-trigger:hover {
+  background: var(--shade-base-surface-2);
+}
+
+.settings-row-btn:focus-visible,
+.settings-disclosure-trigger:focus-visible,
+.settings-choice-row:has(input:focus-visible) {
+  outline: var(--shade-outline-1px-focus);
+  outline-offset: var(--shade-outline-offset);
+}
+
+.settings-row-lead {
+  display: flex;
+  /* Top-aligned: icon tile inset = Space M on both axes, so its corner
+     centre sits exactly on the parent card corner centre (concentric). */
+  align-items: flex-start;
+  gap: var(--shade-space-m);
+  min-width: 0;
+  flex: 1;
+}
+
+.settings-row-icon {
+  width: var(--shade-space-2xl);
+  height: var(--shade-space-2xl);
+  /* Icon only, no tile: contrast + spacing carry it. */
+  background: transparent;
+  color: var(--shade-base-content-1);
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.settings-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--shade-space-2xs);
+  min-width: 0;
+}
+
+.settings-row-label {
+  font-size: var(--shade-title-m-size);
+  line-height: var(--shade-title-m-lh);
+  font-weight: var(--shade-title-m-weight);
+  color: var(--shade-base-content-1);
+}
+
+.settings-row-helper {
+  font-size: var(--shade-body-m-size);
+  line-height: var(--shade-body-m-lh);
+  color: var(--shade-base-content-2);
+}
+
+.settings-row-trail {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  /* Optical: centre value/chevron on the title line, not the whole row. */
+  padding-top: calc((var(--shade-title-m-lh) - var(--shade-label-l-lh)) / 2);
+  gap: var(--shade-space-s);
+  color: var(--shade-base-content-2);
+  flex: none;
+}
+
+.settings-row-meta {
+  font-size: var(--shade-label-l-size);
+  line-height: var(--shade-label-l-lh);
+  color: var(--shade-base-content-2);
+  white-space: nowrap;
+}
+
+/* ---- Detail Cards & Controls ---- */
+
+.settings-card {
+  background: transparent;
+  padding: 0;
+  border: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--shade-space-m);
+}
+
+.settings-disclosure {
+  padding: 0;
+  gap: 0;
+}
+
+.settings-disclosure-trigger {
+  /* Same inset as row buttons; negative margin keeps text on page edge
+     while hover surface breathes evenly on both sides. */
+  width: calc(100% + var(--shade-space-m) * 2);
+  margin-inline: calc(-1 * var(--shade-space-m));
+  padding: var(--shade-space-m);
+  align-items: flex-start;
+}
+.settings-disclosure-trigger .settings-chevron {
+  /* Optical: chevron centred on the title line, not the whole block. */
+  margin-top: calc((var(--shade-title-m-lh) - 16px) / 2);
+}
+
+.settings-disclosure-body {
+  padding: var(--shade-space-m) 0 0;
+  border: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--shade-space-m);
+}
+
+.settings-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--shade-space-m);
+}
+
+.settings-card-title {
+  margin: 0;
+  font-size: var(--shade-title-m-size);
+  line-height: var(--shade-title-m-lh);
+  font-weight: var(--shade-title-m-weight);
+  color: var(--shade-base-content-1);
+}
+
+.settings-card-helper {
+  margin: 0;
+  font-size: var(--shade-body-m-size);
+  line-height: var(--shade-body-m-lh);
+  color: var(--shade-base-content-2);
+}
+
+.settings-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--shade-space-s);
+}
+
+.settings-field-label {
+  font-size: var(--shade-label-l-size);
+  font-weight: var(--shade-label-l-weight);
+  color: var(--shade-base-content-1);
+}
+
+.settings-input-row {
+  display: flex;
+  align-items: stretch;
+  gap: var(--shade-space-s);
+}
+
+.settings-card .settings-input, .settings-disclosure-body .settings-input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--shade-space-5xl);
+  padding: 0 var(--shade-space-m);
+  border-radius: var(--shade-radius-l);
+  /* Fill only (control identification), no border. */
+  background: var(--shade-base-surface-2);
+  color: var(--shade-base-content-1);
+  font-family: var(--shade-font-data);
+  font-size: var(--shade-body-m-size);
+  border: none;
+}
+
+.settings-card .settings-input:focus-visible, .settings-disclosure-body .settings-input:focus-visible {
+  outline: var(--shade-outline-1px-focus);
+  outline-offset: var(--shade-outline-offset);
+}
+
+.settings-disclosure-body select {
+  min-height: var(--shade-space-5xl);
+  border-radius: var(--shade-radius-l);
+}
+
+.settings-subblock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--shade-space-xs);
+  padding-top: var(--shade-space-m);
+  border: none;
+}
+
+.settings-record-item {
+  /* Inside the negative-margin row list: inline padding brings text back
+     to the page edge instead of clipping past it. */
+  padding: var(--shade-space-m);
+  display: flex;
+  flex-direction: column;
+  gap: var(--shade-space-s);
+}
+
+.settings-record-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--shade-space-m);
+}
+
+.settings-record-text {
+  margin: 0;
+  font-size: var(--shade-body-l-size);
+  line-height: var(--shade-body-l-lh);
+  color: var(--shade-base-content-1);
+  overflow-wrap: anywhere;
+}
+
+.settings-danger-row {
+  padding-top: var(--shade-space-s);
+}
+
+.settings-card .activity-item:first-child {
+  padding-top: 0;
+}
+
+.settings-card .activity-item:last-child {
+  padding-bottom: 0;
+}
+
+.settings-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--shade-space-xs) 0;
+  font-size: var(--shade-label-m-size);
+  font-weight: var(--shade-label-m-weight);
+  background: transparent;
+  color: var(--shade-base-content-2);
+  border: none;
+}
+
+.settings-status-pill.is-connected {
+  color: var(--shade-base-content-1);
+}
+
+.settings-status-pill.is-error {
+  color: var(--shade-error-content-1);
+}
+
+.settings-status-pill.is-connecting,
+.settings-status-pill.is-disconnecting {
+  color: var(--shade-base-content-1);
+}
+
+.settings-notice {
+  padding: var(--shade-space-m);
+  border-radius: var(--shade-radius-l);
+  font-size: var(--shade-body-m-size);
+  line-height: var(--shade-body-m-lh);
+  display: flex;
+  flex-direction: column;
+  gap: var(--shade-space-s);
+  border: none;
+}
+
+.settings-notice p {
+  margin: 0;
+}
+
+.settings-notice.is-success {
+  background: var(--shade-success-surface-1);
+  color: var(--shade-base-content-1);
+}
+
+.settings-notice.is-error {
+  background: var(--shade-error-surface-1);
+  color: var(--shade-error-content-1);
+}
+
+.settings-chevron {
+  transition: transform var(--shade-time-2x) cubic-bezier(0.36, 0, 0.66, -0.56); /* easeInBack departure */
+  flex: none;
+}
+
+.settings-chevron.is-open {
+  transform: rotate(180deg);
+  transition: transform var(--shade-time-3x) cubic-bezier(0.34, 1.56, 0.64, 1); /* easeOutBack appear */
+}
+
+.settings-radio {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--shade-base-content-1);
+  flex: none;
+}
+
+.settings-link {
+  color: var(--shade-base-content-1);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-row-btn,
+  .settings-choice-row,
+  .settings-disclosure-trigger,
+  .settings-chevron {
+    transition: none;
+  }
+}
+
+/* Record actions: equal balance, neither button shouts. */
+.settings-record-actions { display: flex; }
+.settings-record-actions > button { flex: 1 1 0; }
+.settings-record-head .pill { padding: 0; background: transparent; }
+
+/* Connector accordion body: list is negative-margin, so inline Space M
+   brings input/actions back onto the row-label edge (optical alignment);
+   generous bottom space separates it from the next row. */
+.settings-disclosure-body.connector-body {
+  padding: var(--shade-space-xs) var(--shade-space-m) var(--shade-space-xl);
+}
+.connector-actions > button { flex: 1 1 0; }
+
+.settings-input::placeholder { font-family: var(--shade-font-readable); }
+
+/* Connect Vercel: three quiet steps, space + contrast only. */
+.cloud-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--shade-space-s) var(--shade-space-l);
+  font-size: var(--shade-body-m-size);
+  line-height: var(--shade-body-m-lh);
+  color: var(--shade-base-content-1);
+}
+.cloud-steps li {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--shade-space-s);
+}
+.cloud-steps li span {
+  color: var(--shade-base-content-2);
+  font-weight: var(--shade-label-m-weight);
+}

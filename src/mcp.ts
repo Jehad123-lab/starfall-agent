@@ -1,4 +1,4 @@
-// Starfall hands = MCP servers. No pod code lives here.
+// Starfall connectors = MCP servers. No pod code lives here.
 // Official MCP TypeScript SDK, Streamable HTTP client transport, so any MCP
 // server works realtime: DroidPod first, WinPod, BrowserPod, Playwright MCP,
 // Filesystem MCP (read-only), or anything the user adds. Presets are just
@@ -7,31 +7,38 @@
 // confirm for destructive tools. Decision 2 validates before each call.
 // Official MCP SDK is lazy-loaded on first pairing, keeping the lite
 // voice shell small and fast on weak phones.
-import { classifyTool, type McpScope, type ToolAnnotations } from "./intent-core";
-export type { McpScope, ToolAnnotations };
+import {
+  isAuthError, mcpRouteOrder, proxyHeaders, singleFlight, TimeoutError, withTimeout,
+} from "./connecting";
+import { POD_PRESETS, UPSY_MCP_URL } from "./connectors";
 
+type McpRequestOptions = { timeout?: number; maxTotalTimeout?: number };
 type McpClient = {
-  connect: (transport: unknown) => Promise<void>;
-  listTools: () => Promise<{ tools: { name: string; description?: string; inputSchema?: unknown; annotations?: ToolAnnotations }[] }>;
+  connect: (transport: unknown, options?: McpRequestOptions) => Promise<void>;
+  listTools: (params?: undefined, options?: McpRequestOptions) =>
+    Promise<{ tools: { name: string; description?: string; inputSchema?: unknown }[] }>;
   callTool: (
     params: { name: string; arguments: Record<string, unknown> },
-    resultSchema?: unknown,
-    options?: { signal?: AbortSignal },
+    resultSchema?: undefined,
+    options?: McpRequestOptions,
   ) => Promise<{ content?: unknown; isError?: boolean }>;
   close: () => Promise<void>;
 };
 
-export const ALL_SCOPES: McpScope[] = ["read", "click", "type", "send", "delete", "execute"];
+// Short deadlines: the SDK default is 60s per request, which left the UI
+// on "Connecting…" for up to two minutes across both routes.
+const CONNECT_TIMEOUT_MS = 10_000;
+const LIST_TIMEOUT_MS = 10_000;
+const CALL_TIMEOUT_MS = 90_000;
+
+export type McpScope = "read" | "click" | "type" | "send" | "delete";
+export const ALL_SCOPES: McpScope[] = ["read", "click", "type", "send", "delete"];
 
 export interface McpToolInfo {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
   scope: McpScope;
-  /** Only clearly read-only tools auto-run; everything else confirms. */
-  readOnly: boolean;
-  requiresConfirm: boolean;
-  annotations?: ToolAnnotations;
   allowed: boolean;
 }
 
@@ -47,32 +54,35 @@ export interface McpServerConfig {
   status: "not-tested" | "connecting" | "connected" | "unreachable" | "needs-https";
   tools: McpToolInfo[];
   note: string;
-  route?: string; // "direct" | "via Starfall proxy" — honest UI label
+  route?: string; // "direct" | "via Starfall proxy" | "server" — honest UI label
+  /** Stored + called on Starfall's server; browser holds no token. */
+  serverSide?: boolean;
 }
 
 export const MCP_PRESETS: { name: string; url: string; note: string }[] = [
-  { name: "DroidPod — Android hands", url: "", note: "Your Android phone as hands. Paste its HTTPS MCP address (Tailscale works well)." },
-  { name: "Remote MCP — your server", url: "", note: "Paste your own HTTPS MCP address, e.g. https://your-mcp.example.com/mcp — memory, mail, calendar, Drive and connected apps. Browser CORS may block direct calls; Starfall relay retries automatically." },
-  { name: "WinPod — Windows hands", url: "", note: "Your spare Windows PC. Paste its HTTPS MCP address." },
-  { name: "BrowserPod — browser hands", url: "", note: "Your browser. Paste its HTTPS MCP address." },
-  { name: "Playwright MCP — web hands", url: "", note: "Example target: Microsoft Playwright MCP, bridged to HTTPS (e.g. via Supergateway)." },
-  { name: "Filesystem MCP — read-only files", url: "", note: "Example target: official Filesystem MCP, read-only scope. Bridge stdio to HTTPS with Supergateway." },
+  { name: "Phone", url: "", note: "Paste link from phone app." },
+  { name: "Computer", url: "", note: "Paste link from computer app." },
+  { name: "Browser", url: "", note: "Paste link from browser app." },
+  { name: "Other app", url: "", note: "Paste any connector link." },
+  { name: "Web automation (builders)", url: "", note: "For builders: Playwright over HTTPS." },
+  { name: "Files, read-only (builders)", url: "", note: "For builders: Filesystem MCP, read-only." },
 ];
 
-/**
- * Classify a tool's risk: MCP annotations first, then name verbs, with
- * unknown/mutating defaulting to confirm-required (intent-core). The old
- * name regex called execute/run/shell/write tools "read" — that hole is
- * closed; only clearly read-only tools auto-run.
- */
-export function inferScope(toolName: string, annotations?: ToolAnnotations): McpScope {
-  return classifyTool(toolName, annotations).scope;
+/** Guess a tool's risk scope from its name — user allowlist + confirm still apply. */
+export function inferScope(toolName: string): McpScope {
+  const n = toolName.toLowerCase();
+  if (/delete|remove|uninstall|wipe|erase|drop|kill/.test(n)) return "delete";
+  if (/send|post|publish|submit|pay|buy|transfer|share/.test(n)) return "send";
+  if (/type|write|input|fill|paste|set_|edit|create|save/.test(n)) return "type";
+  if (/click|tap|press|scroll|swipe|open|launch|navigate|back|home/.test(n)) return "click";
+  return "read";
 }
-export { classifyTool };
 
 export const isDestructive = (scope: McpScope) => scope === "delete" || scope === "send";
 
-const clients = new Map<string, { client: McpClient }>();
+const clients = new Map<string, { client: McpClient; identity: string }>();
+const connectInFlight = new Map<string, Promise<McpClient>>();
+const connectGeneration = new Map<string, number>();
 let sdkPromise: Promise<unknown> | null = null;
 /** Preload MCP SDK chunk while user is still speaking — first call feels instant. */
 export function preloadMcpSdk(): void {
@@ -88,66 +98,112 @@ export async function warmMcp(server: McpServerConfig): Promise<McpToolInfo[] | 
 }
 
 async function connect(server: McpServerConfig): Promise<McpClient> {
+  const identity = JSON.stringify([server.url, server.token, server.headers, server.proxyUrl]);
   const existing = clients.get(server.id);
-  if (existing) return existing.client;
-  if (!server.url) throw new Error("Add the server address first.");
+  if (existing?.identity === identity) return existing.client;
+  // Duplicate taps / startup + Settings hydration share one attempt.
+  return singleFlight(connectInFlight, `${server.id}\n${identity}`, () =>
+    connectOnce(server, identity));
+}
+
+async function connectOnce(server: McpServerConfig, identity: string): Promise<McpClient> {
+  // Upsy + saved connectors are server-side: same-server endpoint,
+  // no client token ever. Localhost stays direct (server can't reach it).
+  const isUpsy = server.id === "upsy-mcp";
+  const isServerSide = isUpsy || Boolean(server.serverSide);
+  const existing = clients.get(server.id);
+  if (existing?.identity === identity) return existing.client;
+  if (existing) await disconnectMcp(server.id);
+  const generation = connectGeneration.get(server.id) ?? 0;
+  if (!server.url) throw new Error("Paste the connector link first.");
   let url: URL;
-  try { url = new URL(server.url); } catch { throw new Error("That address does not look right."); }
+  try {
+    url = isUpsy ? new URL(UPSY_MCP_URL, window.location.origin)
+      : isServerSide ? new URL(`/api/connector?id=${encodeURIComponent(server.id)}`, window.location.origin)
+      : new URL(server.url);
+  }
+  catch { throw new Error("That link does not look right."); }
   const isLocalhost = ["localhost", "127.0.0.1"].includes(url.hostname);
-  if (url.protocol !== "https:" && !isLocalhost) {
-    throw new Error("Hands servers need HTTPS (Tailscale gives you this free). Plain HTTP is blocked by the browser and unsafe.");
+  if (!isServerSide && url.protocol !== "https:" && !isLocalhost) {
+    throw new Error("Use a link starting with https:// for safety. Regular http:// links are blocked by the browser.");
   }
   const [{ Client }, { StreamableHTTPClientTransport }] = await Promise.all([
     import("@modelcontextprotocol/sdk/client/index.js"),
     import("@modelcontextprotocol/sdk/client/streamableHttp.js"),
   ]);
   const headers: Record<string, string> = {};
-  if (server.token) headers.Authorization = `Bearer ${server.token}`;
-  for (const line of (server.headers || "").split("\n")) {
+  if (!isServerSide && server.token) headers.Authorization = `Bearer ${server.token}`;
+  for (const line of (isServerSide ? "" : server.headers || "").split("\n")) {
     const i = line.indexOf(":");
     if (i > 0) headers[line.slice(0, i).trim()] = line.slice(i + 1).trim();
   }
   const attempt = async (target: URL, hdrs: Record<string, string>) => {
     const transport = new StreamableHTTPClientTransport(target, {
-      requestInit: Object.keys(hdrs).length ? { headers: hdrs } : undefined,
+      requestInit: isServerSide
+        ? { headers: hdrs, credentials: "same-origin" as const }
+        : Object.keys(hdrs).length ? { headers: hdrs } : undefined,
+      reconnectionOptions: {
+        maxReconnectionDelay: 5_000,
+        initialReconnectionDelay: 500,
+        reconnectionDelayGrowFactor: 1.5,
+        maxRetries: 2,
+      },
     });
     const client = new Client({ name: "starfall-pwa", version: "0.3.0" }, { capabilities: {} }) as unknown as McpClient;
-    await client.connect(transport); // initialize handshake + session handling by SDK
+    try {
+      // initialize handshake + session handling by SDK, on a short deadline.
+      await withTimeout(
+        client.connect(transport, { timeout: CONNECT_TIMEOUT_MS, maxTotalTimeout: CONNECT_TIMEOUT_MS }),
+        CONNECT_TIMEOUT_MS + 2_000,
+        "Connector",
+        () => { void transport.close().catch(() => undefined); },
+      );
+    } catch (err) {
+      await transport.close().catch(() => undefined);
+      throw err;
+    }
     return client;
   };
   const proxyTarget = () => server.proxyUrl
     ? new URL(`${server.proxyUrl.replace(/\/$/, "")}?target=${encodeURIComponent(url.toString())}`)
     : new URL(`/api/mcp?url=${encodeURIComponent(url.toString())}`, window.location.origin);
-  // Direct-first for speed; relay retry handles no-CORS servers.
-  const proxyFirst = Boolean(server.proxyUrl);
-  const routes: { target: URL; label: string }[] = proxyFirst
-    ? [{ target: proxyTarget(), label: "via Starfall proxy" }, { target: url, label: "direct" }]
-    : [{ target: url, label: "direct" }, { target: proxyTarget(), label: "via Starfall proxy" }];
+  // Relay first for remote servers (most send no CORS headers, so a direct
+  // attempt is a doomed preflight); direct second, localhost direct only.
+  const routes = isServerSide
+    ? [{ target: url, label: "server", hdrs: headers }]
+    : mcpRouteOrder(isLocalhost).map((route) => route === "proxy"
+      ? { target: proxyTarget(), label: "via Starfall proxy", hdrs: proxyHeaders(headers) }
+      : { target: url, label: "direct", hdrs: headers });
   let lastErr: unknown = null;
   for (const route of routes) {
     try {
-      const client = await attempt(route.target, headers);
+      const client = await attempt(route.target, route.hdrs);
+      if ((connectGeneration.get(server.id) ?? 0) !== generation) {
+        // Paused/disconnected while connecting: do not cache a live session.
+        await client.close().catch(() => undefined);
+        throw new Error("Connector paused.");
+      }
       server.route = route.label;
-      clients.set(server.id, { client });
+      clients.set(server.id, { client, identity });
       return client;
     } catch (err) {
       lastErr = err;
-      const msg = err instanceof Error ? err.message : String(err);
-      if (/401|403|unauthorized/i.test(msg) && route.label === "direct" && !proxyFirst) {
-        // Auth error is real, not CORS — but proxy may carry headers better; try it once.
-        continue;
-      }
+      // A real auth answer will be identical on the other route: fail fast
+      // with the sign-in message instead of burning a second deadline.
+      if (isAuthError(err)) break;
     }
   }
-  const msg = lastErr instanceof Error ? lastErr.message : String(lastErr);
-  if (/401|403|unauthorized/i.test(msg)) {
-    throw new Error("Server needs auth. Add a bearer token, custom headers, or use OAuth sign-in below.");
+  if (isAuthError(lastErr)) {
+    throw new Error(isUpsy
+      ? "Upsy sign-in expired. Tap Connect Upsy once."
+      : "This connector needs sign-in. Add an access code in More options, or use Sign in below.");
   }
-  throw new Error("Could not reach this MCP server direct or via Starfall proxy. Check the address, or allow this origin on the server.");
+  throw new Error("Could not reach this connector. Check the link and try again.");
 
 }
 
 export async function disconnectMcp(serverId: string): Promise<void> {
+  connectGeneration.set(serverId, (connectGeneration.get(serverId) ?? 0) + 1);
   const entry = clients.get(serverId);
   clients.delete(serverId);
   try { await entry?.client.close(); } catch { /* already gone */ }
@@ -156,20 +212,20 @@ export async function disconnectMcp(serverId: string): Promise<void> {
 /** Dynamic tools/list discovery via the official SDK. */
 export async function listMcpTools(server: McpServerConfig): Promise<McpToolInfo[]> {
   const client = await connect(server);
-  const listed = await client.listTools();
-  return listed.tools.map((tool) => {
-    const cls = classifyTool(tool.name, tool.annotations);
-    return {
-      name: tool.name,
-      description: tool.description ?? "",
-      inputSchema: (tool.inputSchema ?? {}) as Record<string, unknown>,
-      scope: cls.scope,
-      readOnly: cls.readOnly,
-      requiresConfirm: cls.requiresConfirm,
-      annotations: tool.annotations,
-      allowed: true,
-    };
-  });
+  const listed = await withTimeout(
+    client.listTools(undefined, { timeout: LIST_TIMEOUT_MS, maxTotalTimeout: LIST_TIMEOUT_MS }),
+    LIST_TIMEOUT_MS + 2_000,
+    "Connector",
+    () => { void disconnectMcp(server.id); },
+  );
+  return listed.tools.map((tool) => ({
+    name: tool.name,
+    description: tool.description ?? "",
+    inputSchema: (tool.inputSchema ?? {}) as Record<string, unknown>,
+    scope: inferScope(tool.name),
+    // Safe defaults: look + tap on; type/send/delete off until chosen.
+    allowed: ["read", "click"].includes(inferScope(tool.name)),
+  }));
 }
 
 /** Realtime tool call. Caller must run trust gate + Decision 2 first. */
@@ -177,32 +233,44 @@ export async function callMcpTool(
   server: McpServerConfig,
   toolName: string,
   args: Record<string, unknown>,
-  opts: { signal?: AbortSignal; retry?: boolean } = {},
 ): Promise<string> {
-  const attempt = async (): Promise<string> => {
+  try {
     const client = await connect(server);
-    // SDK RequestOptions.signal: aborting sends cancellation to the hand.
     const result = await client.callTool(
-      { name: toolName, arguments: args }, undefined, { signal: opts.signal });
+      { name: toolName, arguments: args }, undefined,
+      { timeout: CALL_TIMEOUT_MS, maxTotalTimeout: CALL_TIMEOUT_MS },
+    );
     const content = (result.content ?? []) as { type: string; text?: string }[];
     const text = content.filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n").trim();
-    if (result.isError) throw new Error(text || "Tool reported an error.");
+    if (result.isError) throw new Error(text || "That action reported an error.");
     return text || "Done.";
-  };
-  try {
-    return await attempt();
   } catch (err) {
-    // Never retry after cancel, and never blind-retry a mutating call:
-    // the first attempt may already have acted on the hand (double-send).
-    if (opts.signal?.aborted || opts.retry === false) throw err;
+    if (isAuthError(err)) {
+      throw new Error(server.id === "upsy-mcp"
+        ? "Upsy sign-in expired. Tap Connect Upsy once."
+        : "This connector needs sign-in. Add an access code in More options, or use Sign in below.");
+    }
+    if (err instanceof TimeoutError || /timed out|timeout/i.test(err instanceof Error ? err.message : "")) {
+      // The action may already have run: never retry a timed-out call.
+      throw new Error("That action took too long, so I stopped waiting. It may still finish on the connector.");
+    }
+    // One reconnect attempt — sessions die, connectors should recover quietly.
     await disconnectMcp(server.id);
-    return attempt();
+    const client = await connect(server);
+    const result = await client.callTool(
+      { name: toolName, arguments: args }, undefined,
+      { timeout: CALL_TIMEOUT_MS, maxTotalTimeout: CALL_TIMEOUT_MS },
+    );
+    const content = (result.content ?? []) as { type: string; text?: string }[];
+    const text = content.filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n").trim();
+    if (result.isError) throw new Error(text || (err instanceof Error ? err.message : "Action error"));
+    return text || "Done.";
   }
 }
 
 export const newMcpServer = (preset?: (typeof MCP_PRESETS)[number]): McpServerConfig => ({
   id: Math.random().toString(36).slice(2, 10),
-  name: preset?.name ?? "My MCP server",
+  name: preset?.name ?? "Custom connector",
   url: preset?.url ?? "",
   token: "",
   headers: "",
@@ -211,5 +279,5 @@ export const newMcpServer = (preset?: (typeof MCP_PRESETS)[number]): McpServerCo
   paused: false,
   status: "not-tested",
   tools: [],
-  note: preset?.note ?? "Any MCP server over HTTPS. It must allow this site (CORS) and check your pairing token.",
+  note: preset?.note ?? "Paste the connector link to connect.",
 });

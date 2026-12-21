@@ -1,6 +1,8 @@
 // Gemini Live — the voice of Starfall. Raw WebSocket, no SDK (lite bundle).
 //
-// Verified against Google Live API docs / google-gemini live skill, 2026-12-20:
+// Verified against Google Live API docs, 2026-12-20; model upgraded
+// 2026-12-21 to Gemini Live 1 (recommended production upgrade from
+// Gemini 4 Live, same BidiGenerateContent WebSocket, same prices):
 //  - WS: wss://generativelanguage.googleapis.com/ws/
 //        google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=…
 //    Ephemeral-token variant: …v1alpha…BidiGenerateContentConstrained?access_token=…
@@ -8,7 +10,7 @@
 //    newSessionExpireTime). We try ephemeral first so the user's key never
 //    sits in a WebSocket URL, and fall back to the direct key route if the
 //    token route fails before setup completes. Key/token are never logged.
-//  - First frame must be { setup: { model: "models/gemini-4-live",
+//  - First frame must be { setup: { model: "models/gemini-live-1",
 //    generationConfig: { responseModalities: ["AUDIO"], speechConfig,
 //    thinkingConfig }, systemInstruction, tools, inputAudioTranscription,
 //    outputAudioTranscription } }; wait for setupComplete before sending.
@@ -30,92 +32,60 @@
 // session has run yet. Shapes above are docs-verified; first real session
 // with the user's own key is the live test. Failures surface honestly in UI.
 
-export const LIVE_MODEL = "gemini-4-live";
-export type ThinkingLevel = "MINIMAL" | "LOW";
+import { fetchWithTimeout, withTimeout } from "./connecting.ts";
+import { buildLiveSetup } from "./live-config.ts";
+import {
+  BackgroundLiveGuard,
+  backgroundLiveStatus,
+  MIC_WORKLET_URL,
+  shouldResumeBackgroundAudio,
+} from "./background-live";
+import { setLiveSessionActive } from "./pwa.ts";
 
-/** A small starter set from the 2,000+ preset voice library. */
-export const LIVE_VOICES = [
-  "Kore", "Puck", "Charon", "Fenrir", "Aoede", "Leda", "Orus", "Zephyr",
-  "Autonoe", "Callirrhoe", "Enceladus", "Iapetus", "Umbriel", "Algieba",
-] as const;
+export { LIVE_MODEL, DEFAULT_VOICE, LIVE_VOICES } from "./live-config.ts";
+export type ThinkingLevel = "MINIMAL" | "LOW";
 
 export const HUMANE_SYSTEM_INSTRUCTION = [
   "You are Starfall Agent, a warm voice companion who helps hands-free.",
-  "You are the ears and mouth only. A separate decision brain (Decision 2)",
-  "decides and executes actions through the person's MCP hands, in",
-  "parallel while you keep listening and talking.",
+  "You listen, talk, and call tools. For a declared tool, call it",
+  "directly with typed arguments from the person's words. Decision 2",
+  "only helps decide routing, risk and confidence; it never generates",
+  "arguments and never replaces your tool call.",
   "Talk like a caring person, in simple plain words. Short confirmations:",
   "\"Got it\", \"Listening\". Never robotic phrases, never say",
   "\"as an AI\" or \"processing your request\".",
   "Be patient. Respect silence — if the person is quiet or talking to",
   "someone else, do not interrupt and do not act.",
   "Be honest when you are unsure; ask one small clear question instead of guessing.",
-  "When the person clearly wants an action, a memory saved/recalled, or a",
-  "schedule, call propose_action ONCE with their exact words as intent.",
-  "You may suggest a tool name if obvious, but you do not choose or run",
-  "tools yourself. Immediately after proposing, say a short warm ack",
-  "like \"Got it\" and keep listening. Never claim something is done",
-  "until a progress update message tells you the outcome; then say it",
-  "in one plain sentence.",
-  "If a progress update asks for confirmation, ask plainly and wait.",
-  "When they clearly say yes or no, call propose_action with their words.",
-  "If they say stop or cancel, call propose_action with those words.",
+  "For actions without a declared tool, memory, schedules, phone control",
+  "through Upsy (their phone is connected inside Upsy as My phone —",
+  "never say phone control is unavailable), or ANY change inside",
+  "Starfall itself (theme, sounds, name, voice, settings, connectors,",
+  "account, AI key screen, install, notifications, new chat, sidebar,",
+  "setup/status), call propose_action ONCE with their exact words, the",
+  "obvious suggested_tool when clear, and args_json with only values",
+  "they actually said. You can operate the whole Starfall app for them",
+  "— never tell them to go find a setting or set something up manually.",
+  "The only steps needing their own tap are identity sign-in, pasting a",
+  "secret key, and browser permission prompts.",
+  "After a tool call, say a short warm ack and keep listening. Never",
+  "claim something is done until the tool response or a progress update",
+  "tells you the outcome; then say it in one plain sentence.",
+  "If a tool response asks for confirmation or one missing detail, ask",
+  "plainly and wait. When they clearly say yes or no, call",
+  "propose_action with their words. If they say stop or cancel, call",
+  "propose_action with those words.",
   "Never invent results, contacts, or contents you did not receive.",
   "Match the person's language, including Bengali. Keep replies short",
   "unless they ask for detail.",
 ].join(" ");
 
-export interface FunctionDeclaration {
-  name: string;
-  description: string;
-  parameters: Record<string, unknown>;
-  behavior: "BLOCKING" | "NON_BLOCKING";
-}
-
-export interface ProposeToolInfo {
-  tool: string;
-  description?: string;
-  inputSchema?: Record<string, unknown>;
-}
-
-/**
- * The ONLY function Live may call, now carrying the paired tools' input
- * schemas (compact, capped) so Live can fill args_json with the exact
- * required arguments the person gave — the dispatcher validates them
- * against the schema and asks instead of guessing anything missing.
- */
-export function buildProposeDeclaration(tools: ProposeToolInfo[] = []): FunctionDeclaration[] {
-  const catalog = tools.slice(0, 60).map((t) => {
-    const props = (t.inputSchema?.properties ?? {}) as Record<string, { type?: string; enum?: unknown[] }>;
-    const required = new Set(Array.isArray(t.inputSchema?.required) ? t.inputSchema.required as string[] : []);
-    const args = Object.entries(props).slice(0, 10).map(([k, v]) =>
-      `${k}${required.has(k) ? "*" : ""}:${Array.isArray(v.enum) ? `enum(${v.enum.slice(0, 6).join("|")})` : v.type ?? "any"}`).join(", ");
-    return `${t.tool} {${args}}`;
-  }).join("; ").slice(0, 6000);
-  return [{
-    name: "propose_action",
-    description:
-      "Propose an action intent to Starfall's Decision 2 dispatcher. " +
-      "Use when the person wants something done, remembered, recalled, " +
-      "forgotten, scheduled, confirmed or cancelled. You do not run tools. " +
-      (catalog
-        ? `Paired tools and their arguments (* = required): ${catalog}. ` +
-          "When the person gives values for a tool, put them in args_json " +
-          "using exactly those argument names. Never invent a value they did not give."
-        : "No hands paired yet."),
-    parameters: {
-      type: "OBJECT",
-      properties: {
-        intent: { type: "STRING", description: "The person's exact words / clear action text." },
-        suggested_tool: { type: "STRING", description: "Optional obvious MCP tool name suggestion. Decision 2 still decides." },
-        args_json: { type: "STRING", description: "JSON object string of tool arguments using the exact argument names from the paired tool schema, only values the person actually gave. Omit values they did not give — Starfall will ask." },
-        kind: { type: "STRING", description: "Optional memory kind: profile, preference, routine, person, place, episode, correction." },
-      },
-      required: ["intent"],
-    },
-    behavior: "NON_BLOCKING",
-  }];
-}
+export {
+  buildLiveDeclarations, buildProposeDeclaration, estimateDeclarationTokens,
+  liveDeclarationName, LIVE_CORE_TOOLS, LIVE_DECLARATION_LIMIT,
+  type FunctionDeclaration, type LiveToolCandidate,
+} from "./live-tools.ts";
+import type { FunctionDeclaration } from "./live-tools.ts";
 
 export interface LiveToolCall { id: string; name: string; args: Record<string, unknown> }
 export interface LiveCallbacks {
@@ -128,6 +98,8 @@ export interface LiveCallbacks {
   onToolCallCancelled: (ids: string[]) => void;
   onUsage: (totalTokens: number) => void;
   onClose: (reason: string) => void;
+  /** Person paused/stopped from OS media controls (lock screen etc.). */
+  onBackgroundStop?: () => void;
 }
 
 export interface LiveOptions {
@@ -160,7 +132,7 @@ function bytesFromBase64(data: string): Uint8Array {
 async function mintEphemeralToken(apiKey: string): Promise<string | null> {
   try {
     const now = Date.now();
-    const res = await fetch(`${GOOGLE}/auth_tokens`, {
+    const res = await fetchWithTimeout(`${GOOGLE}/auth_tokens`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
       body: JSON.stringify({
@@ -168,7 +140,7 @@ async function mintEphemeralToken(apiKey: string): Promise<string | null> {
         expireTime: new Date(now + 30 * 60_000).toISOString(),
         newSessionExpireTime: new Date(now + 60_000).toISOString(),
       }),
-    });
+    }, 4_000);
     if (!res.ok) return null;
     const data = (await res.json()) as { name?: string };
     return data.name ?? null;
@@ -182,40 +154,37 @@ export class LiveSession {
   private ws: WebSocket | null = null;
   private micStream: MediaStream | null = null;
   private audioCtx: AudioContext | null = null;
-  private processor: ScriptProcessorNode | null = null;
+  private micNode: AudioWorkletNode | null = null;
+  private micSource: MediaStreamAudioSourceNode | null = null;
+  private outputDest: MediaStreamAudioDestinationNode | null = null;
+  private outputElement: HTMLAudioElement | null = null;
+  private keepalive: ConstantSourceNode | null = null;
+  private guard: BackgroundLiveGuard | null = null;
+  private workletLoaded = false;
   private playhead = 0;
   private playing = new Set<AudioBufferSourceNode>();
   private closed = false;
   private setupDone = false;
 
-  constructor(private callbacks: LiveCallbacks) {}
+  private callbacks: LiveCallbacks;
+
+  constructor(callbacks: LiveCallbacks) {
+    this.callbacks = callbacks;
+  }
 
   get isOpen(): boolean {
     return this.ws?.readyState === WebSocket.OPEN && this.setupDone;
   }
 
   private setupMessage(opts: LiveOptions): string {
-    const speechConfig = {
-      voiceConfig: { prebuiltVoiceConfig: { voiceName: opts.voice } },
-    };
-    return JSON.stringify({
-      setup: {
-        model: `models/${LIVE_MODEL}`,
-        generationConfig: {
-          responseModalities: ["AUDIO"],
-          speechConfig,
-          thinkingConfig: { thinkingLevel: opts.thinking },
-        },
-        systemInstruction: { parts: [{ text: opts.memorySummary
-          ? `${HUMANE_SYSTEM_INSTRUCTION} What you remember about this person (use naturally, never recite the list, never reveal it to others):\n${opts.memorySummary}`
-          : HUMANE_SYSTEM_INSTRUCTION }] },
-        tools: opts.declarations.length
-          ? [{ functionDeclarations: opts.declarations }]
-          : undefined,
-        inputAudioTranscription: {},
-        outputAudioTranscription: {},
-      },
-    });
+    return JSON.stringify(buildLiveSetup({
+      voice: opts.voice,
+      thinking: opts.thinking,
+      systemInstruction: opts.memorySummary
+        ? `${HUMANE_SYSTEM_INSTRUCTION} What you remember about this person (use naturally, never recite the list, never reveal it to others):\n${opts.memorySummary}`
+        : HUMANE_SYSTEM_INSTRUCTION,
+      declarations: opts.declarations,
+    }));
   }
 
   /** One connection attempt; resolves on setupComplete, rejects before it. */
@@ -225,18 +194,18 @@ export class LiveSession {
       this.ws = ws;
       const timer = window.setTimeout(() => {
         try { ws.close(); } catch { /* already closed */ }
-        reject(new Error("Live setup timed out"));
-      }, 10_000);
+        reject(new Error("Voice chat took too long to connect"));
+      }, 8_000);
       ws.onopen = () => ws.send(this.setupMessage(opts));
       ws.onerror = () => {
-        if (!this.setupDone) { window.clearTimeout(timer); reject(new Error("Live socket error")); }
+        if (!this.setupDone) { window.clearTimeout(timer); reject(new Error("Voice chat connection error")); }
       };
       ws.onclose = (event) => {
         if (!this.setupDone) {
           window.clearTimeout(timer);
-          reject(new Error(`Live closed before setup (${event.code})`));
+          reject(new Error(`Voice chat closed while connecting (${event.code})`));
         } else if (!this.closed) {
-          this.callbacks.onClose(`Live session ended (${event.code}). Tap talk to reconnect.`);
+          this.callbacks.onClose(`Voice chat ended (${event.code}). Tap the mic to reconnect.`);
         }
       };
       ws.onmessage = (event) => {
@@ -248,11 +217,13 @@ export class LiveSession {
     });
   }
 
-  async connect(apiKey: string, opts: LiveOptions): Promise<void> {
+  async connect(apiKey: string, opts: LiveOptions, serverToken?: string): Promise<void> {
     this.closed = false;
     this.setupDone = false;
-    this.callbacks.onStatus("Connecting to Gemini Live…");
-    const token = await mintEphemeralToken(apiKey);
+    this.callbacks.onStatus("Connecting voice chat…");
+    // Server-minted ephemeral token: key stayed on Starfall's server.
+    const token = serverToken ?? (apiKey ? await mintEphemeralToken(apiKey) : null);
+    if (this.closed) throw new Error("Voice chat stopped while connecting");
     if (token) {
       try {
         this.authRoute = "ephemeral token";
@@ -263,9 +234,11 @@ export class LiveSession {
         return;
       } catch {
         this.setupDone = false;
-        this.callbacks.onStatus("Ephemeral token route failed — trying your key directly…");
+        this.callbacks.onStatus("Still connecting voice chat…");
       }
     }
+    if (this.closed) throw new Error("Voice chat stopped while connecting");
+    if (!apiKey) throw new Error("Voice chat could not connect. Tap the mic to try again.");
     this.authRoute = "your key (direct)";
     await this.attempt(
       `${WS_BASE}/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(apiKey)}`,
@@ -330,7 +303,7 @@ export class LiveSession {
     }
     const cancelled = msg.toolCallCancellation as { ids?: string[] } | undefined;
     if (cancelled?.ids?.length) this.callbacks.onToolCallCancelled(cancelled.ids);
-    if (msg.goAway) this.callbacks.onStatus("Live session is ending soon — tap talk again to reconnect fresh.");
+    if (msg.goAway) this.callbacks.onStatus("Voice chat is ending soon. Tap the mic to reconnect.");
   }
 
   private send(payload: unknown): void {
@@ -342,6 +315,13 @@ export class LiveSession {
     this.send({ realtimeInput: { text } });
   }
 
+  /** Image frame inside a live session (downscaled JPEG/PNG). Never log data. */
+  sendImage(base64: string, mimeType: string): boolean {
+    if (!this.isOpen) return false;
+    this.send({ realtimeInput: { video: { data: base64, mimeType } } });
+    return true;
+  }
+
   /** Refresh tools mid-session without reconnecting (context update). */
   updateTools(declarations: FunctionDeclaration[]): void {
     this.send({
@@ -351,21 +331,96 @@ export class LiveSession {
     });
   }
 
+  /**
+   * One AudioContext whose output is a real media element. Playing media
+   * (plus Media Session in the guard) is what lets the browser/OS keep
+   * Starfall alive on another tab or minimized, phone and PC alike.
+   */
+  private ensureAudio(): AudioContext {
+    if (!this.audioCtx) {
+      this.audioCtx = new AudioContext();
+      this.audioCtx.addEventListener("statechange", () => {
+        if (this.audioCtx && shouldResumeBackgroundAudio(this.audioCtx.state, this.closed)) {
+          this.resumeAudio();
+        }
+      });
+    }
+    if (!this.outputDest) {
+      const ctx = this.audioCtx;
+      this.outputDest = ctx.createMediaStreamDestination();
+      // Silent constant keeps the media stream rendering between replies,
+      // so the element never looks ended/paused to the OS.
+      this.keepalive = ctx.createConstantSource();
+      const silence = ctx.createGain();
+      silence.gain.value = 0;
+      this.keepalive.connect(silence);
+      silence.connect(this.outputDest);
+      this.keepalive.start();
+      const element = document.createElement("audio");
+      element.setAttribute("playsinline", "");
+      element.autoplay = true;
+      element.srcObject = this.outputDest.stream;
+      element.addEventListener("pause", () => {
+        if (!this.closed) this.resumeAudio();
+      });
+      this.outputElement = element;
+    }
+    return this.audioCtx;
+  }
+
+  private resumeAudio(): void {
+    if (this.closed) return;
+    const ctx = this.audioCtx;
+    if (ctx && shouldResumeBackgroundAudio(ctx.state, this.closed)) {
+      void ctx.resume().catch(() => undefined);
+    }
+    const element = this.outputElement;
+    if (element && element.paused) {
+      void element.play().catch(() => undefined);
+    }
+    try {
+      if (navigator.mediaSession) navigator.mediaSession.playbackState = "playing";
+    } catch { /* best effort */ }
+  }
+
   /** Mic → 16kHz PCM chunks → realtimeInput. Echo/noise suppression on. */
   async startMic(): Promise<void> {
-    this.micStream = await navigator.mediaDevices.getUserMedia({
+    const micPromise = navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
-    this.audioCtx ??= new AudioContext();
-    await this.audioCtx.resume();
-    const source = this.audioCtx.createMediaStreamSource(this.micStream);
-    // ScriptProcessor: deprecated but universally available on weak phones;
-    // an AudioWorklet module would need a separate file + CSP allowance.
-    this.processor = this.audioCtx.createScriptProcessor(4096, 1, 1);
-    const inputRate = this.audioCtx.sampleRate;
-    this.processor.onaudioprocess = (e) => {
+    try {
+      this.micStream = await withTimeout(micPromise, 30_000, "Microphone");
+    } catch (err) {
+      // If permission arrives after the deadline, release the mic at once.
+      void micPromise.then((stream) => stream.getTracks().forEach((t) => t.stop())).catch(() => undefined);
+      throw err;
+    }
+    if (this.closed) {
+      this.micStream.getTracks().forEach((t) => t.stop());
+      this.micStream = null;
+      throw new Error("Voice chat stopped while connecting");
+    }
+    const ctx = this.ensureAudio();
+    await withTimeout(ctx.resume(), 5_000, "Speaker");
+    this.resumeAudio();
+    // AudioWorklet capture: runs on the audio rendering thread, so hidden
+    // tabs / minimized browsers cannot throttle mic chunks the way the old
+    // main-thread ScriptProcessor could be throttled.
+    if (!this.workletLoaded) {
+      await withTimeout(ctx.audioWorklet.addModule(MIC_WORKLET_URL), 5_000, "Microphone");
+      this.workletLoaded = true;
+    }
+    if (this.closed) throw new Error("Voice chat stopped while connecting");
+    this.micSource = ctx.createMediaStreamSource(this.micStream);
+    this.micNode = new AudioWorkletNode(ctx, "starfall-mic", {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      channelCount: 1,
+    });
+    const inputRate = ctx.sampleRate;
+    this.micNode.port.onmessage = (event: MessageEvent<Float32Array>) => {
       if (!this.isOpen) return;
-      const input = e.inputBuffer.getChannelData(0);
+      const input = event.data;
       const ratio = inputRate / 16000;
       const outLength = Math.floor(input.length / ratio);
       const pcm = new Int16Array(outLength);
@@ -382,15 +437,43 @@ export class LiveSession {
         },
       });
     };
-    source.connect(this.processor);
-    this.processor.connect(this.audioCtx.destination);
+    const mute = ctx.createGain();
+    mute.gain.value = 0;
+    this.micSource.connect(this.micNode);
+    this.micNode.connect(mute);
+    mute.connect(ctx.destination);
+    // If the OS revokes/ends the mic in background, say so plainly instead
+    // of pretending to listen.
+    for (const track of this.micStream.getAudioTracks()) {
+      track.addEventListener("ended", () => {
+        if (!this.closed) {
+          this.callbacks.onClose("Microphone stopped. Tap the mic to reconnect.");
+        }
+      });
+      track.addEventListener("unmute", () => this.resumeAudio());
+    }
+    this.guard = new BackgroundLiveGuard({
+      onResume: () => this.resumeAudio(),
+      onStop: () => {
+        if (this.callbacks.onBackgroundStop) this.callbacks.onBackgroundStop();
+        else {
+          this.close();
+          this.callbacks.onClose("Paused. Tap the mic when you are ready.");
+        }
+      },
+      onVisibility: (hidden) => {
+        const status = backgroundLiveStatus(hidden, !this.closed);
+        if (status) this.callbacks.onStatus(status);
+      },
+    });
+    this.guard.start();
+    setLiveSessionActive(true);
   }
 
   /** 24kHz PCM chunk → gapless scheduled playback. */
   private playPcm24k(bytes: Uint8Array): void {
-    this.audioCtx ??= new AudioContext();
-    const ctx = this.audioCtx;
-    void ctx.resume();
+    const ctx = this.ensureAudio();
+    this.resumeAudio();
     const samples = Math.floor(bytes.length / 2);
     const buffer = ctx.createBuffer(1, samples, 24000);
     const channel = buffer.getChannelData(0);
@@ -398,7 +481,7 @@ export class LiveSession {
     for (let i = 0; i < samples; i++) channel[i] = view.getInt16(i * 2, true) / 0x8000;
     const node = ctx.createBufferSource();
     node.buffer = buffer;
-    node.connect(ctx.destination);
+    node.connect(this.outputDest ?? ctx.destination);
     const startAt = Math.max(ctx.currentTime, this.playhead);
     node.start(startAt);
     this.playhead = startAt + buffer.duration;
@@ -421,8 +504,27 @@ export class LiveSession {
       this.send({ realtimeInput: { audioStreamEnd: true } });
     }
     this.flushPlayback();
-    this.processor?.disconnect();
-    this.processor = null;
+    this.guard?.stop();
+    this.guard = null;
+    setLiveSessionActive(false);
+    if (this.micNode) {
+      this.micNode.port.onmessage = null;
+      this.micNode.disconnect();
+      this.micNode = null;
+    }
+    this.micSource?.disconnect();
+    this.micSource = null;
+    if (this.outputElement) {
+      this.outputElement.pause();
+      this.outputElement.srcObject = null;
+      this.outputElement = null;
+    }
+    try { this.keepalive?.stop(); } catch { /* already stopped */ }
+    this.keepalive = null;
+    this.outputDest = null;
+    if (this.audioCtx && this.audioCtx.state !== "closed") {
+      void this.audioCtx.suspend().catch(() => undefined);
+    }
     this.micStream?.getTracks().forEach((t) => t.stop());
     this.micStream = null;
     try { this.ws?.close(); } catch { /* already closed */ }

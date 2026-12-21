@@ -1,33 +1,26 @@
-// Decision 2 dispatcher lane — the brain + hands, in parallel to voice.
+// Tool dispatcher lane — parallel to voice, ultra cost-efficient.
 //
-// Gemini 4 Live is ears + mouth only. When intent needs action, Live
-// emits ONE propose_action (intent in the person's words + args_json
-// filled from the tool schemas it was given). This lane runs async while
-// Live keeps listening/talking:
-//   intent → Decision 2 choice/noul/score over candidate actions
-//          (descriptions carry each tool's required args)
-//          → fill + validate args against inputSchema (ask, never guess)
-//          → act now / park pending confirm / ask for missing input / wait
-//          → executor calls MCP functions (pods, memory, scheduling)
-//          → progress events stream back for Live to speak briefly.
-// Safety, intentional on every lane (intent-core):
-//   - Only clearly read-only tools auto-run; unknown/mutating park a
-//     pending intent and a spoken yes executes it exactly once.
-//   - safeToProceed < 0.6 (cloud parity) or low Decision confidence
-//     parks pending too, even for read tools.
-//   - ask_confirm stores the pending intent — yes actually runs it,
-//     no/expiry clears it, double-yes cannot double-execute.
-//   - Cancel aborts the in-flight MCP call (AbortSignal), clears
-//     pending/queued, and ignores late results.
-// If Decision 2 is unavailable, intent is queued, nothing executes.
-// Demo mode is the one labelled exception: local matcher, read-only
-// auto-runs, mutating still confirms.
-import { decide, type DecideResponse } from "./gemini";
-import type { ToolCandidate } from "./gemini";
+// Contract (Shifat, 2026-12-22): Live 1 native function calling owns
+// tool name + typed arguments for declared core tools. Decision 2 only
+// helps decide routing/risk/confidence for ambiguous or risky intents
+// (its API is choice/noul/score classification — it cannot generate
+// arguments or call tools). Obvious safe calls skip Decision 2
+// entirely: no serial bottleneck, no wasted tokens. Every lane passes
+// the deterministic argument planner (src/tool-args.ts) and the
+// executor's permission/spoken-yes gate before MCP runs. Progress and
+// bounded results stream back for Live to speak briefly.
+import { decide, type DecideResponse } from "./gemini.ts";
+import type { ToolCandidate } from "./gemini.ts";
+import { APP_TOOL_DESCRIPTIONS } from "./app-tools.ts";
 import {
-  classifyTool, fillToolArgs, schemaSummary,
-  SAFE_TO_PROCEED_MIN, CONFIDENCE_MIN, PENDING_TTL_MS,
-} from "./intent-core";
+  compactToolResult, plainToolError, planToolArguments,
+  type ToolArgPlan,
+} from "./tool-args.ts";
+import { retrieveTools, scoreToolCard } from "./tool-index.ts";
+import { schemaSummary } from "./tool-args.ts";
+import {
+  findPhoneApp, isPhoneIntent, nestedDestructive, parseNestedTools, parseUpsyApps,
+} from "./upsy-apps.ts";
 
 export interface DispatchIntent {
   /** Person's words / action text. */
@@ -38,15 +31,17 @@ export interface DispatchIntent {
   kind?: string;
   source: "live" | "typed" | "demo" | "schedule" | "event";
   heardAt: number;
-  /** Standing pre-confirmation (trusted schedule routine). */
-  trusted?: boolean;
 }
 
-export interface DispatchCandidate extends ToolCandidate { destructive: boolean }
+export interface DispatchCandidate extends ToolCandidate {
+  destructive: boolean;
+  /** Tool lives inside a Upsy app; execution goes via app_call. */
+  nested?: { app: string; appName: string; via: string };
+}
 
 export type DispatchStage =
   | "heard" | "decided" | "tool_started" | "done" | "queued"
-  | "needs_confirm" | "needs_input" | "blocked" | "cancelled" | "waiting";
+  | "needs_confirm" | "blocked" | "cancelled" | "waiting";
 
 export interface DispatchEvent {
   stage: DispatchStage;
@@ -56,394 +51,285 @@ export interface DispatchEvent {
   speak?: string;
 }
 
-export interface ExecuteOpts { signal?: AbortSignal; confirmed?: boolean }
-
 export interface DispatchDeps {
-  apiKey: () => string | undefined;
+  /** May be async: a saved key still loading from the vault must be
+   *  awaited, never read as "no key" (that made Live ask for the key). */
+  apiKey: () => string | undefined | Promise<string | undefined>;
   candidates: () => DispatchCandidate[];
   contextText: () => string;
-  executeTool: (c: DispatchCandidate, args: Record<string, unknown>, why: string, opts?: ExecuteOpts) =>
+  executeTool: (c: DispatchCandidate, args: Record<string, unknown>, why: string) =>
     Promise<Record<string, unknown>>;
-  executeInternal: (action: string, intent: DispatchIntent, opts?: ExecuteOpts) =>
+  executeInternal: (action: string, intent: DispatchIntent) =>
     Promise<Record<string, unknown>>;
   onEvent: (e: DispatchEvent) => void;
   onCycles: () => void;
-  /** Injectable for tests; defaults to the real Decision 2 client. */
-  decideFn?: typeof decide;
-  now?: () => number;
 }
 
-/** A parked action waiting for the person's yes (or missing input). */
-export interface PendingIntent {
-  intent: DispatchIntent;
-  /** Chosen tool, when known. Absent = re-decide once on yes. */
-  candidate?: DispatchCandidate;
-  /** Chosen internal action, when known. */
-  internalAction?: string;
-  args: Record<string, unknown>;
-  missing: string[];
-  reason: string;
-  expiresAt: number;
-}
+// Full PWA catalog: memory/schedules + every settings/connector/account
+// control, so the LLM operates Starfall itself on demand (src/app-tools.ts).
+const INTERNAL: Record<string, string> = APP_TOOL_DESCRIPTIONS;
 
-const INTERNAL: Record<string, string> = {
-  internal_remember: "Save a durable fact to memory (remember that, my name is, I prefer)",
-  internal_recall: "Recall what Starfall remembers (what do you remember, do you remember)",
-  internal_forget: "Forget a remembered fact (forget that) — confirms first unless one clear match",
-  internal_forget_everything: "Forget ALL memories (destructive, needs spoken confirm)",
-  internal_schedule: "Create a time/day/date or event schedule or reminder",
-  internal_schedules_list: "List schedules and next runs",
-  internal_schedule_cancel: "Cancel or pause a schedule",
-  internal_confirm: "Person confirms the pending risky action (yes, go ahead)",
-  internal_cancel: "Person cancels the pending/current action (stop, cancel, never mind, no)",
-  ask_confirm: "Intent is real but risky or unclear — ask the person to confirm first",
-  wait: "Wait — not enough information yet, ask one small question or do nothing yet",
-  do_nothing: "No action intended — conversation only",
+const CORE_INTERNAL = [
+  "internal_confirm", "internal_cancel", "ask_confirm", "wait", "do_nothing",
+];
+
+const INTERNAL_REQUIRED: Record<string, string[]> = {
+  browser_open: ["url"], browser_screenshot: ["url"],
+  browser_click: ["target"], browser_type: ["target", "text"],
+  computer_read_file: ["path"], computer_delete: ["path"],
+  computer_write_file: ["path", "text"], computer_run: ["command"],
+  internal_run_code: ["code"], internal_connector_add: ["url"],
 };
 
-const YES_RE = /^(yes|yeah|yep|confirm|go ahead|do it|ok go|haan|ha)\b/i;
-const NO_RE = /^(no|nope|cancel|stop|never mind|don'?t|na)\b/i;
+/** Pseudo-schema for a built-in action, from its catalog description. */
+function internalSchema(action: string): Record<string, unknown> {
+  const desc = INTERNAL[action] ?? "";
+  const listed = desc.match(/\(args:\s*([^)]+)\)/)?.[1] ?? "";
+  const fields = listed.split(",").map((x) => x.trim().split(/\s+/)[0])
+    .filter((x) => /^[a-z_]+$/i.test(x));
+  for (const f of INTERNAL_REQUIRED[action] ?? []) {
+    if (!fields.includes(f)) fields.push(f);
+  }
+  const properties: Record<string, unknown> = {};
+  for (const f of fields) {
+    properties[f] = {
+      type: /^(enabled|open|start|paused|allow|allowed)$/.test(f)
+        ? "boolean" : "string",
+    };
+  }
+  return {
+    type: "object", properties,
+    required: INTERNAL_REQUIRED[action] ?? [],
+  };
+}
+
+function isInternalAction(action: string): boolean {
+  return action in INTERNAL
+    && !["ask_confirm", "wait", "do_nothing"].includes(action);
+}
+
+/** Obvious safe call: exact tool named by Live, planner-valid, not
+ *  destructive, and the words clearly match the tool's job. */
+function isObviousSafe(
+  intent: DispatchIntent,
+  candidate: DispatchCandidate,
+  plan: ToolArgPlan,
+): boolean {
+  if (candidate.destructive || !plan.ok) return false;
+  if (intent.suggestedTool !== candidate.tool) return false;
+  const t = intent.text.toLowerCase();
+  if (candidate.tool === "browser_navigate") {
+    return /\b(search|open|go to|visit|google|look up)\b/.test(t);
+  }
+  const toolWords = candidate.tool.split("_").filter((w) => w.length > 2);
+  return toolWords.some((w) => t.includes(w))
+    || /\b(search|find|list|show|read|check|open)\b/.test(t);
+}
 
 export class Dispatcher {
   private generation = 0;
   private writeChains = new Map<string, Promise<unknown>>();
   private queued: DispatchIntent[] = [];
-  private pending: PendingIntent | null = null;
-  private inFlight = new Set<AbortController>();
-  private confirming = false;
+  private nestedCache = new Map<string, { at: number; tools: DispatchCandidate[] }>();
+  private deps: DispatchDeps;
 
-  constructor(private deps: DispatchDeps) {}
+  constructor(deps: DispatchDeps) { this.deps = deps; }
 
   get queuedCount(): number { return this.queued.length; }
-  get pendingIntent(): PendingIntent | null {
-    if (this.pending && this.now() > this.pending.expiresAt) this.pending = null;
-    return this.pending;
-  }
-  private now(): number { return this.deps.now?.() ?? Date.now(); }
 
-  /** Voice interrupt / stop: abort in-flight, clear pending + queued. */
-  cancelAll(reason = "Cancelled — nothing else will run."): void {
+  /** Voice interrupt / stop: cancel queued + ignore in-flight results. */
+  cancelAll(reason = "Stopped — nothing else will run."): void {
     this.generation += 1;
     const had = this.queued.length;
     this.queued = [];
-    this.pending = null;
-    for (const c of this.inFlight) c.abort();
-    this.inFlight.clear();
     this.deps.onEvent({
       stage: "cancelled", latencyMs: 0,
-      message: `Dispatcher cancelled (${had} queued dropped, in-flight aborted). ${reason}`,
+      message: had ? `Stopped (${had} pending cancelled).` : reason,
       speak: "Okay, stopped.",
     });
-  }
-
-  /** Person said no to the parked action. */
-  rejectPending(): Record<string, unknown> {
-    const had = this.pendingIntent;
-    this.pending = null;
-    if (had) {
-      this.emit(had.intent, "cancelled", "Pending action rejected — nothing ran.", "Okay, I will not do that.");
-    }
-    return { result: had ? "Okay, cancelled." : "Nothing is waiting right now." };
-  }
-
-  /**
-   * Person said yes: execute the parked intent exactly once. The pending
-   * slot is cleared before execution, so a second yes finds nothing.
-   */
-  async confirmPending(): Promise<Record<string, unknown>> {
-    const pending = this.pending;
-    if (!pending) return { result: "Nothing is waiting for a yes right now." };
-    this.pending = null;
-    if (this.now() > pending.expiresAt) {
-      this.emit(pending.intent, "cancelled", "Pending confirm expired — nothing ran.",
-        "That waited too long, so I did not run it. Say it again if you still want it.");
-      return { result: "That confirm expired, so nothing ran. Say it again if you still want it." };
-    }
-    if (this.confirming) return { result: "Already working on that yes." };
-    this.confirming = true;
-    try {
-      if (pending.candidate) {
-        return await this.executeCandidate(pending.intent, pending.candidate, pending.args, true);
-      }
-      if (pending.internalAction) {
-        return await this.executeInternalAction(pending.intent, pending.internalAction, true);
-      }
-      // ask_confirm with no identifiable tool: re-decide once, confirmed.
-      return await this.run(pending.intent, true);
-    } finally {
-      this.confirming = false;
-    }
   }
 
   private emit(intent: DispatchIntent, stage: DispatchStage, message: string, speak?: string) {
     this.deps.onEvent({ stage, message, speak, latencyMs: Date.now() - intent.heardAt });
   }
 
-  private park(pending: Omit<PendingIntent, "expiresAt">): void {
-    this.pending = { ...pending, expiresAt: this.now() + PENDING_TTL_MS };
-  }
-
   /** Fire-and-forget from Live: returns instantly, work runs in parallel. */
   dispatch(intent: DispatchIntent): void {
     void this.run(intent).catch((err) => {
-      if ((err as { name?: string })?.name === "AbortError") return;
       this.emit(intent, "blocked",
-        `Dispatcher error: ${err instanceof Error ? err.message : "unknown"}`,
+        `Something went wrong: ${err instanceof Error ? err.message : "unknown"}`,
         "That hit a problem. Nothing else was touched.");
     });
   }
 
-  async run(intent: DispatchIntent, confirmed = false): Promise<Record<string, unknown>> {
-    // A plain yes/no answers the parked action directly — no re-deciding,
-    // no chance for the brain to pick something else with the person's yes.
-    const pending = this.pendingIntent;
-    if (pending && !confirmed) {
-      if (NO_RE.test(intent.text.trim())) return this.rejectPending();
-      if (YES_RE.test(intent.text.trim()) && !pending.missing.length) {
-        return this.confirmPending();
-      }
-      if (YES_RE.test(intent.text.trim()) && pending.missing.length) {
-        const ask = `I still need ${pending.missing.join(", ")} first — tell me that and I will do it.`;
-        this.emit(intent, "needs_input", ask, ask);
-        return { needs_input: true, missing: pending.missing, message: ask };
-      }
-      if (pending.missing.length && pending.candidate) {
-        // The reply is the missing value (e.g. the message text).
-        const filled = { ...pending.args };
-        for (const key of pending.missing) {
-          if (!(key in filled)) { filled[key] = intent.text.trim(); break; }
-        }
-        const check = fillToolArgs(pending.candidate.inputSchema, filled, intent.text);
-        this.pending = null;
-        if (!check.ok) {
-          this.park({ ...pending, args: check.args, missing: check.missing.length ? check.missing : pending.missing });
-          const ask = `I still need ${check.missing.join(", ") || "a valid value"} for ${pending.candidate.tool.replaceAll("_", " ")}.`;
-          this.emit(intent, "needs_input", ask, ask);
-          return { needs_input: true, missing: check.missing };
-        }
-        if (this.needsConfirm(pending.candidate, intent)) {
-          this.park({ intent: pending.intent, candidate: pending.candidate, args: check.args, missing: [], reason: "mutating tool" });
-          const ask = `Just to be safe: ${pending.intent.text} — should I go ahead?`;
-          this.emit(intent, "needs_confirm", `Confirm needed: ${pending.candidate.tool}`, ask);
-          return { needs_confirmation: true, message: ask };
-        }
-        return this.executeCandidate(pending.intent, pending.candidate, check.args, false);
-      }
+  /** One Decision 2 attempt over a ranked shortlist (cap = total candidates). */
+  private async decideOnce(
+    intent: DispatchIntent,
+    apiKey: string | undefined,
+    cap: number,
+    extra: DispatchCandidate[] = [],
+  ): Promise<{ verdict: DecideResponse; byId: Map<string, DispatchCandidate> }> {
+    const allTools = [...extra, ...this.deps.candidates()];
+    // Local compact index retrieval (zero model tokens): Decision 2
+    // sees only the relevant candidate cards, never all schemas.
+    const toolBudget = Math.max(4, Math.floor((cap - CORE_INTERNAL.length) * 0.6));
+    const retrieved = retrieveTools(
+      allTools, intent.text, toolBudget, intent.suggestedTool);
+    const rankedInternal = Object.entries(INTERNAL)
+      .filter(([id]) => !CORE_INTERNAL.includes(id))
+      .map(([id, desc], i) => ({
+        id, desc, i,
+        score: scoreToolCard({
+          tool: {
+            serverId: "starfall", serverName: "Starfall", tool: id,
+            description: desc, inputSchema: internalSchema(id),
+          },
+          card: desc,
+          haystack: `${id} ${desc}`.toLowerCase(),
+        }, intent.text, intent.suggestedTool),
+      }))
+      .sort((a, b) => b.score - a.score || a.i - b.i);
+    const descriptions: Record<string, string> = {};
+    for (const id of CORE_INTERNAL) descriptions[id] = INTERNAL[id];
+    const internalBudget = Math.max(0, cap - CORE_INTERNAL.length - retrieved.length);
+    for (const { id, desc } of rankedInternal.slice(0, internalBudget)) {
+      descriptions[id] = desc.slice(0, 140);
     }
-
-    const gen = this.generation;
-    this.emit(intent, "heard", `Heard intent: “${intent.text}” (${intent.source})`);
-    const tools = this.deps.candidates().slice(0, 200).map((c) => {
-      // Re-classify every time: stored tools may predate the scope fix.
-      const cls = classifyTool(c.tool, c.annotations);
-      return { ...c, scope: cls.scope, readOnly: cls.readOnly,
-        requiresConfirm: cls.requiresConfirm || c.requiresConfirm === true,
-        destructive: c.destructive || cls.requiresConfirm };
-    });
-    const descriptions: Record<string, string> = { ...INTERNAL };
     const byId = new Map<string, DispatchCandidate>();
-    tools.forEach((c, i) => {
+    retrieved.forEach(({ tool: c, card }, i) => {
       const id = `tool_${i}`;
       byId.set(id, c);
-      descriptions[id] =
-        `[${c.serverName}] ${c.tool.replaceAll("_", " ")} — ${c.description || c.tool}; ` +
-        `${schemaSummary(c.inputSchema)}` +
-        (c.requiresConfirm ? " (mutating: needs the person's yes)" : " (read-only)");
+      descriptions[id] = card;
     });
-    const candidateIds = Object.keys(descriptions);
-    const catalog = tools.map((c) =>
-      `${c.serverName}/${c.tool} ${schemaSummary(c.inputSchema)}${c.requiresConfirm ? " (confirm)" : ""}`).join(", ");
-    const controller = new AbortController();
-    this.inFlight.add(controller);
-    let verdict: DecideResponse;
-    try {
-      verdict = await (this.deps.decideFn ?? decide)({
-        candidates: candidateIds,
-        candidateDescriptions: descriptions,
-        contextText: `${this.deps.contextText()}\nAvailable MCP tools: ${catalog || "none paired"}.` +
-          (intent.suggestedTool ? `\nLive suggested tool: ${intent.suggestedTool} (suggestion only, you decide).` : "") +
-          (intent.args && Object.keys(intent.args).length
-            ? `\nLive filled args: ${JSON.stringify(intent.args).slice(0, 500)}` : ""),
-        state: {
-          gazeTarget: null, gazePoint: { x: 0.5, y: 0.5 }, dwellMs: 0, blink: "none",
-          mouth: { open: 0, smile: 0, speaking: false },
-          voice: { transcript: intent.text, isFinal: true, msSinceSpeechEnd: 0 },
-          screen: { openApp: "starfall-dispatcher", scrollMode: false, recentActions: [] },
-          trigger: `dispatch_${intent.source}`,
-        },
-      }, this.deps.apiKey(), controller.signal);
-    } finally {
-      this.inFlight.delete(controller);
-    }
+    const verdict = await decide({
+      candidates: Object.keys(descriptions),
+      candidateDescriptions: descriptions,
+      // Compact context only: candidate descriptions already carry the
+      // catalog + argument contracts; repeating them wastes tokens.
+      contextText: this.deps.contextText().slice(0, 1200) +
+        (intent.suggestedTool ? `\nLive suggested tool: ${intent.suggestedTool} (advice only).` : ""),
+      state: {
+        gazeTarget: null, gazePoint: { x: 0.5, y: 0.5 }, dwellMs: 0, blink: "none",
+        mouth: { open: 0, smile: 0, speaking: false },
+        voice: { transcript: intent.text, isFinal: true, msSinceSpeechEnd: 0 },
+        screen: { openApp: "starfall-dispatcher", scrollMode: false, recentActions: [] },
+        trigger: `dispatch_${intent.source}`,
+      },
+    }, apiKey);
     this.deps.onCycles();
-    if (gen !== this.generation || controller.signal.aborted) {
-      this.emit(intent, "cancelled", "Decision arrived after cancel — dropped.");
-      return { cancelled: true };
-    }
-    const action = verdict.action;
-    this.emit(intent, "decided",
-      `Decision 2 (${verdict.source}) chose ${action} · intent ${(verdict.intentNow * 100).toFixed(0)}% · safe ${(verdict.safeToProceed * 100).toFixed(0)}% · confidence ${(verdict.confidence * 100).toFixed(0)}% · urgency ${verdict.urgency}`);
-
-    // Decision 2 unavailable: queue, never guess-execute. Demo is the
-    // labelled exception (local matcher, safe only).
-    if (verdict.source !== "gemini-decision-2" && intent.source !== "demo") {
-      this.queued.push(intent);
-      this.emit(intent, "queued",
-        "Decision 2 unavailable — intent queued, nothing executed. Add/check your free key, then say it again.",
-        "I heard you, but my decision brain is offline, so I queued that and did not run anything.");
-      return { queued: true };
-    }
-    if (action === "do_nothing" || action === "wait") {
-      this.emit(intent, "waiting", `Decision 2: ${action} — no tool run.`,
-        action === "wait" ? "Tell me a little more and I will do it." : undefined);
-      return { waiting: true };
-    }
-    if (action === "internal_confirm") {
-      if (this.pendingIntent) return this.confirmPending();
-      // App-level pending (forget list / trust-gate bar) handles it.
-      return this.executeInternalAction(intent, action, confirmed);
-    }
-    if (action === "internal_cancel") {
-      this.pending = null;
-      return this.executeInternalAction(intent, action, confirmed);
-    }
-
-    // Safe/confidence gate — parity with the cloud lane (safe < 0.6).
-    const chosen = action.startsWith("tool_") ? byId.get(action) : undefined;
-    // Demo read-only and forget (its own confirm gate) are exempt from the
-    // safe gate; everything else matches the cloud lane exactly.
-    const gateExempt = (intent.source === "demo" && chosen?.readOnly)
-      || action === "internal_forget" || action === "internal_forget_everything";
-    const unsafe = !confirmed && !intent.trusted && !gateExempt && (
-      verdict.safeToProceed < SAFE_TO_PROCEED_MIN
-      || (verdict.source === "gemini-decision-2" && verdict.confidence < CONFIDENCE_MIN));
-
-    if (action === "ask_confirm" || unsafe) {
-      // Park what would have run, so yes executes it — not a dead end.
-      const candidate = action.startsWith("tool_")
-        ? byId.get(action)
-        : tools.find((c) => c.tool === intent.suggestedTool)
-          ?? byId.get(Object.entries(verdict.probabilities ?? {})
-            .filter(([id]) => id.startsWith("tool_"))
-            .sort((a, b) => b[1] - a[1])[0]?.[0] ?? "");
-      const internalAction = action.startsWith("internal_") ? action : undefined;
-      if (candidate) {
-        const filled = fillToolArgs(candidate.inputSchema, intent.args ?? {}, intent.text);
-        if (!filled.ok) return this.askForInput(intent, candidate, filled.args, filled.missing, filled.errors);
-        this.park({ intent, candidate, args: filled.args, missing: [],
-          reason: action === "ask_confirm" ? "Decision 2 asked to confirm" : "safe/confidence gate" });
-      } else {
-        this.park({ intent, internalAction, args: intent.args ?? {}, missing: [],
-          reason: action === "ask_confirm" ? "Decision 2 asked to confirm" : "safe/confidence gate" });
-      }
-      const ask = `Just to be safe: ${intent.text} — should I go ahead?`;
-      this.emit(intent, "needs_confirm",
-        `Confirm parked (${action}, safe ${(verdict.safeToProceed * 100).toFixed(0)}%, confidence ${(verdict.confidence * 100).toFixed(0)}%).`, ask);
-      return { needs_confirmation: true, message: ask };
-    }
-
-    if (action.startsWith("internal_")) {
-      return this.executeInternalAction(intent, action, confirmed);
-    }
-    const candidate = byId.get(action);
-    if (!candidate) {
-      this.emit(intent, "blocked", `Decision 2 chose unknown candidate ${action} — nothing ran.`,
-        "I could not match that to a hand yet. Pair a pod below and try again.");
-      return { error: "no candidate" };
-    }
-    const filled = fillToolArgs(candidate.inputSchema, intent.args ?? {}, intent.text);
-    if (!filled.ok) {
-      return this.askForInput(intent, candidate, filled.args, filled.missing, filled.errors);
-    }
-    if (!confirmed && this.needsConfirm(candidate, intent)) {
-      this.park({ intent, candidate, args: filled.args, missing: [], reason: "mutating tool" });
-      const ask = `Just to be safe: ${intent.text} — should I go ahead?`;
-      this.emit(intent, "needs_confirm",
-        `Confirm needed (mutating): ${candidate.serverName} ${candidate.tool}`, ask);
-      return { needs_confirmation: true, message: ask };
-    }
-    return this.executeCandidate(intent, candidate, filled.args, confirmed);
+    return { verdict, byId };
   }
 
-  private needsConfirm(candidate: DispatchCandidate, intent: DispatchIntent): boolean {
-    if (intent.trusted) return false; // standing pre-confirmation
-    const cls = classifyTool(candidate.tool, candidate.annotations);
-    return cls.requiresConfirm || candidate.requiresConfirm === true;
-  }
-
-  private askForInput(
-    intent: DispatchIntent, candidate: DispatchCandidate,
-    args: Record<string, unknown>, missing: string[], errors: string[],
-  ): Record<string, unknown> {
-    this.park({ intent, candidate, args, missing, reason: "missing required args" });
-    const need = missing.length ? missing.join(", ") : errors.join("; ");
-    const ask = `I need ${need} to ${candidate.tool.replaceAll("_", " ")}. Tell me and I will do it — I will not guess.`;
-    this.emit(intent, "needs_input",
-      `Missing/invalid args for ${candidate.tool}: ${need}. Nothing executed.`, ask);
-    return { needs_input: true, missing, errors, message: ask };
-  }
-
-  private async executeInternalAction(
-    intent: DispatchIntent, action: string, confirmed: boolean,
-  ): Promise<Record<string, unknown>> {
-    const gen = this.generation;
-    const controller = new AbortController();
-    this.inFlight.add(controller);
+  /** Expand Upsy nested phone tools (app_tools/app_call) into candidates.
+   *  Shifat's phone is connected inside Upsy as "My phone"; without this
+   *  Decision 2 only ever sees app_tools/app_call and cannot pick phone_*. */
+  private async expandNestedPhone(intent: DispatchIntent): Promise<DispatchCandidate[]> {
+    if (!isPhoneIntent(intent.text, intent.suggestedTool)) return [];
+    const all = this.deps.candidates();
+    const appTools = all.find((c) => c.tool === "app_tools");
+    const appCall = all.find((c) => c.tool === "app_call" && c.serverId === appTools?.serverId);
+    if (!appTools || !appCall) return [];
+    const cached = this.nestedCache.get(appTools.serverId);
+    if (cached && Date.now() - cached.at < 5 * 60_000) return cached.tools;
     try {
-      this.emit(intent, "tool_started", `Executor: ${action}`);
-      const result = await this.deps.executeInternal(action, intent,
-        { signal: controller.signal, confirmed });
-      if (gen !== this.generation || controller.signal.aborted) return { cancelled: true };
-      if (result.needs_confirmation) {
-        this.emit(intent, "needs_confirm", `${action}: ${String(result.message ?? "Confirm?")}`,
-          String(result.message ?? "Should I go ahead?"));
-        return result;
-      }
-      const msg = String(result.result ?? result.error ?? "Done.");
-      this.emit(intent, result.error ? "blocked" : "done", `${action}: ${msg}`, msg);
-      return result;
-    } finally {
-      this.inFlight.delete(controller);
-    }
+      const listed = await this.deps.executeTool(appTools, {}, intent.text);
+      const phone = findPhoneApp(parseUpsyApps(String(listed.result ?? "")));
+      if (!phone) return [];
+      const detailed = await this.deps.executeTool(appTools, { app: phone.id }, intent.text);
+      const tools = parseNestedTools(String(detailed.result ?? "")).map((t) => ({
+        serverId: appTools.serverId,
+        serverName: `${appTools.serverName} · ${phone.name}`,
+        tool: t.name,
+        description: t.description,
+        inputSchema: t.inputSchema,
+        destructive: nestedDestructive(t.name),
+        nested: { app: phone.id, appName: phone.name, via: "app_call" },
+      }));
+      if (tools.length) this.nestedCache.set(appTools.serverId, { at: Date.now(), tools });
+      return tools;
+    } catch { return []; }
   }
 
+  /** Plan + validate + execute one MCP candidate. Never calls the
+   *  connector with invalid arguments; clarifies instead. One bounded
+   *  repair retry if the connector still rejects the arguments. */
   private async executeCandidate(
-    intent: DispatchIntent, candidate: DispatchCandidate,
-    args: Record<string, unknown>, confirmed: boolean,
+    intent: DispatchIntent,
+    candidate: DispatchCandidate,
+    gen: number,
   ): Promise<Record<string, unknown>> {
+    const plan = planToolArguments({
+      tool: candidate.tool,
+      description: candidate.description,
+      inputSchema: candidate.inputSchema,
+      intent: intent.text,
+      provided: intent.args ?? {},
+    });
+    if (!plan.ok) {
+      const question = plan.question ?? "I need one more detail before I can do that.";
+      this.emit(intent, "waiting",
+        `Needs one detail for ${candidate.tool.replaceAll("_", " ")}: ${plan.missing.join(", ")}`,
+        question);
+      return { needs_clarification: true, missing: plan.missing, question };
+    }
+    const wrap = (args: Record<string, unknown>) => candidate.nested
+      ? { app: candidate.nested.app, tool: candidate.tool, arguments: args }
+      : args;
     const execute = async (): Promise<Record<string, unknown>> => {
-      const gen = this.generation;
-      const controller = new AbortController();
-      this.inFlight.add(controller);
-      try {
-        this.emit(intent, "tool_started",
-          `Executor calling MCP ${candidate.serverName} · ${candidate.tool} ${JSON.stringify(args).slice(0, 200)}`,
-          `Working on it — ${candidate.tool.replaceAll("_", " ")}.`);
-        const result = await this.deps.executeTool(candidate, args, intent.text,
-          { signal: controller.signal, confirmed });
-        if (gen !== this.generation || controller.signal.aborted) {
-          this.emit(intent, "cancelled", "Tool finished after cancel — result ignored.");
-          return { cancelled: true };
-        }
-        if (result.needs_confirmation) {
-          this.emit(intent, "needs_confirm",
-            `Confirm needed: ${candidate.serverName} ${candidate.tool}`,
-            String(result.message ?? "Should I go ahead?"));
-        } else if (result.error) {
-          this.emit(intent, "blocked", `${candidate.tool}: ${String(result.error)}`,
-            String(result.error));
-        } else {
-          this.emit(intent, "done",
-            `${candidate.serverName} · ${candidate.tool}: ${String(result.result ?? "Done.").slice(0, 300)}`,
-            "Done.");
-        }
-        return result;
-      } finally {
-        this.inFlight.delete(controller);
+      this.emit(intent, "tool_started",
+        `Running ${candidate.tool.replaceAll("_", " ")} on ${candidate.serverName}` +
+        (plan.summary ? ` (${plan.summary})` : ""),
+        `Working on it — ${candidate.tool.replaceAll("_", " ")}.`);
+      let result = await this.deps.executeTool(candidate, wrap(plan.args), intent.text);
+      if (gen !== this.generation) {
+        this.emit(intent, "cancelled", "Action was stopped before finishing.");
+        return { cancelled: true };
       }
+      // Bounded repair: connector rejected arguments -> re-derive from
+      // intent once and retry. Invalid-args means nothing ran, so this
+      // cannot duplicate a completed action.
+      if (result.error && !result.needs_confirmation) {
+        const classified = plainToolError(result.error);
+        const explicit = result.errorKind === "invalid-args";
+        if (explicit || classified.kind === "invalid-args") {
+          const repaired = planToolArguments({
+            tool: candidate.tool,
+            description: candidate.description,
+            inputSchema: candidate.inputSchema,
+            intent: intent.text,
+            provided: intent.args ?? {},
+            repair: true,
+          });
+          const changed = JSON.stringify(repaired.args) !== JSON.stringify(plan.args);
+          if (repaired.ok && (explicit || changed)) {
+            this.emit(intent, "waiting",
+              `Repairing ${candidate.tool.replaceAll("_", " ")} arguments and retrying once.`);
+            result = await this.deps.executeTool(candidate, wrap(repaired.args), intent.text);
+            if (gen !== this.generation) return { cancelled: true };
+          }
+        }
+      }
+      if (result.needs_confirmation) {
+        this.emit(intent, "needs_confirm",
+          `Waiting for your yes: ${candidate.tool.replaceAll("_", " ")} on ${candidate.serverName}`,
+          String(result.message ?? "Should I go ahead?").slice(0, 240));
+        return result;
+      }
+      if (result.error) {
+        const plain = plainToolError(result.error);
+        const alreadyPlain = /^(That|I could not|I did not|That connector|That action)/.test(String(result.error));
+        const message = alreadyPlain ? String(result.error) : plain.message;
+        this.emit(intent, "blocked",
+          `${candidate.tool.replaceAll("_", " ")}: ${message}`, message);
+        return { error: message, errorKind: plain.kind };
+      }
+      const summary = String(result.result ?? "Done.").slice(0, 300);
+      this.emit(intent, "done",
+        `${candidate.serverName} · ${candidate.tool.replaceAll("_", " ")}: ${summary}`,
+        "Done.");
+      return { ...result, result: String(result.result ?? "Done.").slice(0, 2000) };
     };
-    // Read-only tools run in parallel; mutating writes serialize per hand.
-    if (candidate.requiresConfirm || candidate.destructive) {
+    if (candidate.destructive) {
       const key = candidate.serverId;
       const prior = this.writeChains.get(key) ?? Promise.resolve();
       const next = prior.then(execute, execute);
@@ -451,5 +337,302 @@ export class Dispatcher {
       return next;
     }
     return execute();
+  }
+
+  /** Execute a built-in action with planner-enriched arguments. */
+  private async executeInternalPlanned(
+    intent: DispatchIntent,
+    action: string,
+    gen: number,
+  ): Promise<Record<string, unknown>> {
+    const plan = planToolArguments({
+      tool: action,
+      description: INTERNAL[action],
+      inputSchema: internalSchema(action),
+      intent: intent.text,
+      provided: intent.args ?? {},
+    });
+    if (!plan.ok) {
+      const question = plan.question ?? "I need one more detail before I can do that.";
+      this.emit(intent, "waiting",
+        `Needs one detail for ${action.replaceAll("_", " ")}: ${plan.missing.join(", ")}`,
+        question);
+      return { needs_clarification: true, missing: plan.missing, question };
+    }
+    const label = action.replace(/^internal_/, "").replaceAll("_", " ");
+    this.emit(intent, "tool_started", `Working on: ${label}`);
+    const result = await this.deps.executeInternal(action, {
+      ...intent,
+      args: { ...(intent.args ?? {}), ...plan.args },
+    });
+    if (gen !== this.generation) return { cancelled: true };
+    if (result.error) {
+      const plain = plainToolError(result.error);
+      const alreadyPlain = /^(That|I could not|I did not|Which|What|Who|When)/.test(String(result.error));
+      const message = alreadyPlain ? String(result.error).slice(0, 300) : plain.message;
+      this.emit(intent, "blocked", `${label}: ${message}`, message);
+      return { error: message, errorKind: plain.kind };
+    }
+    const msg = String(result.result ?? result.message ?? "Done.").slice(0, 1200);
+    this.emit(intent,
+      result.needs_confirmation ? "needs_confirm" : "done",
+      `${label}: ${msg.slice(0, 300)}`,
+      result.needs_confirmation ? msg.slice(0, 240) : msg.slice(0, 300));
+    return result;
+  }
+
+  /**
+   * Live 1 native function call: Live owns tool name + typed args.
+   * Obvious safe calls execute immediately (Decision 2 skipped);
+   * destructive calls still park for spoken yes in the executor, with
+   * Decision 2 advice running async only where risk warrants it.
+   * Returns a bounded result for Live's toolResponse.
+   */
+  async runLiveToolCall(
+    name: string,
+    args: Record<string, unknown>,
+    intentText: string,
+  ): Promise<Record<string, unknown>> {
+    const gen = this.generation;
+    const intent: DispatchIntent = {
+      text: intentText || name.replaceAll("_", " "),
+      suggestedTool: name,
+      args,
+      source: "live",
+      heardAt: Date.now(),
+    };
+    this.emit(intent, "heard", `Live called ${name.replaceAll("_", " ")}.`);
+    if (isInternalAction(name)) {
+      return compactToolResult(await this.executeInternalPlanned(intent, name, gen));
+    }
+    const candidates = this.deps.candidates();
+    const candidate = candidates.find((c) => c.tool === name)
+      ?? candidates.find((c) =>
+        `${c.serverId}__${c.tool}`.replace(/[^a-zA-Z0-9_]/g, "_") === name);
+    if (!candidate) {
+      const message = "That tool is not connected anymore. Nothing ran.";
+      this.emit(intent, "blocked", message, message);
+      return { status: "blocked", result: message };
+    }
+    intent.suggestedTool = candidate.tool;
+    if (candidate.destructive) {
+      // Advice async, never a serial bottleneck; spoken-yes gate in
+      // the executor is the hard stop either way.
+      void Promise.resolve(this.deps.apiKey())
+        .then((key) => this.decideOnce(intent, key, 16))
+        .then(({ verdict }) => {
+          if (gen === this.generation) {
+            this.emit(intent, "decided",
+              `Decision 2 advice: ${verdict.action} (confidence ${verdict.confidence.toFixed(2)}, safe ${verdict.safeToProceed.toFixed(2)}).`);
+          }
+        })
+        .catch(() => undefined);
+    }
+    const result = await this.executeCandidate(intent, candidate, gen);
+    if (result.needs_clarification) {
+      return { status: "needs_detail", question: result.question };
+    }
+    return compactToolResult(result);
+  }
+
+  /**
+   * Exact Starfall sequence, step 2: Decision 2 chooses the tool from
+   * the cloud-index shortlist (compact cards only). It does NOT execute
+   * and cannot generate arguments. The chosen schema is returned so it
+   * can be injected to Live, which then emits execute_chosen with typed
+   * arguments. Obvious safe named tools skip Decision 2 (cost).
+   */
+  async chooseTool(intent: DispatchIntent): Promise<{
+    tool: string;
+    serverName: string;
+    schema: string;
+    destructive: boolean;
+    decisionUsed: boolean;
+    confidence?: number;
+  } | { clarify: string }> {
+    const candidates = this.deps.candidates();
+    if (intent.suggestedTool) {
+      const candidate = candidates.find((c) => c.tool === intent.suggestedTool);
+      if (candidate && !candidate.destructive) {
+        const plan = planToolArguments({
+          tool: candidate.tool, description: candidate.description,
+          inputSchema: candidate.inputSchema, intent: intent.text,
+          provided: intent.args ?? {},
+        });
+        if (isObviousSafe(intent, candidate, plan)) {
+          return {
+            tool: candidate.tool, serverName: candidate.serverName,
+            schema: schemaSummary(candidate.inputSchema, candidate.tool),
+            destructive: false, decisionUsed: false,
+          };
+        }
+      }
+      if (isInternalAction(intent.suggestedTool)) {
+        return {
+          tool: intent.suggestedTool, serverName: "Starfall",
+          schema: schemaSummary(internalSchema(intent.suggestedTool), intent.suggestedTool),
+          destructive: false, decisionUsed: false,
+        };
+      }
+    }
+    const apiKey = await this.deps.apiKey();
+    const nested = await this.expandNestedPhone(intent);
+    const { verdict, byId } = await this.decideOnce(intent, apiKey, 32, nested);
+    if (verdict.source !== "gemini-decision-2" && intent.source !== "demo") {
+      return { clarify: "I could not decide that safely just now. Could you say it a little more clearly?" };
+    }
+    const action = verdict.action;
+    if (action === "internal_clarify" || action === "internal_none" || verdict.intentNow < 0.35) {
+      return { clarify: "Could you tell me a little more about what you would like me to do?" };
+    }
+    const candidate = byId.get(action);
+    if (candidate) {
+      return {
+        tool: candidate.tool, serverName: candidate.serverName,
+        schema: schemaSummary(candidate.inputSchema, candidate.tool),
+        destructive: candidate.destructive, decisionUsed: true,
+        confidence: verdict.confidence,
+      };
+    }
+    if (isInternalAction(action)) {
+      return {
+        tool: action, serverName: "Starfall",
+        schema: schemaSummary(internalSchema(action), action),
+        destructive: false, decisionUsed: true, confidence: verdict.confidence,
+      };
+    }
+    return { clarify: "Could you tell me a little more about what you would like me to do?" };
+  }
+
+  async run(intent: DispatchIntent): Promise<Record<string, unknown>> {
+    const gen = this.generation;
+    this.emit(intent, "heard", `Heard: “${intent.text}”`);
+    // Deterministic fast path: obvious safe intent with a named tool
+    // and planner-valid arguments skips Decision 2 entirely (tokens,
+    // latency, free-tier quota). Ambiguous/risky intents still get
+    // Decision 2 routing/risk advice below.
+    if (intent.suggestedTool && intent.source !== "demo") {
+      const candidate = this.deps.candidates()
+        .find((c) => c.tool === intent.suggestedTool);
+      if (candidate) {
+        const plan = planToolArguments({
+          tool: candidate.tool,
+          description: candidate.description,
+          inputSchema: candidate.inputSchema,
+          intent: intent.text,
+          provided: intent.args ?? {},
+        });
+        if (isObviousSafe(intent, candidate, plan)) {
+          this.emit(intent, "decided",
+            `Obvious safe call: ${candidate.tool.replaceAll("_", " ")} (Decision 2 skipped).`);
+          return this.executeCandidate(intent, candidate, gen);
+        }
+      }
+      const safeInternal = [
+        "internal_navigate", "internal_status", "internal_help",
+        "internal_theme", "internal_sounds", "internal_name",
+        "internal_voice", "internal_thinking", "internal_connectors_list",
+        "internal_account_status", "internal_key_status", "internal_activity",
+        "browser_open", "browser_read", "computer_list_files",
+      ];
+      if (safeInternal.includes(intent.suggestedTool)) {
+        return this.executeInternalPlanned(intent, intent.suggestedTool, gen);
+      }
+    }
+    const apiKey = await this.deps.apiKey();
+    const nested = await this.expandNestedPhone(intent);
+    if (nested.length) {
+      this.emit(intent, "waiting",
+        `Found ${nested.length} phone tools inside Upsy — deciding in parallel.`);
+    }
+    let { verdict, byId } = await this.decideOnce(intent, apiKey, 32, nested);
+    // A key exists but the Decisions call failed: retry smaller, then
+    // minimal. Deterministic failures (403 access, 404 model, 429 quota)
+    // skip retries — repeating them only delays the plain answer/rescue.
+    // Never blame the key.
+    const deterministic = [403, 404, 429].includes(verdict.failure?.status ?? 0);
+    if (verdict.source !== "gemini-decision-2" && verdict.failure?.kind === "api"
+      && intent.source !== "demo" && !deterministic) {
+      this.emit(intent, "waiting",
+        `Decision 2 call failed (${verdict.failure.message}); retrying with a smaller shortlist.`);
+      ({ verdict, byId } = await this.decideOnce(intent, apiKey, 16, nested));
+      if (verdict.source !== "gemini-decision-2" && verdict.failure?.kind === "api"
+        && ![403, 404, 429].includes(verdict.failure.status ?? 0)) {
+        ({ verdict, byId } = await this.decideOnce(intent, apiKey, 8, nested));
+      }
+    }
+    if (gen !== this.generation) {
+      this.emit(intent, "cancelled", "Action was stopped before finishing.");
+      return { cancelled: true };
+    }
+    const action = verdict.action;
+    const plannedLabel = byId.get(action)?.tool.replaceAll("_", " ")
+      ?? action.replace(/^internal_/, "").replaceAll("_", " ");
+
+    // Decision 2 unavailable: never guess-execute. Demo is the labelled
+    // exception (local matcher, safe only). Only a genuinely missing key
+    // may ask for one; an API failure is said plainly as a brain problem.
+    if (verdict.source !== "gemini-decision-2" && intent.source !== "demo") {
+      if (verdict.failure?.kind === "no-key") {
+        this.queued.push(intent);
+        this.emit(intent, "queued",
+          "Needs your AI key to decide safely — nothing ran yet.",
+          "I heard you, but I need your AI key to decide safely, so I did not run anything yet.");
+        return { queued: true };
+      }
+      // Read-only rescue (screenshot 2026-12-21 21:42): a vague phone
+      // request ("use Upsy and use my phone") must not dead-end when
+      // the Decisions API is unreachable. phone_status only — never a
+      // guessed tap/type/send. Destructive verbs get no rescue.
+      const statusTool = nested.find((c) => c.tool === "phone_status" && !c.destructive);
+      const riskyVerb = /\b(send|reply|type|delete|remove|pay|buy|post|submit|tap|click|swipe|open|call|message)\b/i
+        .test(intent.text);
+      if (statusTool && !riskyVerb && gen === this.generation) {
+        this.emit(intent, "tool_started",
+          `Decision 2 failed (${verdict.failure?.message ?? "unknown"}); checking phone status read-only via Upsy.`,
+          "My decision brain is unreachable, so I checked your phone read-only through Upsy.");
+        const result = await this.deps.executeTool(statusTool,
+          { app: statusTool.nested!.app, tool: "phone_status", arguments: {} }, intent.text);
+        if (gen !== this.generation) return { cancelled: true };
+        const summary = String(result.result ?? result.error ?? "Phone answered.").slice(0, 300);
+        this.emit(intent, result.error ? "blocked" : "done",
+          `Phone status via Upsy: ${summary} (Decision 2 error: ${verdict.failure?.message ?? "unknown"})`,
+          result.error
+            ? (/paused/i.test(summary)
+              ? "Phone control is paused on your phone. Unpause it there, then tell me again."
+              : "I could not reach your phone either. Nothing was changed.")
+            : "Your phone is connected through Upsy. Tell me what to do on it.");
+        return result.error ? { error: String(result.error) } : { result: summary, rescued: true };
+      }
+      const quota = verdict.failure?.status === 429;
+      this.emit(intent, "blocked",
+        `Decision 2 failed (${verdict.failure?.message ?? "unknown"}) — nothing ran. Your AI key is saved; this is not a key problem.`,
+        quota
+          ? "My decision brain hit its free limit for now, so nothing ran yet. Please try again in a little while."
+          : "I heard you, but my decision brain hit a problem, so nothing ran yet. Please say it once more.");
+      return { error: "decision-2-failed" };
+    }
+    this.emit(intent, "decided",
+      `Decision 2 advice: ${plannedLabel} (confidence ${verdict.confidence.toFixed(2)}, safe ${verdict.safeToProceed.toFixed(2)}).`);
+    if (action === "do_nothing" || action === "wait") {
+      this.emit(intent, "waiting", action === "wait" ? "Waiting for more details." : "No action needed.",
+        action === "wait" ? "Tell me a little more and I will do it." : undefined);
+      return { waiting: true };
+    }
+    if (action === "ask_confirm") {
+      this.emit(intent, "needs_confirm", "Waiting for your yes before acting.",
+        `Just to be safe: ${intent.text} — should I go ahead?`);
+      return { needs_confirmation: true };
+    }
+    if (isInternalAction(action)) {
+      return this.executeInternalPlanned(intent, action, gen);
+    }
+    const candidate = byId.get(action);
+    if (!candidate) {
+      this.emit(intent, "blocked", "No matching connector found — nothing ran.",
+        "I could not match that to a connector yet. Connect one in Settings and try again.");
+      return { error: "no candidate" };
+    }
+    return this.executeCandidate(intent, candidate, gen);
   }
 }

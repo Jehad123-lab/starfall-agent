@@ -1,17 +1,21 @@
-// Starfall memory — portable & persistent, local-first.
+// Starfall memory — portable & persistent, ON by default.
 //
-// Default home is this device only: records are encrypted at rest in
-// IndexedDB with the same WebCrypto vault as the BYOK key (AES-GCM,
-// non-extractable wrapping key). No Starfall server ever stores memory.
-// Portable two ways, both user-controlled:
+// Every GitHub account is auto-provisioned a cloud vault on login:
+// persistent memory + 24/7 scheduling default ON, opt-out toggles.
+// Account memory is AES-GCM encrypted at rest in Vercel Blob with a
+// server key (not end-to-end — the server syncs devices and runs
+// schedules; UI says so plainly). This device keeps an encrypted
+// IndexedDB cache for instant/offline recall. Portable extras:
 //   1. Export / import one JSON file (download / upload in the UI).
-//   2. Optional sync through the user's own MCP memory server (any MCP with memory tools) — paired like other hands,
-//      read/write scopes separate, pause/revoke in the Hands card.
+//   2. Optional sync code = extra end-to-end encrypted copy.
+//   3. Optional sync through the user's own MCP memory server.
 // Secrets are refused at the door: keys, tokens, passwords, codes and
-// card-like numbers are never saved as memories. Session transcripts are
-// not stored; only durable facts and approved summaries are.
+// card-like numbers are never saved as memories. The chat thread itself
+// persists per account in the same Vercel vault (src/thread.ts).
 import { loadSecret, saveSecret, removeSecret } from "./byok";
+import { winsOver } from "./auto-sync";
 import type { McpServerConfig, McpToolInfo } from "./mcp";
+import { mergeThreadMessages, sanitizeThread, type ThreadMessage } from "./thread";
 
 export type MemoryKind =
   | "profile" | "preference" | "routine" | "person" | "place" | "episode" | "correction";
@@ -44,8 +48,13 @@ export interface MemoryRecord {
 export interface MemorySettings {
   enabled: boolean;
   autoSave: boolean;
-  /** Vercel cloud memory (encrypted ciphertext in his Vercel Blob). */
+  /** Cloud persistent memory. ON by default (account vault / sync code). */
   cloudEnabled: boolean;
+  /** Explicit opt-outs, so migration/default-on never overrides a choice. */
+  cloudMemoryExplicitOff: boolean;
+  scheduling24ExplicitOff: boolean;
+  /** Defaults migration marker (default-on era). */
+  defaultsV2: boolean;
   pendingSync: boolean;
   schedulesPaused: boolean;
   /** Optional MCP memory server sync (separate from Vercel cloud). */
@@ -53,7 +62,7 @@ export interface MemorySettings {
   syncRead: boolean;
   syncWrite: boolean;
   lastSyncAt: number | null;
-  /** 24/7 cloud automation opt-in (Vercel executor + push). */
+  /** 24/7 scheduling/automation. ON by default; opt-out toggle. */
   cloud24: boolean;
   /** Opt-in: BYOK key encrypted in cloud vault for Decision 2 server dispatch. */
   cloudKeyVault: boolean;
@@ -62,14 +71,17 @@ export interface MemorySettings {
 export const DEFAULT_MEMORY_SETTINGS: MemorySettings = {
   enabled: true,
   autoSave: true,
-  cloudEnabled: false,
+  cloudEnabled: true,
+  cloudMemoryExplicitOff: false,
+  scheduling24ExplicitOff: false,
+  defaultsV2: true,
   pendingSync: false,
   schedulesPaused: false,
   syncServerId: "",
   syncRead: false,
   syncWrite: false,
   lastSyncAt: null,
-  cloud24: false,
+  cloud24: true,
   cloudKeyVault: false,
 };
 
@@ -172,7 +184,18 @@ export async function loadMemory(): Promise<MemoryState> {
           .filter(isSchedule).slice(0, 200);
       }
       if (parsed.settings && typeof parsed.settings === "object") {
-        state.settings = { ...DEFAULT_MEMORY_SETTINGS, ...parsed.settings };
+        const saved = parsed.settings as Partial<MemorySettings>;
+        state.settings = { ...DEFAULT_MEMORY_SETTINGS, ...saved };
+        if (!saved.defaultsV2) {
+          // Default-on migration: cloud memory + 24/7 scheduling turn ON
+          // for existing users. Memory enabled/schedulesPaused keep their
+          // saved values — false/true there was already an explicit choice
+          // under the old defaults. New toggles record explicit opt-outs.
+          state.settings.cloudEnabled = true;
+          state.settings.cloud24 = true;
+          state.settings.defaultsV2 = true;
+          state.schedules = state.schedules.map((s) => ({ ...s, cloud: s.cloud !== false }));
+        }
       }
     }
   } catch { /* corrupted memory starts fresh, never crashes the voice loop */ }
@@ -276,7 +299,7 @@ export function mergeRecords(local: MemoryRecord[], remote: MemoryRecord[]): Mem
   const byId = new Map<string, MemoryRecord>();
   for (const r of [...local, ...remote]) {
     const existing = byId.get(r.id);
-    if (!existing || r.updatedAt >= existing.updatedAt) byId.set(r.id, r);
+    if (!existing || winsOver(r, existing)) byId.set(r.id, r);
   }
   return [...byId.values()]
     .sort((a, b) => b.updatedAt - a.updatedAt)
@@ -291,9 +314,7 @@ export function recallMemories(all: MemoryRecord[], query: string, limit = 6): M
   const scored = records.map((r) => {
     const hay = `${r.kind} ${r.text}`.toLowerCase();
     let score = words.filter((w) => hay.includes(w)).length;
-    // Bonus only on a real word hit — otherwise "forget that" matched
-    // every profile/preference record and bulk-deleted them.
-    if (score > 0 && (r.kind === "profile" || r.kind === "preference")) score += 0.25;
+    if (r.kind === "profile" || r.kind === "preference") score += 0.25;
     return { r, score };
   }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
   return scored.slice(0, limit).map((x) => x.r);
@@ -328,11 +349,18 @@ export function exportMemory(state: MemoryState): string {
     version: 1,
     exportedAt: new Date().toISOString(),
     records: visibleRecords(state.records),
+    schedules: state.schedules.filter((s) => !s.deleted),
+    settings: {
+      memoryEnabled: state.settings.enabled,
+      cloudMemory: state.settings.cloudEnabled,
+      scheduling24: state.settings.cloud24,
+      schedulesPaused: state.settings.schedulesPaused,
+    },
   }, null, 2);
 }
 
 export async function importMemory(json: string): Promise<{ state: MemoryState; added: number; skipped: number }> {
-  const parsed = JSON.parse(json) as { app?: string; records?: unknown[] };
+  const parsed = JSON.parse(json) as { app?: string; records?: unknown[]; schedules?: unknown[] };
   if (!parsed || !Array.isArray(parsed.records)) {
     throw new Error("That file does not look like a Starfall memory export.");
   }
@@ -355,7 +383,13 @@ export async function importMemory(json: string): Promise<{ state: MemoryState; 
     });
     added++;
   }
-  const next = { ...state, records: [...incoming, ...state.records].slice(0, MAX_RECORDS) };
+  const incomingSchedules = (parsed.schedules ?? []).filter(isSchedule)
+    .map((s) => ({ ...s, cloud: s.cloud !== false }));
+  const next = {
+    ...state,
+    records: [...incoming, ...state.records].slice(0, MAX_RECORDS),
+    schedules: mergeSchedules(state.schedules, incomingSchedules),
+  };
   await persist(next);
   return { state: next, added, skipped };
 }
@@ -541,9 +575,9 @@ export async function syncCloudMemory(
     remote = (parsed.records ?? []).filter(isRecord);
     remoteSchedules = (parsed.schedules ?? []).filter(isSchedule);
   } else if (getRes.status === 401) {
-    throw new Error("That sync code does not match this cloud memory. Check the code and try again.");
+    throw new Error("That code does not match your saved cloud copy. Check the code and try again.");
   } else if (getRes.status !== 404) {
-    throw new Error(`Cloud memory answered HTTP ${getRes.status}. Your local memory is safe.`);
+    throw new Error(`Could not reach cloud memory (${getRes.status}). Everything on this device is safe.`);
   }
   const merged = mergeRecords(state.records, remote);
   const mergedSchedules = mergeSchedules(state.schedules, remoteSchedules);
@@ -560,13 +594,13 @@ export async function syncCloudMemory(
     headers: { ...headers, "Content-Type": "application/json" },
     body: JSON.stringify({ iv: b64(iv), ciphertext: b64(new Uint8Array(cipher)) }),
   });
-  if (!putRes.ok) throw new Error(`Cloud save answered HTTP ${putRes.status}. Your local memory is safe.`);
+  if (!putRes.ok) throw new Error(`Could not save to cloud memory (${putRes.status}). Everything on this device is safe.`);
   const next: MemoryState = {
     records: merged,
     schedules: mergedSchedules,
     messages: mergedMessages,
     settings: {
-      ...state.settings, cloudEnabled: true, pendingSync: false, lastSyncAt: Date.now(),
+      ...state.settings, cloudEnabled: true, cloudMemoryExplicitOff: false, pendingSync: false, lastSyncAt: Date.now(),
     },
   };
   await persist(next);
@@ -574,7 +608,7 @@ export async function syncCloudMemory(
     state: next,
     pulled: remote.filter((r) => !r.deleted).length,
     pushed: true,
-    message: "Memory synced with your Vercel cloud, encrypted.",
+    message: "Memory synced safely.",
   };
 }
 
@@ -585,14 +619,14 @@ export async function deleteCloudMemory(secret: string, opts: { github?: boolean
   const res = await fetch(endpoint, {
     method: "DELETE", headers: { "x-starfall-auth": auth }, credentials: "same-origin",
   });
-  if (!res.ok && res.status !== 404) throw new Error(`Cloud delete answered HTTP ${res.status}.`);
+  if (!res.ok && res.status !== 404) throw new Error(`Could not delete cloud copy (${res.status}).`);
 }
 
 export function mergeSchedules(local: ScheduleRecord[], remote: ScheduleRecord[]): ScheduleRecord[] {
   const byId = new Map<string, ScheduleRecord>();
   for (const r of [...local, ...remote]) {
     const existing = byId.get(r.id);
-    if (!existing || r.updatedAt >= existing.updatedAt) byId.set(r.id, r);
+    if (!existing || winsOver(r, existing)) byId.set(r.id, r);
   }
   return [...byId.values()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 200);
 }
@@ -613,4 +647,111 @@ export async function automationIdentity(
     endpoint: github ? "/api/automation?mode=github" : `/api/automation?vault=${vault}`,
     headers: { "x-starfall-auth": auth },
   };
+}
+
+/* ---- GitHub account vault sync (default-on, no sync code needed) ---- */
+
+/** Connector config as synced through the account vault (encrypted at rest). */
+export type SyncedConnector = Omit<McpServerConfig, "status"> & {
+  updatedAt: number;
+  deleted?: boolean;
+};
+
+/** Last-write-wins per connector; tombstones stop deleted ones returning. */
+export function mergeConnectors(
+  local: SyncedConnector[], remote: SyncedConnector[],
+): SyncedConnector[] {
+  const byId = new Map<string, SyncedConnector>();
+  for (const c of [...local, ...remote]) {
+    if (!c || typeof c.id !== "string") continue;
+    const existing = byId.get(c.id);
+    if (!existing || winsOver(c, existing)) byId.set(c.id, c);
+  }
+  return [...byId.values()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 50);
+}
+
+export interface AccountSyncResult {
+  state: MemoryState;
+  pulled: number;
+  connectors: SyncedConnector[];
+  /** Merged persistent chat thread for this account. */
+  thread: ThreadMessage[];
+  message: string;
+}
+
+/**
+ * Sync with the auto-provisioned GitHub account vault: pull → merge
+ * (last-write-wins, tombstones included) → push. Server settings win
+ * for explicit opt-outs made on another device; local explicit opt-out
+ * is pushed up. Account memory is server-side encrypted at rest.
+ */
+export async function syncAccountMemory(
+  localConnectors: SyncedConnector[] = [], localThread: ThreadMessage[] = [],
+  toolIndex?: { updatedAt: number; cards: unknown[] },
+): Promise<AccountSyncResult> {
+  const state = await loadMemory();
+  const getRes = await fetch("/api/account", { credentials: "same-origin" });
+  if (getRes.status === 401) throw new Error("Sign in to sync your memory.");
+  if (!getRes.ok) throw new Error(`Could not load your synced memory (${getRes.status}). Everything on this device is safe.`);
+  const data = (await getRes.json()) as {
+    settings: { memoryEnabled: boolean; scheduling24Enabled: boolean; schedulesPaused: boolean; timezone: string };
+    records: unknown[]; schedules: unknown[]; messages: PendingMessage[];
+    connectors?: SyncedConnector[]; thread?: unknown;
+  };
+  const remote = (data.records ?? []).filter(isRecord);
+  const remoteSchedules = (data.schedules ?? []).filter(isSchedule)
+    .map((s) => ({ ...s, cloud: s.cloud !== false }));
+  const merged = mergeRecords(state.records, remote);
+  const mergedSchedules = mergeSchedules(
+    state.schedules.map((s) => ({ ...s, cloud: s.cloud !== false })), remoteSchedules);
+  const mergedMessages = [...state.messages, ...(data.messages ?? [])]
+    .filter((m, i, all) => m && typeof m.text === "string" && all.findIndex((x) => x.id === m.id) === i)
+    .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50);
+  const mergedConnectors = mergeConnectors(
+    localConnectors, Array.isArray(data.connectors) ? data.connectors : []);
+  const mergedThread = mergeThreadMessages(localThread, sanitizeThread(data.thread));
+  // Explicit opt-out anywhere wins; otherwise defaults stay ON.
+  const memoryEnabled = state.settings.enabled && data.settings.memoryEnabled !== false;
+  const scheduling24 = state.settings.cloud24 && data.settings.scheduling24Enabled !== false;
+  const settings: MemorySettings = {
+    ...state.settings,
+    enabled: memoryEnabled,
+    cloudEnabled: state.settings.cloudEnabled && !state.settings.cloudMemoryExplicitOff,
+    cloud24: scheduling24,
+    scheduling24ExplicitOff: !scheduling24,
+    schedulesPaused: state.settings.schedulesPaused || Boolean(data.settings.schedulesPaused),
+    pendingSync: false, lastSyncAt: Date.now(), defaultsV2: true,
+  };
+  const putRes = await fetch("/api/account", {
+    method: "PUT", credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      settings: {
+        memoryEnabled: settings.enabled,
+        scheduling24Enabled: settings.cloud24,
+        schedulesPaused: settings.schedulesPaused,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Dhaka",
+        quietStart: "21:30", quietEnd: "06:30",
+      },
+      records: merged, schedules: mergedSchedules, messages: mergedMessages,
+      connectors: mergedConnectors, thread: mergedThread,
+      ...(toolIndex ? { toolIndex } : {}),
+    }),
+  });
+  if (!putRes.ok) throw new Error(`Could not save your synced memory (${putRes.status}). Everything on this device is safe.`);
+  const next: MemoryState = {
+    records: merged, schedules: mergedSchedules, messages: mergedMessages, settings,
+  };
+  await persist(next);
+  return {
+    state: next, pulled: remote.filter((r) => !r.deleted).length,
+    connectors: mergedConnectors, thread: mergedThread,
+    message: "Memory synced.",
+  };
+}
+
+/** Delete all cloud account data (memory vault + automation profile). */
+export async function deleteAccountData(): Promise<void> {
+  const res = await fetch("/api/account", { method: "DELETE", credentials: "same-origin" });
+  if (!res.ok) throw new Error(`Could not delete account data (${res.status}).`);
 }

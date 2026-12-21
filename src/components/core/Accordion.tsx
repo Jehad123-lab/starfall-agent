@@ -1,0 +1,116 @@
+/**
+ * Cloned from Shade-DS components/Core/Accordion.tsx, MIT, Shifat Masud
+ *
+ * STARFALL ADAPTATION NOTE (imports only, component code exact):
+ * - Plus icon: phosphor-react -> @phosphor-icons/react (same icon set).
+ * - useTheme: ../../Theme.tsx -> ./sub-components/theme-shim (exact Theme.tsx
+ *   tokens via src/theme.ts, reactive light/dark, same shape as Button clone).
+ * - playSound: exact Shade-DS services/soundService.ts at ../../services/soundService.
+ * STARFALL OVERRIDE (Shifat 2026-12-21): body animation is height only —
+ * no opacity fade, no blur, no masked y-slide, no layout FLIP (all read as
+ * blur/fade on weak phones). Blur/fade is page-transition only.
+ * Connector rows keep their rich settings-row header (name/status/chevron) and
+ * reuse this component's exact masked-slide animation via AccordionBody in
+ * App.tsx; this component is the canonical Shade-DS accordion for title rows.
+ */
+import React, { useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Plus } from '@phosphor-icons/react/dist/csr/Plus';
+import { useTheme } from './sub-components/theme-shim';
+import { playSound } from '../../services/soundService';
+import { easeOutBack, easeInBack, accordionOpenTransition, accordionCloseTransition } from '../../motion';
+
+interface AccordionProps {
+  title: string;
+  children: React.ReactNode;
+  defaultOpen?: boolean;
+}
+
+const Accordion: React.FC<AccordionProps> = ({ title, children, defaultOpen = false }) => {
+  const { theme } = useTheme();
+  const [isOpen, setIsOpen] = useState(defaultOpen);
+  const [isHovered, setIsHovered] = useState(false);
+
+  const containerStyle: React.CSSProperties = {
+    marginBottom: theme.space['Space.S'],
+    borderRadius: theme.radius['Radius.M'],
+    width: '100%',
+  };
+
+  const headerStyle: React.CSSProperties = {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: `${theme.space['Space.M']} ${theme.space['Space.L']}`,
+    cursor: 'pointer',
+    userSelect: 'none',
+    backgroundColor: 'transparent',
+    transition: `background-color ${theme.time['Time.2x']} ease, color ${theme.time['Time.2x']} ease`,
+    borderRadius: theme.radius['Radius.M'],
+  };
+
+  const titleStyle: React.CSSProperties = {
+    ...theme.Type.Readable.Label.S,
+    color: isHovered || isOpen ? theme.Color.Base.Content[1] : theme.Color.Base.Content[2],
+    textTransform: 'uppercase',
+    letterSpacing: '0.08em',
+    fontWeight: 600,
+    transition: `color ${theme.time['Time.2x']} ease`,
+  };
+
+  const contentWrapperStyle: React.CSSProperties = {
+    padding: theme.space['Space.M'],
+    margin: `0 ${theme.space['Space.L']} ${theme.space['Space.S']} ${theme.space['Space.L']}`,
+  };
+
+  return (
+    <div style={containerStyle}>
+      <div 
+        style={headerStyle} 
+        onClick={() => {
+          playSound('tick');
+          setIsOpen(!isOpen);
+        }}
+        onPointerEnter={(e) => {
+          if (e.pointerType !== 'touch') {
+            playSound('whisper', 0.4);
+          }
+          setIsHovered(true);
+        }}
+        onPointerLeave={() => setIsHovered(false)}
+      >
+        <span style={titleStyle}>{title}</span>
+        <motion.div
+          layout="position"
+          initial={false}
+          animate={{ 
+            rotate: isOpen ? 45 : 0,
+            scale: isHovered ? 1.1 : 1,
+            color: isOpen ? theme.Color.Base.Content[1] : theme.Color.Base.Content[3]
+          }}
+          transition={{ duration: parseInt(isOpen ? theme.time['Time.3x'] : theme.time['Time.2x']) / 1000, ease: isOpen ? easeOutBack : easeInBack }}
+        >
+          <Plus size={parseInt(theme.space['Space.L'])} weight="bold" />
+        </motion.div>
+      </div>
+      <AnimatePresence initial={false}>
+        {isOpen && (
+          /* Height only: content is fully opaque and static; the clip grows. */
+          <motion.div
+            key="content"
+            initial={{ height: 0 }}
+            animate={{ height: 'auto', transition: accordionOpenTransition }}
+            exit={{ height: 0, transition: accordionCloseTransition }}
+            style={{ overflow: 'hidden' }}
+          >
+            <div style={contentWrapperStyle}>
+              {children}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+};
+
+export default Accordion;

@@ -1,12 +1,12 @@
 // Starfall scheduling — time/day/date + event triggers, humane and honest.
 //
-// Execution reality (said plainly in UI):
-//  - PWA open/installed: local timers run schedules, notifications speak.
-//  - PWA closed: browsers cannot run voice actions; Vercel Cron checks
-//    the encrypted cloud store daily (Hobby limit) but cannot decrypt or
-//    execute schedules — execution waits for the device. No fake background.
-// Schedules live in the same encrypted memory state (local cache +
-// Vercel cloud ciphertext), so they are portable across devices.
+// Execution reality (said plainly in UI): 24/7 scheduling is ON by
+// default for every GitHub account. The Vercel executor runs due
+// time/date + event schedules every ~5 minutes even when the PWA/phone
+// is closed and pushes a notification; a closed browser cannot speak.
+// Local timers also run while open. Quiet hours 21:30–06:30, risky
+// steps confirm, pause-all anytime. Schedules sync through the
+// account vault, so they are portable across devices.
 import { deviceId, type ScheduleRecord } from "./memory";
 
 export const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -177,6 +177,7 @@ export function makeSchedule(parsed: ParsedSchedule): ScheduleRecord {
     createdAt: now,
     updatedAt: now,
     deviceId: deviceId(),
+    cloud: true,
   };
   base.nextRunAt = computeNextRun(base);
   return base;
@@ -208,6 +209,7 @@ export function makeEventSchedule(input: {
     createdAt: now,
     updatedAt: now,
     deviceId: deviceId(),
+    cloud: true,
   };
 }
 

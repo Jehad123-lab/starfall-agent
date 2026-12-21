@@ -1,7 +1,34 @@
 // PWA plumbing: service worker, install prompt, wake lock.
+import { browserStorages, loadPendingOAuth, shouldDeferSwReload } from "./oauth-pending";
+
+let liveSessionActive = false;
+
+/** A deploy must never reload the page out from under a listening session. */
+export function setLiveSessionActive(active: boolean): void {
+  liveSessionActive = active;
+}
+
 export function registerServiceWorker(onUpdate: () => void): void {
   if (!("serviceWorker" in navigator) || import.meta.env.DEV) return;
+  let reloading = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    // Never reload mid sign-in: the OAuth code is single-use and its exchange
+    // may be in flight. Navigation is network-first, so the next open still
+    // gets the new bundle.
+    let hasPending = false;
+    try { hasPending = Boolean(loadPendingOAuth(browserStorages(), Date.now())); } catch { hasPending = false; }
+    if (liveSessionActive) return;
+    if (shouldDeferSwReload(window.location.search, hasPending)) return;
+    // New deploy took control: reload once so nobody stays on a stale bundle.
+    if (reloading || sessionStorage.getItem("starfall-sw-reloaded")) return;
+    reloading = true;
+    sessionStorage.setItem("starfall-sw-reloaded", "1");
+    window.location.reload();
+  });
   navigator.serviceWorker.register("/sw.js").then((reg) => {
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") void reg.update().catch(() => {});
+      });
       reg.addEventListener("updatefound", () => {
         const worker = reg.installing;
         worker?.addEventListener("statechange", () => {
