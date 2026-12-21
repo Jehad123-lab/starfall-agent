@@ -34,6 +34,13 @@
 
 import { fetchWithTimeout, withTimeout } from "./connecting";
 import { buildLiveSetup } from "./live-config";
+import {
+  BackgroundLiveGuard,
+  backgroundLiveStatus,
+  micWorkletSource,
+  shouldResumeBackgroundAudio,
+} from "./background-live";
+import { setLiveSessionActive } from "./pwa";
 
 export { LIVE_MODEL, DEFAULT_VOICE, LIVE_VOICES } from "./live-config";
 export type ThinkingLevel = "MINIMAL" | "LOW";
@@ -119,6 +126,8 @@ export interface LiveCallbacks {
   onToolCallCancelled: (ids: string[]) => void;
   onUsage: (totalTokens: number) => void;
   onClose: (reason: string) => void;
+  /** Person paused/stopped from OS media controls (lock screen etc.). */
+  onBackgroundStop?: () => void;
 }
 
 export interface LiveOptions {
@@ -173,7 +182,13 @@ export class LiveSession {
   private ws: WebSocket | null = null;
   private micStream: MediaStream | null = null;
   private audioCtx: AudioContext | null = null;
-  private processor: ScriptProcessorNode | null = null;
+  private micNode: AudioWorkletNode | null = null;
+  private micSource: MediaStreamAudioSourceNode | null = null;
+  private outputDest: MediaStreamAudioDestinationNode | null = null;
+  private outputElement: HTMLAudioElement | null = null;
+  private keepalive: ConstantSourceNode | null = null;
+  private guard: BackgroundLiveGuard | null = null;
+  private workletUrl: string | null = null;
   private playhead = 0;
   private playing = new Set<AudioBufferSourceNode>();
   private closed = false;
@@ -338,6 +353,58 @@ export class LiveSession {
     });
   }
 
+  /**
+   * One AudioContext whose output is a real media element. Playing media
+   * (plus Media Session in the guard) is what lets the browser/OS keep
+   * Starfall alive on another tab or minimized, phone and PC alike.
+   */
+  private ensureAudio(): AudioContext {
+    if (!this.audioCtx) {
+      this.audioCtx = new AudioContext();
+      this.audioCtx.addEventListener("statechange", () => {
+        if (this.audioCtx && shouldResumeBackgroundAudio(this.audioCtx.state, this.closed)) {
+          this.resumeAudio();
+        }
+      });
+    }
+    if (!this.outputDest) {
+      const ctx = this.audioCtx;
+      this.outputDest = ctx.createMediaStreamDestination();
+      // Silent constant keeps the media stream rendering between replies,
+      // so the element never looks ended/paused to the OS.
+      this.keepalive = ctx.createConstantSource();
+      const silence = ctx.createGain();
+      silence.gain.value = 0;
+      this.keepalive.connect(silence);
+      silence.connect(this.outputDest);
+      this.keepalive.start();
+      const element = document.createElement("audio");
+      element.setAttribute("playsinline", "");
+      element.autoplay = true;
+      element.srcObject = this.outputDest.stream;
+      element.addEventListener("pause", () => {
+        if (!this.closed) this.resumeAudio();
+      });
+      this.outputElement = element;
+    }
+    return this.audioCtx;
+  }
+
+  private resumeAudio(): void {
+    if (this.closed) return;
+    const ctx = this.audioCtx;
+    if (ctx && shouldResumeBackgroundAudio(ctx.state, this.closed)) {
+      void ctx.resume().catch(() => undefined);
+    }
+    const element = this.outputElement;
+    if (element && element.paused) {
+      void element.play().catch(() => undefined);
+    }
+    try {
+      if (navigator.mediaSession) navigator.mediaSession.playbackState = "playing";
+    } catch { /* best effort */ }
+  }
+
   /** Mic → 16kHz PCM chunks → realtimeInput. Echo/noise suppression on. */
   async startMic(): Promise<void> {
     const micPromise = navigator.mediaDevices.getUserMedia({
@@ -355,16 +422,29 @@ export class LiveSession {
       this.micStream = null;
       throw new Error("Voice chat stopped while connecting");
     }
-    this.audioCtx ??= new AudioContext();
-    await withTimeout(this.audioCtx.resume(), 5_000, "Speaker");
-    const source = this.audioCtx.createMediaStreamSource(this.micStream);
-    // ScriptProcessor: deprecated but universally available on weak phones;
-    // an AudioWorklet module would need a separate file + CSP allowance.
-    this.processor = this.audioCtx.createScriptProcessor(4096, 1, 1);
-    const inputRate = this.audioCtx.sampleRate;
-    this.processor.onaudioprocess = (e) => {
+    const ctx = this.ensureAudio();
+    await withTimeout(ctx.resume(), 5_000, "Speaker");
+    this.resumeAudio();
+    // AudioWorklet capture: runs on the audio rendering thread, so hidden
+    // tabs / minimized browsers cannot throttle mic chunks the way the old
+    // main-thread ScriptProcessor could be throttled.
+    if (!this.workletUrl) {
+      this.workletUrl = URL.createObjectURL(
+        new Blob([micWorkletSource()], { type: "application/javascript" }),
+      );
+      await withTimeout(ctx.audioWorklet.addModule(this.workletUrl), 5_000, "Microphone");
+    }
+    if (this.closed) throw new Error("Voice chat stopped while connecting");
+    this.micSource = ctx.createMediaStreamSource(this.micStream);
+    this.micNode = new AudioWorkletNode(ctx, "starfall-mic", {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      channelCount: 1,
+    });
+    const inputRate = ctx.sampleRate;
+    this.micNode.port.onmessage = (event: MessageEvent<Float32Array>) => {
       if (!this.isOpen) return;
-      const input = e.inputBuffer.getChannelData(0);
+      const input = event.data;
       const ratio = inputRate / 16000;
       const outLength = Math.floor(input.length / ratio);
       const pcm = new Int16Array(outLength);
@@ -381,15 +461,43 @@ export class LiveSession {
         },
       });
     };
-    source.connect(this.processor);
-    this.processor.connect(this.audioCtx.destination);
+    const mute = ctx.createGain();
+    mute.gain.value = 0;
+    this.micSource.connect(this.micNode);
+    this.micNode.connect(mute);
+    mute.connect(ctx.destination);
+    // If the OS revokes/ends the mic in background, say so plainly instead
+    // of pretending to listen.
+    for (const track of this.micStream.getAudioTracks()) {
+      track.addEventListener("ended", () => {
+        if (!this.closed) {
+          this.callbacks.onClose("Microphone stopped. Tap the mic to reconnect.");
+        }
+      });
+      track.addEventListener("unmute", () => this.resumeAudio());
+    }
+    this.guard = new BackgroundLiveGuard({
+      onResume: () => this.resumeAudio(),
+      onStop: () => {
+        if (this.callbacks.onBackgroundStop) this.callbacks.onBackgroundStop();
+        else {
+          this.close();
+          this.callbacks.onClose("Paused. Tap the mic when you are ready.");
+        }
+      },
+      onVisibility: (hidden) => {
+        const status = backgroundLiveStatus(hidden, !this.closed);
+        if (status) this.callbacks.onStatus(status);
+      },
+    });
+    this.guard.start();
+    setLiveSessionActive(true);
   }
 
   /** 24kHz PCM chunk → gapless scheduled playback. */
   private playPcm24k(bytes: Uint8Array): void {
-    this.audioCtx ??= new AudioContext();
-    const ctx = this.audioCtx;
-    void ctx.resume();
+    const ctx = this.ensureAudio();
+    this.resumeAudio();
     const samples = Math.floor(bytes.length / 2);
     const buffer = ctx.createBuffer(1, samples, 24000);
     const channel = buffer.getChannelData(0);
@@ -397,7 +505,7 @@ export class LiveSession {
     for (let i = 0; i < samples; i++) channel[i] = view.getInt16(i * 2, true) / 0x8000;
     const node = ctx.createBufferSource();
     node.buffer = buffer;
-    node.connect(ctx.destination);
+    node.connect(this.outputDest ?? ctx.destination);
     const startAt = Math.max(ctx.currentTime, this.playhead);
     node.start(startAt);
     this.playhead = startAt + buffer.duration;
@@ -420,8 +528,27 @@ export class LiveSession {
       this.send({ realtimeInput: { audioStreamEnd: true } });
     }
     this.flushPlayback();
-    this.processor?.disconnect();
-    this.processor = null;
+    this.guard?.stop();
+    this.guard = null;
+    setLiveSessionActive(false);
+    if (this.micNode) {
+      this.micNode.port.onmessage = null;
+      this.micNode.disconnect();
+      this.micNode = null;
+    }
+    this.micSource?.disconnect();
+    this.micSource = null;
+    if (this.outputElement) {
+      this.outputElement.pause();
+      this.outputElement.srcObject = null;
+      this.outputElement = null;
+    }
+    try { this.keepalive?.stop(); } catch { /* already stopped */ }
+    this.keepalive = null;
+    this.outputDest = null;
+    if (this.audioCtx && this.audioCtx.state !== "closed") {
+      void this.audioCtx.suspend().catch(() => undefined);
+    }
     this.micStream?.getTracks().forEach((t) => t.stop());
     this.micStream = null;
     try { this.ws?.close(); } catch { /* already closed */ }

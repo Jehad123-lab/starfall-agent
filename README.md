@@ -123,6 +123,12 @@ fields → say it / tap example (1); sign in + sync code + opt-ins
   tier covers starting. No key = labelled demo mode at $0.
 - **Weak devices welcome:** lite installable PWA, MCP SDK lazy-loads
   on first pairing, no camera by default, no desktop streaming.
+- **Background listening:** Live keeps listening on another tab or with
+  the browser minimized, on phone and PC — AudioWorklet mic capture,
+  media-session controls, wake-lock reacquisition, auto-resume. Honest
+  limit: closing the tab/browser stops it, and some phones (especially
+  iOS) may still suspend a background page; installed-PWA Chrome on
+  Android and desktop Chrome/Edge are strongest.
 - **Trust control:** allowlist + scopes first, Decision 2 decides,
   destructive send/delete/pay needs your spoken yes — never silent.
 

@@ -1576,6 +1576,7 @@ export default function App() {
       onInterrupted: () => log("You started speaking, so Starfall stopped talking.", "live"),
       onToolCall: handleLiveToolCall,
       onToolCallCancelled: (ids) => log(`Cancelled ${ids.length} pending action${ids.length === 1 ? "" : "s"}.`, "live"),
+      onBackgroundStop: () => stopLive(),
       onUsage: (total) => setUsageTokens(total),
       onClose: (reason) => {
         if (userTextRef.current.trim()) pushMessage("user", userTextRef.current);
@@ -1599,7 +1600,8 @@ export default function App() {
       if (liveRef.current !== session) { session.close(); return; }
       setLiveAuth(session.authRoute);
       setLiveState("live");
-      void acquireWakeLock().then((lock) => { wakeLockRef.current = lock; });
+      // BackgroundLiveGuard owns wake lock + Media Session from here, so
+      // Live keeps listening on another tab or minimized.
       setStatus(handCount
         ? `Listening — ${handCount} action${handCount === 1 ? "" : "s"} ready.`
         : "Listening. Add a connector in Connectors to control your apps.");
@@ -1630,7 +1632,7 @@ export default function App() {
       log(`Could not start voice chat: ${msg}`, "live");
       playUiSound("error");
     }
-  }, [handleLiveToolCall, log, memoryGate, pushMessage, saveFact, sendAttachmentsAndText, thinking, toolCandidates, touchMemory, voice]);
+  }, [handleLiveToolCall, log, memoryGate, pushMessage, saveFact, sendAttachmentsAndText, stopLive, thinking, toolCandidates, touchMemory, voice]);
 
   startLiveRef.current = startLive;
 

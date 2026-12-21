@@ -1,6 +1,13 @@
 // PWA plumbing: service worker, install prompt, wake lock.
 import { browserStorages, loadPendingOAuth, shouldDeferSwReload } from "./oauth-pending";
 
+let liveSessionActive = false;
+
+/** A deploy must never reload the page out from under a listening session. */
+export function setLiveSessionActive(active: boolean): void {
+  liveSessionActive = active;
+}
+
 export function registerServiceWorker(onUpdate: () => void): void {
   if (!("serviceWorker" in navigator) || import.meta.env.DEV) return;
   let reloading = false;
@@ -10,6 +17,7 @@ export function registerServiceWorker(onUpdate: () => void): void {
     // gets the new bundle.
     let hasPending = false;
     try { hasPending = Boolean(loadPendingOAuth(browserStorages(), Date.now())); } catch { hasPending = false; }
+    if (liveSessionActive) return;
     if (shouldDeferSwReload(window.location.search, hasPending)) return;
     // New deploy took control: reload once so nobody stays on a stale bundle.
     if (reloading || sessionStorage.getItem("starfall-sw-reloaded")) return;

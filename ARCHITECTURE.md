@@ -27,6 +27,11 @@ New code goes in the module that owns the concern — never grow App.tsx.
 
 ## Runtime modules
 - `src/live.ts` Gemini Live 1 ears/mouth · `src/live-config.ts` model/voice defaults (Live 1, Nika) · `src/gemini.ts` Decision 2 client
+- `src/background-live.ts` background listening: AudioWorklet mic capture
+  (audio thread, unthrottled), media-element output + Media Session
+  controls, wake-lock reacquisition, auto-resume. Honest limit: no web
+  API guarantees screen-off mic; OS may suspend background pages, closing
+  tab/browser stops Live. SW reload defers while Live is active.
 - `src/mcp.ts` MCP client/presets · `src/mcp-oauth.ts` OAuth + refresh
 - `src/memory.ts` memory/schedules/cloud · `src/schedule.ts` recurrence
 - `src/auto-sync.ts` 24/7 sync queue · `src/byok.ts` encrypted vault
