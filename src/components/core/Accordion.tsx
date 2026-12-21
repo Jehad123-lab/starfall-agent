@@ -6,8 +6,9 @@
  * - useTheme: ../../Theme.tsx -> ./sub-components/theme-shim (exact Theme.tsx
  *   tokens via src/theme.ts, reactive light/dark, same shape as Button clone).
  * - playSound: exact Shade-DS services/soundService.ts at ../../services/soundService.
- * STARFALL OVERRIDE (Shifat 2026-12-21): body animation drops the opacity
- * fade — blur/fade animation is page-morph only; height + masked slide kept.
+ * STARFALL OVERRIDE (Shifat 2026-12-21): body animation is height only —
+ * no opacity fade, no blur, no masked y-slide, no layout FLIP (all read as
+ * blur/fade on weak phones). Blur/fade is page-transition only.
  * Connector rows keep their rich settings-row header (name/status/chevron) and
  * reuse this component's exact masked-slide animation via AccordionBody in
  * App.tsx; this component is the canonical Shade-DS accordion for title rows.
@@ -43,7 +44,7 @@ const Accordion: React.FC<AccordionProps> = ({ title, children, defaultOpen = fa
     cursor: 'pointer',
     userSelect: 'none',
     backgroundColor: 'transparent',
-    transition: `all ${theme.time['Time.2x']} ease`,
+    transition: `background-color ${theme.time['Time.2x']} ease, color ${theme.time['Time.2x']} ease`,
     borderRadius: theme.radius['Radius.M'],
   };
 
@@ -93,28 +94,20 @@ const Accordion: React.FC<AccordionProps> = ({ title, children, defaultOpen = fa
       </div>
       <AnimatePresence initial={false}>
         {isOpen && (
-          /* Masked slide: outer container handles height clip, inner handles vertical motion */
+          /* Height only: content is fully opaque and static; the clip grows. */
           <motion.div
             key="content"
-            layout="position"
             initial={{ height: 0 }}
             animate={{ height: 'auto' }}
             exit={{ height: 0 }}
-            transition={{ 
+            transition={{
               height: { duration: 0.5, ease: [0.16, 1, 0.3, 1] }
             }}
             style={{ overflow: 'hidden' }}
           >
-            <motion.div
-              layout="position"
-              initial={{ y: -20 }}
-              animate={{ y: 0 }}
-              exit={{ y: -20 }}
-              transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-              style={contentWrapperStyle}
-            >
+            <div style={contentWrapperStyle}>
               {children}
-            </motion.div>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>

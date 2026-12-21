@@ -236,11 +236,10 @@ const ROW_NO_SCALE = {
   animate: { scale: 1, y: 0 },
 } as const;
 
-// Smooth accordion body — exact masked-slide animation from Shade-DS
-// components/Core/Accordion.tsx (cloned at src/components/core/Accordion.tsx):
-// outer container handles height clip, inner handles vertical motion.
-// Height (never scale) = zero distortion; no fade/blur (page-morph only);
-// siblings glide via layout="position" on the row.
+// Smooth accordion body — height only (Shifat 2026-12-21): content stays
+// fully opaque and static while the clip grows/shrinks. No opacity, no
+// blur, no masked y-slide, no animateLayout crossfade — blur/fade belongs
+// to the page transition only. Height (never scale) = zero distortion.
 function AccordionBody({ open, className = "settings-disclosure-body", children }: {
   open: boolean;
   className?: string;
@@ -260,15 +259,9 @@ function AccordionBody({ open, className = "settings-disclosure-body", children 
           }}
           style={{ overflow: "hidden" }}
         >
-          <motion.div
-            initial={reduced ? false : { y: -20 }}
-            animate={{ y: 0 }}
-            exit={reduced ? { y: 0 } : { y: -20 }}
-            transition={reduced ? { duration: 0 } : { duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-            className={className}
-          >
+          <div className={className}>
             {children}
-          </motion.div>
+          </div>
         </motion.div>
       )}
     </AnimatePresence>
@@ -2305,19 +2298,6 @@ export default function App() {
   const activityItems = feed.slice(0, 20);
   const showInstallNav = !installed && (Boolean(installEvent) || isIos());
   const isSettings = route.page === "settings";
-  const morphSettings = useCallback((fn: () => void) => {
-    const scope = settingsContentRef.current;
-    if (!scope || isReducedMotion()) {
-      fn();
-      return;
-    }
-    void animateLayout(
-      scope,
-      () => { flushSync(fn); },
-      { type: "spring", visualDuration: 0.25, bounce: 0.12 },
-    );
-  }, []);
-
   const connectedCount = servers.filter((s) => s.status === "connected" && !s.paused).length;
   const hasThread = messages.length > 0 || Boolean(userText.trim()) || Boolean(agentText.trim());
   const activeWorking = listening || liveState === "connecting" || busy;
@@ -3749,10 +3729,8 @@ export default function App() {
                                   style={BTN_M_STYLE}
                                   onClick={() => {
                                     const created = newMcpServer();
-                                    morphSettings(() => {
-                                      setServers((list) => [...list, created]);
-                                      setExpandedServerId(created.id);
-                                    });
+                                    setServers((list) => [...list, created]);
+                                    setExpandedServerId(created.id);
                                   }}
                                 >
                                   <Plus size={16} weight="regular" aria-hidden="true" />
@@ -3830,7 +3808,7 @@ export default function App() {
                                 type="button"
                                 className="settings-disclosure-trigger"
                                 aria-expanded={addMemoryOpen}
-                                onClick={() => morphSettings(() => setAddMemoryOpen((prev) => !prev))}
+                                onClick={() => setAddMemoryOpen((prev) => !prev)}
                               >
                                 <span className="settings-row-text">
                                   <span className="settings-row-label">Add a memory</span>
@@ -3842,8 +3820,7 @@ export default function App() {
                                   className={`settings-chevron ${addMemoryOpen ? "is-open" : ""}`}
                                 />
                               </button>
-                              {addMemoryOpen && (
-                                <div className="settings-disclosure-body">
+                              <AccordionBody open={addMemoryOpen}>
                                   <div className="field-row">
                                     <select
                                       value={newMemKind}
@@ -3890,8 +3867,7 @@ export default function App() {
                                       <span>Save</span>
                                     </Button>
                                   </div>
-                                </div>
-                              )}
+                              </AccordionBody>
                             </motion.section>
 
                             <div className="settings-group">
@@ -3990,7 +3966,7 @@ export default function App() {
                                 type="button"
                                 className="settings-disclosure-trigger"
                                 aria-expanded={otherDeviceOpen}
-                                onClick={() => morphSettings(() => setOtherDeviceOpen((prev) => !prev))}
+                                onClick={() => setOtherDeviceOpen((prev) => !prev)}
                               >
                                 <span className="settings-row-text">
                                   <span className="settings-row-label">Use on another device</span>
@@ -4002,8 +3978,7 @@ export default function App() {
                                   className={`settings-chevron ${otherDeviceOpen ? "is-open" : ""}`}
                                 />
                               </button>
-                              {otherDeviceOpen && (
-                                <div className="settings-disclosure-body">
+                              <AccordionBody open={otherDeviceOpen}>
                                   <p className="settings-card-helper">Only your devices can read this copy.</p>
                                   <div className="settings-input-row">
                                     <input
@@ -4081,8 +4056,7 @@ export default function App() {
                                         ? `Syncs automatically · last synced ${new Date(memory.settings.lastSyncAt).toLocaleString()}`
                                         : "Syncs automatically in the background."}
                                   </p>
-                                </div>
-                              )}
+                              </AccordionBody>
                             </motion.section>
 
                             <motion.section layout="position" className="settings-card settings-disclosure" data-layout="position">
@@ -4090,7 +4064,7 @@ export default function App() {
                                 type="button"
                                 className="settings-disclosure-trigger"
                                 aria-expanded={otherAppsOpen}
-                                onClick={() => morphSettings(() => setOtherAppsOpen((prev) => !prev))}
+                                onClick={() => setOtherAppsOpen((prev) => !prev)}
                               >
                                 <span className="settings-row-text">
                                   <span className="settings-row-label">Other apps</span>
@@ -4102,8 +4076,7 @@ export default function App() {
                                   className={`settings-chevron ${otherAppsOpen ? "is-open" : ""}`}
                                 />
                               </button>
-                              {otherAppsOpen && (
-                                <div className="settings-disclosure-body">
+                              <AccordionBody open={otherAppsOpen}>
                                   <div className="settings-card-actions">
                                     <Button
                                       type="button"
@@ -4167,8 +4140,7 @@ export default function App() {
                                   <p className="hint" role="status">
                                     Syncs automatically — no button to tap.
                                   </p>
-                                </div>
-                              )}
+                              </AccordionBody>
                             </motion.section>
 
                             {syncMsg && <p className="hint" role="status">{syncMsg}</p>}
@@ -4480,7 +4452,7 @@ export default function App() {
                                 type="button"
                                 className="settings-disclosure-trigger"
                                 aria-expanded={automaticOpen}
-                                onClick={() => morphSettings(() => setAutomaticOpen((prev) => !prev))}
+                                onClick={() => setAutomaticOpen((prev) => !prev)}
                               >
                                 <span className="settings-row-text">
                                   <span className="settings-row-label">Automatic (when… then…)</span>
@@ -4492,8 +4464,7 @@ export default function App() {
                                   className={`settings-chevron ${automaticOpen ? "is-open" : ""}`}
                                 />
                               </button>
-                              {automaticOpen && (
-                                <div className="settings-disclosure-body">
+                              <AccordionBody open={automaticOpen}>
                                   <p className="settings-card-helper">
                                     Choose a connector and action to watch. Starfall checks for changes and asks before anything risky.
                                   </p>
@@ -4563,8 +4534,7 @@ export default function App() {
                                       Add schedule
                                     </Button>
                                   </div>
-                                </div>
-                              )}
+                              </AccordionBody>
                             </motion.section>
                           </>
                         )}

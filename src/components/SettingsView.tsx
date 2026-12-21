@@ -670,7 +670,7 @@ export function SettingsView({
                 initial={reducedMotion ? false : { height: 0 }}
                 animate={{ height: "auto" }}
                 exit={{ height: 0 }}
-                transition={{ type: "spring", visualDuration: 0.25, bounce: 0.12 }}
+                transition={reducedMotion ? { duration: 0 } : { height: { duration: 0.5, ease: [0.16, 1, 0.3, 1] } }}
                 style={{ overflow: "hidden" }}
                 id={apiKeyPanelId}
                 className="settings-disclosure-body"
