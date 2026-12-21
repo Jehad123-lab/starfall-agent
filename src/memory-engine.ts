@@ -268,7 +268,7 @@ export interface WorkingMemoryOpts { query?: string; budgetChars?: number; now?:
  * counted in an explicit omitted marker, never silently dropped. Pointers
  * ([mem:id date]) let the model ask for recall instead of guessing.
  */
-export function buildWorkingMemory(all: LedgerRecord[], opts: WorkingMemoryOpts = {}): string {
+export function buildWorkingMemory(all: LedgerRecord[], opts: WorkingMemoryOpts & { queryHitIds?: string[] } = {}): string {
   const now = opts.now ?? Date.now();
   const budget = opts.budgetChars ?? 1200;
   const current = all.filter((r) => isCurrent(r, now));
@@ -276,7 +276,10 @@ export function buildWorkingMemory(all: LedgerRecord[], opts: WorkingMemoryOpts 
   const ordered: LedgerRecord[] = [];
   const seen = new Set<string>();
   const push = (r: LedgerRecord) => { if (!seen.has(r.id)) { seen.add(r.id); ordered.push(r); } };
-  if (opts.query && tokenize(opts.query).length) {
+  if (opts.queryHitIds?.length) {
+    const byId = new Map(current.map((r) => [r.id, r]));
+    for (const id of opts.queryHitIds) { const r = byId.get(id); if (r) push(r); }
+  } else if (opts.query && tokenize(opts.query).length) {
     for (const h of rankedRecall(current, opts.query, { now, limit: 12 })) push(h.record);
   }
   for (const h of rankedRecall(current, "", { now, limit: current.length })) push(h.record);
@@ -310,16 +313,16 @@ export interface EvidencePack {
  * Best evidence sits at both edges of the pack (models attend to edges).
  */
 export function buildEvidencePack(
-  all: LedgerRecord[], query: string, opts: { budgetChars?: number; now?: number; limit?: number } = {},
+  all: LedgerRecord[], query: string, opts: { budgetChars?: number; now?: number; limit?: number; hits?: RankedHit[]; decision?: "answer" | "clarify" | "abstain" } = {},
 ): EvidencePack {
   const now = opts.now ?? Date.now();
   const budget = opts.budgetChars ?? 1200;
   const generic = tokenize(query).length === 0;
   const temporal = detectTemporalIntent(query);
-  const hits = rankedRecall(all, query, {
+  const hits = (opts.hits ?? rankedRecall(all, query, {
     now, limit: opts.limit ?? 8, includeSuperseded: temporal,
-  }).filter((h) => temporal || isCurrent(h.record, now));
-  if (!hits.length || (!generic && hits[0].score < 0.05)) {
+  })).filter((h) => temporal || isCurrent(h.record, now));
+  if (opts.decision === "abstain" || !hits.length || (!opts.hits && !generic && hits[0].score < 0.05)) {
     return { abstain: true, decision: "abstain", hits: [], omitted: 0, text: "No memory matches that. Say you do not remember it yet; do not guess." };
   }
   if (generic) {
@@ -335,7 +338,7 @@ export function buildEvidencePack(
     return negationDiffers(top.record.text, second.record.text)
       && jaccard(tokenSet(top.record.text), tokenSet(second.record.text)) >= 0.4;
   })();
-  const decision = conflict && top.score < second.score * 1.6 ? "clarify" : "answer";
+  const decision = opts.decision === "clarify" || (conflict && top.score < second.score * 1.6) ? "clarify" : "answer";
   // Edge placement: strongest first, second-strongest last, rest between.
   const ordered = hits.length > 2 ? [hits[0], ...hits.slice(2), hits[1]] : hits;
   const lines: string[] = [];

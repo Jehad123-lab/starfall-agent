@@ -15,6 +15,7 @@
   "include": [
     "tests",
     "src/memory.ts",
-    "src/memory-engine.ts"
+    "src/memory-engine.ts",
+    "src/retrieval"
   ]
 }

@@ -22,6 +22,8 @@ import {
   planManualEdit, rankedRecall, reconcileImport, undoSupersession,
   verifyCitations, type EvidencePack, type LedgerRecord,
 } from "./memory-engine";
+import { RetrievalIndex, recordsFingerprint } from "./retrieval/index";
+import { detectTemporalIntent as detectTemporal } from "./memory-engine";
 
 export type MemoryKind =
   | "profile" | "preference" | "routine" | "person" | "place" | "episode" | "correction";
@@ -382,21 +384,44 @@ export function mergeRecords(local: MemoryRecord[], remote: MemoryRecord[]): Mem
     .slice(0, MAX_RECORDS);
 }
 
-/** Ranked recall (Ledger BM25 + recency/confidence/kind/trust).
+/** Cached retrieval index over decrypted records. Corpus is capped at
+ *  MAX_RECORDS x MAX_TEXT and already in memory, so the index is derived
+ *  in memory and never persisted: no plaintext terms at rest, rebuild is
+ *  free, invalidation is a content fingerprint. See retrieval/index.ts
+ *  for the scale gate on a persistent encrypted index. */
+let indexCache: { fingerprint: string; index: RetrievalIndex } | null = null;
+function retrievalIndex(all: MemoryRecord[]): RetrievalIndex {
+  const fingerprint = recordsFingerprint(all as LedgerRecord[]);
+  if (indexCache && indexCache.fingerprint === fingerprint) return indexCache.index;
+  const index = new RetrievalIndex(all as LedgerRecord[]);
+  indexCache = { fingerprint, index };
+  return index;
+}
+
+/** Ranked recall (retrieval RRF over exact/roman/stem/trigram/entity).
  *  Current facts only, unless the question is about the past. */
 export function recallMemories(all: MemoryRecord[], query: string, limit = 6): MemoryRecord[] {
-  return rankedRecall(all as LedgerRecord[], query, {
-    limit, includeSuperseded: detectTemporalIntent(query),
-  }).map((h) => h.record as MemoryRecord);
+  const result = retrievalIndex(all).search(query, {
+    limit, includeSuperseded: detectTemporal(query),
+  });
+  return result.hits.map((h) => h.record as MemoryRecord);
 }
 
 /** Records that are the current truth (not deleted/superseded/quarantined). */
 export const currentRecords = (records: MemoryRecord[]): MemoryRecord[] =>
   records.filter((r) => isCurrent(r as LedgerRecord));
 
-/** Evidence pack for one question: answer / clarify / abstain, cited. */
+/** Evidence pack for one question: answer / clarify / abstain, cited.
+ *  Retrieval decision drives abstention; Ledger framing/citations wrap it. */
 export function recallEvidence(all: MemoryRecord[], query: string): EvidencePack {
-  return buildEvidencePack(all as LedgerRecord[], query, { budgetChars: SUMMARY_CHAR_CAP });
+  const result = retrievalIndex(all).search(query, {
+    limit: 8, includeSuperseded: detectTemporal(query),
+  });
+  return buildEvidencePack(all as LedgerRecord[], query, {
+    budgetChars: SUMMARY_CHAR_CAP,
+    hits: result.hits.map((h) => ({ record: h.record, score: h.score })),
+    decision: result.decision,
+  });
 }
 
 /** Strip model-cited [mem:] ids that retrieval never returned. */
@@ -415,8 +440,11 @@ export function memoryConsolidationPlan(all: MemoryRecord[]) {
  * instructions), omitted count stated outright — never a raw dump.
  */
 export function memorySummary(all: MemoryRecord[], query?: string): string {
+  const queryHitIds = query
+    ? retrievalIndex(all).search(query, { limit: 12 }).hits.map((h) => h.record.id)
+    : undefined;
   return buildWorkingMemory(all as LedgerRecord[], {
-    query, budgetChars: SUMMARY_CHAR_CAP,
+    query, budgetChars: SUMMARY_CHAR_CAP, queryHitIds,
   });
 }
 
