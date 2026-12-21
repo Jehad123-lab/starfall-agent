@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
 import { animateLayout, animateView } from "framer-motion/dom";
@@ -90,12 +90,11 @@ import { MagneticGlowButton } from "./components/MagneticGlowButton";
 import { McpIcon } from "./components/McpIcon";
 import { MorphIcon } from "./components/MorphIcon";
 import { HomeGreeting, deriveFirstName } from "./components/HomeGreeting";
-import {
-  SettingsView,
-  UPSY_API_KEY_SECRET,
-  UPSY_OAUTH_TOKEN_SECRET,
-  type SettingsDetailId,
-} from "./components/SettingsView";
+import { UPSY_API_KEY_SECRET, UPSY_OAUTH_TOKEN_SECRET } from "./upsy-secrets";
+import type { SettingsDetailId } from "./components/SettingsView";
+// Settings is off the home path: lazy chunk, preloaded on idle below.
+const loadSettings = () => import("./components/SettingsView");
+const SettingsView = lazy(() => loadSettings().then((m) => ({ default: m.SettingsView })));
 import {
   applyShadeTokens,
   shadeTokens,
@@ -664,6 +663,7 @@ export default function App() {
 
   useEffect(() => {
     registerServiceWorker(() => setUpdateReady(true));
+    window.setTimeout(() => { void loadSettings(); }, 2500);
     const onPrompt = (e: Event) => { e.preventDefault(); setInstallEvent(e as InstallPromptEvent); };
     const onInstalled = () => { setInstalled(true); setInstallEvent(null); };
     window.addEventListener("beforeinstallprompt", onPrompt);
@@ -3413,6 +3413,7 @@ export default function App() {
             </motion.div>
           </motion.div>
           ) : (
+          <Suspense fallback={null}>
           <SettingsView
             initialDetail={route.section}
             themeMode={themeMode}
@@ -4891,6 +4892,7 @@ export default function App() {
               );
             }}
           />
+          </Suspense>
           )}
         </main>
       </div>

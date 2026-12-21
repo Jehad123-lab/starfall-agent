@@ -38,9 +38,8 @@ export type SettingsDetailId =
 type UpsyStatus = "not_connected" | "connecting" | "connected" | "error" | "disconnecting";
 type UpsyMethod = "oauth" | "api_key" | null;
 
-export const UPSY_API_KEY_SECRET = "upsy-api-key";
-export const UPSY_OAUTH_TOKEN_SECRET = "upsy-oauth-token";
 
+import { UPSY_API_KEY_SECRET, UPSY_OAUTH_TOKEN_SECRET } from "../upsy-secrets";
 export interface SettingsViewProps {
   /** Initial detail section when navigated via deep link; null = list-first. */
   initialDetail: SettingsDetailId | null;
