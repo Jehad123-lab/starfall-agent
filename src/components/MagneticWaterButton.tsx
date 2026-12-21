@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import { TweenLite } from "gsap";
-import ripplePng from "../assets/ripple.png";
+import ripplePng from "../assets/ripple.svg";
 import { Button, type ButtonProps } from "./core/Button";
 import { shadeTokens } from "../theme";
 
@@ -44,7 +44,9 @@ function useMediaQuery(query: string): boolean {
  *    (Adrien Denat; ripple based on Blake Bowen; TweenLite/GSAP by Jack Doyle/GreenSock;
  *    Codrops/MIT license: integrate and build upon, do not redistribute as-is):
  *    - SVG filter `filter-ripple-2` with original default filter region, exact chain
- *      feImage (src/assets/ripple.png) -> feDisplacementMap (sRGB, R/G) ->
+ *      feImage (exact ripple.png bytes embedded in src/assets/ripple.svg — byte-identical
+ *      runtime asset emitted as a separate cached asset, not inlined JS; text push route
+ *      corrupts binary) -> feDisplacementMap (sRGB, R/G) ->
  *      feComposite (in) -> feComposite (over SourceGraphic).
  *    - Filter applied continuously to `.mwb-visual` (disc + icon together), matching
  *      the original whole-button filter. Gemini outer glow stays outside unfiltered.
