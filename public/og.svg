@@ -1,80 +1,29 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" font-family="Inter Display, Inter, system-ui, sans-serif">
   <!-- Starfall link banner: solid plain Shade-DS Surface 1 background,
-       STAR / FALL two lines, all caps, text box trimmed to cap height
-       (no letter-spacing, no side bearings) and center-center aligned
-       (block center 600,315), behind a real 3D extruded logo (true prism
-       geometry, perspective, diffuse shading) filled with the Gemini
-       beam gradients (red top, blue right, green bottom, yellow left)
-       plus soft glow. Logo in front, nothing else.
-       Rasterized PNG is embedded in scripts/generate-og.mjs. -->
+       STAR / FALL two lines, all caps, tight letter/line spacing, text
+       box trimmed and center-center aligned (block center 600,315),
+       behind the logo. Logo has NO facet patterns: one blurry glowing
+       Gemini gradient field (red top, blue right, green bottom, yellow
+       left) clipped to the star silhouette, soft glow halo, nothing
+       else. Rasterized PNG embedded in scripts/generate-og.mjs. -->
   <rect width="1200" height="630" fill="#121212"/>
-  <text x="600" y="313.0" text-anchor="middle" font-size="360" font-weight="600" letter-spacing="-10" fill="#868b96">STAR</text>
+  <text x="600" y="313" text-anchor="middle" font-size="360" font-weight="600" letter-spacing="-10" fill="#868b96">STAR</text>
   <text x="600" y="581.3" text-anchor="middle" font-size="360" font-weight="600" letter-spacing="-10" fill="#868b96">FALL</text>
   <defs>
-<filter id="glow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="42"/></filter>
-<linearGradient id="g-top" x1="600" y1="315" x2="600" y2="140" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FFF272"/><stop offset=".55" stop-color="#FF958A"/><stop offset="1" stop-color="#A6D1FF"/></linearGradient>
-<linearGradient id="g-right" x1="600" y1="315" x2="790" y2="315" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#5FF0A7"/><stop offset=".5" stop-color="#85BDFF"/><stop offset="1" stop-color="#A6D1FF"/></linearGradient>
-<linearGradient id="g-bottom" x1="600" y1="315" x2="600" y2="500" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FFF272"/><stop offset=".6" stop-color="#5FF0A7"/><stop offset="1" stop-color="#85BDFF"/></linearGradient>
-<linearGradient id="g-left" x1="600" y1="315" x2="410" y2="315" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FF958A"/><stop offset=".55" stop-color="#FFF272"/><stop offset="1" stop-color="#5FF0A7"/></linearGradient>
-</defs>
-  <g filter="url(#glow)" opacity="0.55">
-  <polygon points="458.9,330.5 568.4,284.4 547.0,270.5 432.3,319.6" fill="url(#g-left)"/>
-  <polygon points="458.9,330.5 568.4,284.4 547.0,270.5 432.3,319.6" fill="#0b1020" opacity="0.53"/>
-  <polygon points="567.9,360.0 458.9,330.5 432.3,319.6 546.0,350.1" fill="url(#g-left)"/>
-  <polygon points="567.9,360.0 458.9,330.5 432.3,319.6 546.0,350.1" fill="#0b1020" opacity="0.71"/>
-  <polygon points="568.4,284.4 604.3,165.4 585.2,145.2 547.0,270.5" fill="url(#g-top)"/>
-  <polygon points="568.4,284.4 604.3,165.4 585.2,145.2 547.0,270.5" fill="#0b1020" opacity="0.57"/>
-  <polygon points="604.3,165.4 641.7,277.6 623.9,262.8 585.2,145.2" fill="url(#g-top)"/>
-  <polygon points="604.3,165.4 641.7,277.6 623.9,262.8 585.2,145.2" fill="#0b1020" opacity="0.71"/>
-  <polygon points="432.3,319.6 547.0,270.5 572.1,298.8" fill="url(#g-left)"/>
-  <polygon points="605.0,484.9 567.9,360.0 546.0,350.1 584.4,482.0" fill="url(#g-bottom)"/>
-  <polygon points="605.0,484.9 567.9,360.0 546.0,350.1 584.4,482.0" fill="#0b1020" opacity="0.67"/>
-  <polygon points="546.0,350.1 432.3,319.6 572.1,298.8" fill="url(#g-left)"/>
-  <polygon points="546.0,350.1 432.3,319.6 572.1,298.8" fill="#0b1020" opacity="0.23"/>
-  <polygon points="547.0,270.5 585.2,145.2 572.1,298.8" fill="url(#g-top)"/>
-  <polygon points="585.2,145.2 623.9,262.8 572.1,298.8" fill="url(#g-top)"/>
-  <polygon points="585.2,145.2 623.9,262.8 572.1,298.8" fill="#0b1020" opacity="0.16"/>
-  <polygon points="642.6,355.1 605.0,484.9 584.4,482.0 624.5,344.7" fill="url(#g-bottom)"/>
-  <polygon points="642.6,355.1 605.0,484.9 584.4,482.0 624.5,344.7" fill="#0b1020" opacity="0.71"/>
-  <polygon points="641.7,277.6 768.2,306.0 757.0,292.1 623.9,262.8" fill="url(#g-right)"/>
-  <polygon points="641.7,277.6 768.2,306.0 757.0,292.1 623.9,262.8" fill="#0b1020" opacity="0.59"/>
-  <polygon points="768.2,306.0 642.6,355.1 624.5,344.7 757.0,292.1" fill="url(#g-right)"/>
-  <polygon points="768.2,306.0 642.6,355.1 624.5,344.7 757.0,292.1" fill="#0b1020" opacity="0.71"/>
-  <polygon points="584.4,482.0 546.0,350.1 572.1,298.8" fill="url(#g-bottom)"/>
-  <polygon points="584.4,482.0 546.0,350.1 572.1,298.8" fill="#0b1020" opacity="0.05"/>
-  <polygon points="624.5,344.7 584.4,482.0 572.1,298.8" fill="url(#g-bottom)"/>
-  <polygon points="624.5,344.7 584.4,482.0 572.1,298.8" fill="#0b1020" opacity="0.26"/>
-  <polygon points="623.9,262.8 757.0,292.1 572.1,298.8" fill="url(#g-right)"/>
-  <polygon points="757.0,292.1 624.5,344.7 572.1,298.8" fill="url(#g-right)"/>
-  <polygon points="757.0,292.1 624.5,344.7 572.1,298.8" fill="#0b1020" opacity="0.30"/>
+    <clipPath id="star"><polygon points="600,128 646,272 805,315 646,358 600,502 554,358 395,315 554,272"/></clipPath>
+    <filter id="soft" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="85"/></filter>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="38"/></filter>
+  </defs>
+  <g filter="url(#glow)" opacity="0.9">
+    <polygon points="600,128 646,272 805,315 646,358 600,502 554,358 395,315 554,272" fill="#FFF2B4"/>
   </g>
-  <polygon points="458.9,330.5 568.4,284.4 547.0,270.5 432.3,319.6" fill="url(#g-left)"/>
-  <polygon points="458.9,330.5 568.4,284.4 547.0,270.5 432.3,319.6" fill="#0b1020" opacity="0.53"/>
-  <polygon points="567.9,360.0 458.9,330.5 432.3,319.6 546.0,350.1" fill="url(#g-left)"/>
-  <polygon points="567.9,360.0 458.9,330.5 432.3,319.6 546.0,350.1" fill="#0b1020" opacity="0.71"/>
-  <polygon points="568.4,284.4 604.3,165.4 585.2,145.2 547.0,270.5" fill="url(#g-top)"/>
-  <polygon points="568.4,284.4 604.3,165.4 585.2,145.2 547.0,270.5" fill="#0b1020" opacity="0.57"/>
-  <polygon points="604.3,165.4 641.7,277.6 623.9,262.8 585.2,145.2" fill="url(#g-top)"/>
-  <polygon points="604.3,165.4 641.7,277.6 623.9,262.8 585.2,145.2" fill="#0b1020" opacity="0.71"/>
-  <polygon points="432.3,319.6 547.0,270.5 572.1,298.8" fill="url(#g-left)"/>
-  <polygon points="605.0,484.9 567.9,360.0 546.0,350.1 584.4,482.0" fill="url(#g-bottom)"/>
-  <polygon points="605.0,484.9 567.9,360.0 546.0,350.1 584.4,482.0" fill="#0b1020" opacity="0.67"/>
-  <polygon points="546.0,350.1 432.3,319.6 572.1,298.8" fill="url(#g-left)"/>
-  <polygon points="546.0,350.1 432.3,319.6 572.1,298.8" fill="#0b1020" opacity="0.23"/>
-  <polygon points="547.0,270.5 585.2,145.2 572.1,298.8" fill="url(#g-top)"/>
-  <polygon points="585.2,145.2 623.9,262.8 572.1,298.8" fill="url(#g-top)"/>
-  <polygon points="585.2,145.2 623.9,262.8 572.1,298.8" fill="#0b1020" opacity="0.16"/>
-  <polygon points="642.6,355.1 605.0,484.9 584.4,482.0 624.5,344.7" fill="url(#g-bottom)"/>
-  <polygon points="642.6,355.1 605.0,484.9 584.4,482.0 624.5,344.7" fill="#0b1020" opacity="0.71"/>
-  <polygon points="641.7,277.6 768.2,306.0 757.0,292.1 623.9,262.8" fill="url(#g-right)"/>
-  <polygon points="641.7,277.6 768.2,306.0 757.0,292.1 623.9,262.8" fill="#0b1020" opacity="0.59"/>
-  <polygon points="768.2,306.0 642.6,355.1 624.5,344.7 757.0,292.1" fill="url(#g-right)"/>
-  <polygon points="768.2,306.0 642.6,355.1 624.5,344.7 757.0,292.1" fill="#0b1020" opacity="0.71"/>
-  <polygon points="584.4,482.0 546.0,350.1 572.1,298.8" fill="url(#g-bottom)"/>
-  <polygon points="584.4,482.0 546.0,350.1 572.1,298.8" fill="#0b1020" opacity="0.05"/>
-  <polygon points="624.5,344.7 584.4,482.0 572.1,298.8" fill="url(#g-bottom)"/>
-  <polygon points="624.5,344.7 584.4,482.0 572.1,298.8" fill="#0b1020" opacity="0.26"/>
-  <polygon points="623.9,262.8 757.0,292.1 572.1,298.8" fill="url(#g-right)"/>
-  <polygon points="757.0,292.1 624.5,344.7 572.1,298.8" fill="url(#g-right)"/>
-  <polygon points="757.0,292.1 624.5,344.7 572.1,298.8" fill="#0b1020" opacity="0.30"/>
+  <g clip-path="url(#star)">
+    <g filter="url(#soft)">
+      <circle cx="600" cy="150" r="190" fill="#FF5F50"/>
+      <circle cx="415" cy="315" r="190" fill="#FFDC3C"/>
+      <circle cx="785" cy="315" r="200" fill="#46A0FF"/>
+      <circle cx="600" cy="485" r="190" fill="#28E696"/>
+      <circle cx="600" cy="315" r="150" fill="#FFFADC"/>
+    </g>
+  </g>
 </svg>
