@@ -9,7 +9,7 @@
  * no sound before first gesture, mic-feedback guard while listening,
  * and per-sound cooldowns so rapid state changes never stack.
  */
-import { playSound, setSoundEnabled, type SoundType } from "./services/soundService";
+import { playSound, playTypingSound, setSoundEnabled, type SoundType } from "./services/soundService";
 
 export type UiSoundName =
   | "talkStart" | "talkStop" | "send" | "panelOpen" | "panelClose"
@@ -86,4 +86,15 @@ export function playUiSound(name: UiSoundName): void {
   lastPlayedAt[name] = nowMs;
   const { type, intensity } = SHADE_SOUND[name];
   void playSound(type, intensity);
+}
+
+/** Shade-DS exact typing sound (soundService playTypingSound + its worker
+ *  throttle), with the same Starfall guards as every UI sound. */
+export function playTypingUiSound(): void {
+  if (typeof window === "undefined") return;
+  userInteracted = true; // typing is itself a real user gesture
+  if (!isSoundsEnabled() || prefersReducedMotion()) return;
+  if (typeof document !== "undefined" && document.hidden) return;
+  if (voiceListening) return;
+  playTypingSound();
 }

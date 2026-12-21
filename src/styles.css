@@ -37,6 +37,19 @@ body {
 }
 a { color: var(--shade-focus-content-1); }
 input, textarea, select, button { font-family: inherit; color: inherit; }
+/* Interactive chrome is never text-selectable (Shifat 2026-12-21); only
+   real text fields keep selection so typing/editing still works. */
+button, a, summary, label, [role="button"], [role="switch"], [role="tab"],
+.rail-item, .settings-row-btn, .settings-choice-row, .settings-disclosure-trigger,
+.attach-chip, .tool-row, .switch-row {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+input, textarea, select, [contenteditable="true"] {
+  -webkit-user-select: text;
+  user-select: text;
+}
 input, textarea, select { font-size: inherit; line-height: inherit; }
 :where(:not(.shade-btn)):focus-visible {
   outline: var(--shade-outline-1px-focus);
@@ -766,7 +779,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   height: var(--shade-height-l);
   min-height: var(--shade-height-l);
   max-height: 152px;
-  padding: var(--shade-space-l) var(--shade-space-s) var(--shade-space-l) var(--shade-space-2xs);
+  padding: var(--shade-space-l) var(--shade-space-s);
   margin: 0;
   resize: none;
   overflow-y: hidden;
@@ -1029,7 +1042,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 }
 .switch-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: var(--shade-space-xl);
   width: 100%;

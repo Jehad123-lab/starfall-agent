@@ -42,11 +42,12 @@ import { X } from "@phosphor-icons/react/dist/csr/X";
 // progress events stream back for Live to speak. No pod code here. Eye/mouth tracking is deferred — voice alone
 // is sufficient. Without a key: clearly labelled demo (typed + browser
 // voice fallback + local tool matching).
-import { loadGeminiKey, saveGeminiKey, removeGeminiKey, maskKey, saveSecret, loadSecret } from "./byok";
-import { startOAuth, discoverOAuth, completeOAuthIfReturning } from "./mcp-oauth";
+import { loadGeminiKey, saveGeminiKey, removeGeminiKey, maskKey, saveSecret, loadSecret, removeSecret } from "./byok";
+import { startOAuth, discoverOAuth, completeOAuthIfReturning, UPSY_CONNECT_URL } from "./mcp-oauth";
+import { argBool, argString, parseAppCommand, scopeFrom, sectionFrom, themeFrom, urlFrom } from "./app-tools";
 import { decide as decideDirect, testGeminiKey, matchToolLocally, type ToolCandidate } from "./gemini";
 import {
-  LiveSession, buildProposeDeclaration,
+  LiveSession, buildProposeDeclaration, LIVE_VOICES,
   type ThinkingLevel, type LiveToolCall,
 } from "./live";
 import { Dispatcher, type DispatchIntent } from "./dispatcher";
@@ -99,6 +100,7 @@ import {
 import {
   isSoundsEnabled,
   playUiSound,
+  playTypingUiSound,
   setSoundsEnabled,
   setVoiceListening,
   unlockUiSounds,
@@ -275,10 +277,10 @@ function SwitchRow({
 }
 
 export default function App() {
-  const [voice] = useState<string>(() => {
+  const [voice, setVoice] = useState<string>(() => {
     try { return localStorage.getItem("starfall-voice") || "Kore"; } catch { return "Kore"; }
   });
-  const [thinking] = useState<ThinkingLevel>(() => {
+  const [thinking, setThinking] = useState<ThinkingLevel>(() => {
     try { return (localStorage.getItem("starfall-thinking") as ThinkingLevel) || "MINIMAL"; }
     catch { return "MINIMAL"; }
   });
@@ -464,6 +466,11 @@ export default function App() {
   );
   const handleDemoGoalRef = useRef<(text: string) => Promise<void>>(async () => {});
   const runningSchedRef = useRef(new Set<string>());
+  // Risky internal (whole-PWA) action waiting for a spoken yes.
+  const pendingInternalRef = useRef<{ action: string; intent: DispatchIntent; label: string } | null>(null);
+  const pendingTypedRef = useRef("");
+  const startLiveRef = useRef<() => Promise<void>>(async () => {});
+  const appStateRef = useRef("");
 
   const log = useCallback((text: string, source: string) => {
     setFeed((f) => [{ id: feedIdRef.current++, text, source, at: now() }, ...f].slice(0, 50));
@@ -490,9 +497,19 @@ export default function App() {
     const onFirstGesture = () => unlockUiSounds();
     window.addEventListener("pointerdown", onFirstGesture, { once: true, passive: true, capture: true });
     window.addEventListener("keydown", onFirstGesture, { once: true, passive: true, capture: true });
+    // Shade-DS typing sounds for every text field (composer + settings).
+    const onTyping = (e: Event) => {
+      const t = e.target as HTMLElement | null;
+      if (!t) return;
+      const isText = t instanceof HTMLTextAreaElement
+        || (t instanceof HTMLInputElement && !["checkbox","radio","file","range","color","submit","button"].includes(t.type));
+      if (isText) playTypingUiSound();
+    };
+    document.addEventListener("input", onTyping, { passive: true });
     return () => {
       window.removeEventListener("pointerdown", onFirstGesture, true);
       window.removeEventListener("keydown", onFirstGesture, true);
+      document.removeEventListener("input", onTyping);
     };
   }, []);
 
@@ -581,18 +598,47 @@ export default function App() {
     void loadGeminiKey().then((key) => {
       if (key) { keyRef.current = key; setKeyReady(true); setKeyMask(maskKey(key)); }
     });
-    void Promise.all([loadSecret(UPSY_OAUTH_TOKEN_SECRET), loadSecret(UPSY_API_KEY_SECRET)]).then(([oauth, key]) => {
-      setUpsyConnected(Boolean(oauth || key));
-    });
-    void loadSecret("mcp-servers").then((raw) => {
-      if (!raw) return;
+    // Auto-setup: nobody taps Connect after reload. Saved connectors and a
+    // signed-in Upsy reconnect themselves; tools refresh in background.
+    void (async () => {
+      let list: McpServerConfig[] = MCP_PRESETS.map((preset) => newMcpServer(preset));
       try {
-        const saved = JSON.parse(raw) as McpServerConfig[];
+        const raw = await loadSecret("mcp-servers");
+        const saved = raw ? JSON.parse(raw) as McpServerConfig[] : null;
         if (Array.isArray(saved) && saved.length) {
-          setServers(saved.map((x) => ({ ...x, status: "not-tested" as const, tools: x.tools ?? [] })));
+          list = saved.map((x) => ({ ...x, status: "not-tested" as const, tools: x.tools ?? [] }));
         }
       } catch { /* corrupted config ignored */ }
-    });
+      const [oauth, upsyKey] = await Promise.all([
+        loadSecret(UPSY_OAUTH_TOKEN_SECRET), loadSecret(UPSY_API_KEY_SECRET),
+      ]).catch(() => [null, null] as const);
+      const upsyToken = oauth || upsyKey;
+      setUpsyConnected(Boolean(upsyToken));
+      if (upsyToken) {
+        const existing = list.find((x) => x.id === "upsy-mcp");
+        const upsyServer: McpServerConfig = existing
+          ? { ...existing, url: UPSY_CONNECT_URL, token: upsyToken }
+          : { ...newMcpServer(), id: "upsy-mcp", name: "Upsy", url: UPSY_CONNECT_URL,
+              token: upsyToken, note: "Your Upsy apps, connected automatically." };
+        list = [upsyServer, ...list.filter((x) => x.id !== "upsy-mcp")];
+      }
+      setServers(list);
+      serversRef.current = list;
+      for (const server of list) {
+        if (!server.url || server.paused) continue;
+        void listMcpTools(server).then((tools) => {
+          setServers((cur) => cur.map((x) => x.id === server.id ? {
+            ...x, status: "connected" as const, route: server.route,
+            tools: tools.map((t) => ({ ...t, allowed: x.tools.find((o) => o.name === t.name)?.allowed ?? t.allowed })),
+            note: tools.length ? `Ready — ${tools.length} action${tools.length === 1 ? "" : "s"} found, safe ones on.` : "Connected, but no actions found.",
+          } : x));
+          log(`${server.name} reconnected automatically (${tools.length} actions).`, "mcp");
+        }).catch(() => {
+          setServers((cur) => cur.map((x) => x.id === server.id
+            ? { ...x, status: "unreachable" as const, note: "Could not reconnect automatically. Say connect " + x.name + " to retry." } : x));
+        });
+      }
+    })();
     void completeOAuthIfReturning().then(async (result) => {
       if (!result) return;
       if (result.serverId === "upsy") {
@@ -602,7 +648,15 @@ export default function App() {
         return;
       }
       setServers((list) => list.map((x) => x.id === result.serverId ? { ...x, token: result.token } : x));
-      log("Signed in and saved safely on this device. Tap Connect to finish.", "mcp");
+      const target = serversRef.current.find((x) => x.id === result.serverId);
+      if (target) {
+        const signed = { ...target, token: result.token };
+        void listMcpTools(signed).then((tools) => {
+          setServers((cur) => cur.map((x) => x.id === signed.id
+            ? { ...x, status: "connected" as const, tools, route: signed.route, note: `Ready — ${tools.length} actions found.` } : x));
+        }).catch(() => undefined);
+      }
+      log("Signed in and saved safely on this device. Connecting automatically…", "mcp");
     }).catch((err) => log(err instanceof Error ? err.message : "Sign-in failed.", "mcp"));
     return () => {
       window.removeEventListener("beforeinstallprompt", onPrompt);
@@ -704,7 +758,9 @@ export default function App() {
           const schedules = (mem?.schedules ?? []).filter((x) => !x.deleted && x.enabled)
             .map((x) => describeSchedule(x)).join("; ");
           return `Memory summary: ${summary || "none"}. Active schedules: ${schedules || "none"}. ` +
-            `Pending confirm: ${pendingRef.current ? pendingRef.current.why : "none"}.`;
+            `Pending confirm: ${pendingRef.current?.why ?? pendingInternalRef.current?.label ?? "none"}. ` +
+            `Starfall app state: ${appStateRef.current || "loading"}. ` +
+            `You operate the whole Starfall PWA via internal_* tools; never tell the person to set things up manually.`;
         },
         executeTool: (c, args, why) => executeToolRef.current(c.serverId, c.tool, args, why),
         executeInternal: (action, intent) => executeInternalRef.current(action, intent),
@@ -899,18 +955,27 @@ export default function App() {
     const text = intent.text;
     if (action === "internal_cancel") {
       setPending(null);
+      pendingInternalRef.current = null;
       getDispatcher().cancelAll();
       return { result: "Okay, cancelled." };
     }
     if (action === "internal_confirm") {
+      const parked = pendingInternalRef.current;
+      if (parked) {
+        pendingInternalRef.current = null;
+        return executeInternalRef.current(parked.action, {
+          ...parked.intent, args: { ...(parked.intent.args ?? {}), _confirmed: true },
+        });
+      }
       const call = pendingRef.current;
       if (!call) return { result: "Nothing is waiting for a yes right now." };
       const outcome = await gateAndRun(call.server.id, call.tool,
         { ...call.args, _starfall_confirmed: true }, call.why);
       return outcome.error ? outcome : { result: "Done." };
     }
-    if (!state?.settings.enabled && action !== "internal_recall") {
-      return { error: "Memory is off in Starfall settings, so nothing was saved." };
+    if (!state?.settings.enabled
+      && ["internal_remember", "internal_forget", "internal_forget_everything"].includes(action)) {
+      return { error: "Memory is off, so nothing was saved. Say turn memory on and I will enable it." };
     }
     if (action === "internal_remember") {
       const fact = extractDurableFact(text);
@@ -934,12 +999,10 @@ export default function App() {
       return { result: found.length ? `Forgot ${found.length} memories.` : "Nothing matched that to forget." };
     }
     if (action === "internal_forget_everything") {
-      if (!pendingRef.current) {
-        // First ask: park as pending confirm via a synthetic pending call is
-        // overkill; require explicit second yes in words.
-        if (!/yes.*forget everything|forget everything.*yes/i.test(text)) {
-          return { needs_confirmation: true, message: "Forget everything I remember? Say: yes, forget everything." };
-        }
+      if (intent.args?._confirmed !== true
+        && !/yes.*forget everything|forget everything.*yes/i.test(text)) {
+        pendingInternalRef.current = { action, intent, label: "forget everything I remember" };
+        return { needs_confirmation: true, message: "Forget everything I remember? Say yes to confirm." };
       }
       touchMemory(await forgetEverything());
       log("Forgot everything across your devices.", "memory");
@@ -988,7 +1051,16 @@ export default function App() {
         liveRef.current?.sendText(text);
         log(`You: “${text}”`, "you");
       } else if (mode === "not-live") {
-        setStatus("Tap the mic to start voice chat, then send again.");
+        // Typed with a key: Decision 2 operates the app/connectors right
+        // away; pure conversation auto-starts Live and sends the text.
+        log(`You: “${text}”`, "you");
+        const outcome = await getDispatcher().run({ text, source: "typed", heardAt: Date.now() });
+        if (outcome.waiting) {
+          pendingTypedRef.current = text;
+          void startLiveRef.current();
+        } else if (outcome.result) {
+          pushMessage("assistant", String(outcome.result));
+        }
       } else {
         void handleDemoGoalRef.current(text);
       }
@@ -1048,7 +1120,7 @@ export default function App() {
       log(text ? `You: “${text}” (${fileSummary})` : `You shared ${fileSummary}.`, "you");
       void handleDemoGoalRef.current(payload.combinedText);
     }
-  }, [log, pushMessage, setFileMessage]);
+  }, [getDispatcher, log, pushMessage, setFileMessage]);
 
   const onPickFiles = (files: FileList | null) => {
     const picked = Array.from(files ?? []);
@@ -1184,6 +1256,11 @@ export default function App() {
       log(`Voice chat started (${handCount} action${handCount === 1 ? "" : "s"} ready).`, "live");
       // If files were queued before Talk opened Live, keep chips visible while
       // connecting and send their context/images once the session is open.
+      if (pendingTypedRef.current) {
+        const queuedText = pendingTypedRef.current;
+        pendingTypedRef.current = "";
+        session.sendText(queuedText);
+      }
       if (attachmentsRef.current.length > 0) {
         const queued = attachmentsRef.current;
         const queuedText = typedRef.current;
@@ -1204,6 +1281,8 @@ export default function App() {
     }
   }, [handleLiveToolCall, log, memoryGate, pushMessage, saveFact, sendAttachmentsAndText, thinking, toolCandidates, touchMemory, voice]);
 
+  startLiveRef.current = startLive;
+
   /** No-key demo goal: local match → same trust gate → browser voice. */
   const handleDemoGoal = useCallback(async (spoken: string) => {
     const text = spoken.trim();
@@ -1220,6 +1299,15 @@ export default function App() {
       const outcome = await gateAndRun(call.server.id, call.tool,
         { ...call.args, _starfall_confirmed: true }, call.why);
       speakDemoRef.current(outcome.error ? String(outcome.error) : "Done.");
+      return;
+    }
+    // Whole-PWA plain-words control works without a key too.
+    const appCommand = parseAppCommand(text);
+    if (appCommand && !(pendingRef.current && appCommand.action === "internal_confirm")) {
+      const outcome = await executeInternalRef.current(appCommand.action, {
+        text, args: appCommand.args, source: "demo", heardAt: Date.now(),
+      });
+      speakDemoRef.current(String(outcome.result ?? outcome.message ?? outcome.error ?? "Done."));
       return;
     }
     // Memory + schedule words work in demo too, same gate, no key needed.
@@ -2079,6 +2167,520 @@ export default function App() {
       setNotifMsg("Could not ask for notification permission.");
     }
   };
+
+  // Snapshot for Decision 2 context (no secrets, ever).
+  appStateRef.current =
+    `screen=${route.page === "main" ? "home" : `settings/${route.section ?? "list"}`}; ` +
+    `theme=${themeMode}/${resolvedTheme}; sounds=${soundsOn ? "on" : "off"}; voice=${voice}; ` +
+    `account=${github?.user ? `signed in as ${github.user.login}` : "not signed in"}; ` +
+    `aiKey=${keyReady ? "ready" : "missing"}; upsy=${upsyConnected ? "connected" : "not connected"}; ` +
+    `connectors=${servers.map((x) => `${x.name}:${x.paused ? "paused" : x.status}:${x.tools.length} actions`).join(", ") || "none"}; ` +
+    `memory=${memory ? `${memory.settings.enabled ? "on" : "off"}, cloud ${memory.settings.cloudEnabled ? "on" : "off"}, ${savedMemoryCount} saved` : "loading"}; ` +
+    `schedules=${activeScheduleCount} active, always-on ${memory?.settings.cloud24 ? "on" : "off"}, paused ${memory?.settings.schedulesPaused ? "yes" : "no"}; ` +
+    `installed=${installed ? "yes" : "no"}; notifications=${notifPerm}`;
+
+  /**
+   * Whole-PWA executor: Decision 2 (or typed/demo plain words) operates
+   * every Starfall setting/connector/account action on demand. Risky
+   * changes park for a spoken yes; identity/secret/permission steps are
+   * opened for the person's own tap and said plainly. No manual setup.
+   */
+  const executeAppAction = async (
+    action: string, intent: DispatchIntent,
+  ): Promise<Record<string, unknown>> => {
+    const baseActions = [
+      "internal_remember", "internal_recall", "internal_forget", "internal_forget_everything",
+      "internal_schedule", "internal_schedules_list", "internal_schedule_cancel",
+      "internal_confirm", "internal_cancel",
+    ];
+    if (baseActions.includes(action)) return executeInternal(action, intent);
+    const text = intent.text;
+    const args = intent.args ?? {};
+    const t = text.toLowerCase();
+    const confirmed = args._confirmed === true;
+    const park = (label: string) => {
+      pendingInternalRef.current = { action, intent, label };
+      return { needs_confirmation: true, message: `Just to be safe: ${label}. Say yes to confirm.` };
+    };
+    const findServer = () => {
+      const wanted = argString(args, "connector", "server", "name").toLowerCase();
+      const pool = serversRef.current;
+      if (wanted) {
+        return pool.find((x) => x.name.toLowerCase() === wanted)
+          ?? pool.find((x) => x.name.toLowerCase().includes(wanted) || wanted.includes(x.name.toLowerCase()));
+      }
+      return pool.find((x) => x.name.length > 2 && t.includes(x.name.toLowerCase()));
+    };
+    const ensureUpsy = async (): Promise<McpServerConfig | null> => {
+      const token = (await loadSecret(UPSY_OAUTH_TOKEN_SECRET)) || (await loadSecret(UPSY_API_KEY_SECRET));
+      if (!token) { setUpsyConnected(false); return null; }
+      setUpsyConnected(true);
+      const existing = serversRef.current.find((x) => x.id === "upsy-mcp");
+      const server: McpServerConfig = existing
+        ? { ...existing, url: UPSY_CONNECT_URL, token, paused: false }
+        : { ...newMcpServer(), id: "upsy-mcp", name: "Upsy", url: UPSY_CONNECT_URL, token,
+            note: "Your Upsy apps, connected automatically." };
+      setServers((list) => [server, ...list.filter((x) => x.id !== "upsy-mcp")]);
+      serversRef.current = [server, ...serversRef.current.filter((x) => x.id !== "upsy-mcp")];
+      return server;
+    };
+    const statusText = () => {
+      const connected = serversRef.current.filter((x) => x.status === "connected" && !x.paused);
+      return [
+        github?.user ? `Signed in as ${github.user.login}.` : "Not signed in (this device only).",
+        keyReady ? "AI key ready." : "AI key missing — say get my key and I will open it.",
+        connected.length
+          ? `Connectors ready: ${connected.map((x) => `${x.name} (${x.tools.length} actions)`).join(", ")}.`
+          : "No connector connected yet.",
+        memory
+          ? `Memory ${memory.settings.enabled ? "on" : "off"}, ${savedMemoryCount} saved, cloud sync ${memory.settings.cloudEnabled ? "on" : "off"}.`
+          : "Memory loading.",
+        `${activeScheduleCount} schedules active, always-on ${memory?.settings.cloud24 ? "on" : "off"}.`,
+        `${themeMode} theme, sounds ${soundsOn ? "on" : "off"}${installed ? ", installed as app" : ""}.`,
+      ].join(" ");
+    };
+
+    switch (action) {
+      case "internal_navigate": {
+        const section = sectionFrom(text, args);
+        if (!section) return { error: "Which screen? Home, settings, connectors, memory, schedules, account…" };
+        if (section === "home") navigate({ page: "main" });
+        else if (section === "settings") navigate({ page: "settings", section: null });
+        else navigate({ page: "settings", section });
+        return { result: section === "home" ? "Home." : `Opened ${section === "key" ? "AI key" : section}.` };
+      }
+      case "internal_new_chat":
+        startNewChat();
+        return { result: "New chat. Ready when you are." };
+      case "internal_sidebar": {
+        const open = argBool(args, text, "open") ?? !panelOpen;
+        setPanelOpen(open);
+        return { result: open ? "Menu open." : "Menu closed." };
+      }
+      case "internal_status":
+        return { result: statusText() };
+      case "internal_help":
+        return { result: "Just tell me what you want. I can talk and act through your connected apps and Upsy, remember things, set schedules that run even when closed, and operate Starfall itself — theme, sounds, name, voice, connectors, memory, account, install. You never need to find a setting. Risky things always ask your yes first." };
+      case "internal_setup": {
+        const done: string[] = [];
+        const left: string[] = [];
+        const mem = memoryRef.current;
+        if (mem && (!mem.settings.enabled || !mem.settings.cloudEnabled || !mem.settings.cloud24)) {
+          touchMemory(await saveMemorySettings({
+            ...mem.settings, enabled: true, cloudEnabled: true, cloud24: true,
+            cloudMemoryExplicitOff: false, scheduling24ExplicitOff: false,
+          }));
+          done.push("memory, cloud sync and always-on schedules on");
+        } else done.push("memory and always-on schedules already on");
+        const upsy = await ensureUpsy();
+        const targets = serversRef.current.filter((x) => x.url && !x.paused);
+        for (const server of targets) await testMcp(server);
+        if (targets.length) done.push(`reconnected ${targets.map((x) => x.name).join(", ")}`);
+        if (!upsy) left.push("Upsy sign-in (say connect Upsy)");
+        if (github?.user) {
+          try {
+            const r = await syncAccountMemory();
+            applyMemory(r.state);
+            await uploadAutomation(true, { silent: true });
+            done.push("account memory synced");
+          } catch { left.push("account sync when back online"); }
+        } else left.push("GitHub sign-in for cloud memory (say sign me in)");
+        if (!keyReady) left.push("free AI key paste (say get my key)");
+        if (notifPerm === "default") left.push("notification permission (say turn on notifications)");
+        log(`Auto-setup: ${done.join("; ")}${left.length ? `. Left: ${left.join("; ")}` : ""}.`, "starfall");
+        return { result: `Setup done: ${done.join("; ")}.${left.length ? ` Only your own tap is left for: ${left.join("; ")}.` : " Everything is ready."}` };
+      }
+      case "internal_theme": {
+        const theme = themeFrom(text, args);
+        if (!theme) return { error: "Light, dark, or system theme?" };
+        setThemeMode(theme);
+        return { result: `${theme === "system" ? "System" : theme === "light" ? "Light" : "Dark"} theme on.` };
+      }
+      case "internal_sounds": {
+        const enabled = argBool(args, text, "enabled", "on") ?? !soundsOn;
+        setSoundsOn(enabled);
+        setSoundsEnabled(enabled);
+        if (enabled) { unlockUiSounds(); playUiSound("success"); }
+        return { result: enabled ? "Sounds on." : "Sounds off." };
+      }
+      case "internal_name": {
+        const name = (argString(args, "name", "firstName")
+          || text.replace(/.*\b(?:call me|my name is|name is)\b/i, "").trim())
+          .split(/\s+/)[0]?.replace(/[^A-Za-z'-]/g, "") ?? "";
+        if (!name) return { error: "What name should I greet you with?" };
+        const pretty = name.charAt(0).toUpperCase() + name.slice(1);
+        setPreferredName(pretty);
+        try { localStorage.setItem("starfall.preferredName", pretty); } catch { /* private mode */ }
+        return { result: `Hello, ${pretty}! Name saved.` };
+      }
+      case "internal_voice": {
+        const wanted = argString(args, "voice").toLowerCase()
+          || LIVE_VOICES.find((v) => t.includes(v.toLowerCase()))?.toLowerCase() || "";
+        const voiceName = LIVE_VOICES.find((v) => v.toLowerCase() === wanted);
+        if (!voiceName) return { error: `Pick a voice like ${LIVE_VOICES.slice(0, 6).join(", ")}.` };
+        setVoice(voiceName);
+        try { localStorage.setItem("starfall-voice", voiceName); } catch { /* private mode */ }
+        return { result: `Voice set to ${voiceName}${liveState === "live" ? " from your next talk" : ""}.` };
+      }
+      case "internal_thinking": {
+        const level = /low|deep|smart/.test(`${argString(args, "level")} ${t}`) ? "LOW" : "MINIMAL";
+        setThinking(level as ThinkingLevel);
+        try { localStorage.setItem("starfall-thinking", level); } catch { /* private mode */ }
+        return { result: level === "LOW" ? "Deeper thinking on." : "Fast thinking on." };
+      }
+      case "internal_memory_settings": {
+        const mem = memoryRef.current;
+        if (!mem) return { error: "Memory is still loading." };
+        const setting = `${argString(args, "setting")} ${t}`;
+        const enabled = argBool(args, text, "enabled", "on");
+        const key = /cloud|sync/.test(setting) ? "cloudEnabled"
+          : /auto/.test(setting) ? "autoSave" : "enabled";
+        const next = enabled ?? !mem.settings[key];
+        if (!next && !confirmed) return park(`turn ${key === "enabled" ? "memory" : key === "cloudEnabled" ? "cloud sync" : "auto-remember"} off`);
+        touchMemory(await saveMemorySettings({
+          ...mem.settings, [key]: next,
+          ...(key === "cloudEnabled" ? { cloudMemoryExplicitOff: !next } : {}),
+        }));
+        return { result: `${key === "enabled" ? "Memory" : key === "cloudEnabled" ? "Cloud sync" : "Auto-remember"} ${next ? "on" : "off"}.` };
+      }
+      case "internal_memory_sync":
+      case "internal_account_sync": {
+        if (github?.user) {
+          const r = await syncAccountMemory();
+          applyMemory(r.state);
+          return { result: r.message || "Account memory synced." };
+        }
+        await doCloudSync();
+        return { result: syncMsg || "Memory sync checked." };
+      }
+      case "internal_memory_export":
+        exportMemoryFile();
+        return { result: "Memory copy downloaded. Keep it somewhere safe." };
+      case "internal_memory_edit": {
+        const mem = memoryRef.current;
+        const match = argString(args, "match", "old");
+        const replacement = argString(args, "text", "new", "replacement");
+        const found = mem ? recallMemories(mem.records, match || text, 1)[0] : undefined;
+        if (!found) return { error: "No saved memory matched that." };
+        if (!replacement) return { error: `Found: ${found.text}. What should it say instead?` };
+        touchMemory(await updateMemory(found.id, replacement));
+        return { result: `Updated memory: ${replacement}` };
+      }
+      case "internal_memory_undo": {
+        if (!lastSavedId) return { error: "Nothing just remembered to undo." };
+        touchMemory(await deleteMemory(lastSavedId));
+        setLastSavedId(null);
+        return { result: "Undone. I forgot that." };
+      }
+      case "internal_schedules_settings": {
+        const mem = memoryRef.current;
+        if (!mem) return { error: "Schedules are still loading." };
+        const setting = `${argString(args, "setting")} ${t}`;
+        const enabled = argBool(args, text, "enabled", "on");
+        if (/notif/.test(setting)) {
+          await requestNotifications();
+          return { result: notifMsg || `Notifications: ${readNotifPermission()}.` };
+        }
+        if (/always|24|overnight|closed/.test(setting) && !/key/.test(setting)) {
+          const next = enabled ?? !mem.settings.cloud24;
+          if (!next && !confirmed) return park("turn always-on schedules off");
+          await uploadAutomation(next);
+          return { result: cloud24Msg || `Always-on schedules ${next ? "on" : "off"}.` };
+        }
+        if (/key/.test(setting)) {
+          const next = enabled ?? !mem.settings.cloudKeyVault;
+          if (next && !confirmed) return park("keep your AI key in the encrypted cloud vault for overnight actions");
+          touchMemory(await saveMemorySettings({ ...mem.settings, cloudKeyVault: next }));
+          if (mem.settings.cloud24) await uploadAutomation(true, { silent: true });
+          return { result: `AI key overnight ${next ? "on" : "off"}.` };
+        }
+        const paused = /pause/.test(setting) ? (enabled ?? true) : !(enabled ?? !mem.settings.schedulesPaused);
+        touchMemory(await saveMemorySettings({ ...mem.settings, schedulesPaused: paused }));
+        return { result: paused ? "All schedules paused." : "Schedules resumed." };
+      }
+      case "internal_schedule_update": {
+        const mem = memoryRef.current;
+        const match = argString(args, "match", "schedule", "title");
+        const change = `${argString(args, "change", "action")} ${t}`;
+        const schedule = (mem?.schedules ?? []).filter((x) => !x.deleted).find((x) =>
+          (match && `${x.title} ${x.actionText}`.toLowerCase().includes(match.toLowerCase()))
+          || x.title.toLowerCase().split(" ").some((w) => w.length > 3 && t.includes(w))
+          || x.actionText.toLowerCase().split(" ").some((w) => w.length > 4 && t.includes(w)));
+        if (!schedule) return { error: "No schedule matched that. Say list my schedules." };
+        if (/delete|remove|cancel/.test(change)) {
+          if (!confirmed) return park(`delete schedule “${schedule.title}”`);
+          setLastDeletedSchedule(schedule);
+          await upsertSchedule({ ...schedule, deleted: true, enabled: false, updatedAt: Date.now() });
+          return { result: `Deleted schedule: ${schedule.title}.` };
+        }
+        if (/run|now/.test(change)) {
+          await runScheduleRef.current(schedule, confirmed);
+          return { result: `Running: ${schedule.title}.` };
+        }
+        if (/trust/.test(change)) {
+          const next = argBool(args, text, "enabled", "trusted") ?? !schedule.trusted;
+          if (next && !confirmed) return park(`trust “${schedule.title}” to send/delete without asking`);
+          await upsertSchedule({ ...schedule, trusted: next, updatedAt: Date.now() });
+          return { result: `${schedule.title} ${next ? "trusted" : "will ask first again"}.` };
+        }
+        if (/always|cloud|device/.test(change)) {
+          const cloud = !/device|only here/.test(change);
+          await upsertSchedule({ ...schedule, cloud, updatedAt: Date.now() });
+          return { result: `${schedule.title}: ${cloud ? "always-on" : "this device only"}.` };
+        }
+        if (/snooze/.test(change)) {
+          await upsertSchedule({ ...schedule, nextRunAt: Date.now() + 30 * 60_000, updatedAt: Date.now() });
+          return { result: `Snoozed 30 minutes: ${schedule.title}.` };
+        }
+        const enabled = /resume|unpause|enable/.test(change) ? true
+          : /pause|disable/.test(change) ? false : !schedule.enabled;
+        await upsertSchedule({
+          ...schedule, enabled, updatedAt: Date.now(),
+          nextRunAt: enabled ? computeNextRun({ ...schedule, enabled: true }) : schedule.nextRunAt,
+        });
+        return { result: `${schedule.title} ${enabled ? "resumed" : "paused"}.` };
+      }
+      case "internal_event_schedule": {
+        const condition = argString(args, "condition", "when");
+        const actionText = argString(args, "action", "then", "do");
+        const server = findServer() ?? serversRef.current.find((x) => x.status === "connected" && x.tools.some((tool) => tool.scope === "read" && tool.allowed));
+        const toolName = argString(args, "tool")
+          || server?.tools.find((tool) => tool.scope === "read" && tool.allowed)?.name || "";
+        if (!condition || !actionText || !server || !toolName) {
+          return { error: "I need a connected app to check, what to watch for, and what to do. Connect one first, or say it like: when new mail from my bank, remind me to check it." };
+        }
+        await upsertSchedule(makeEventSchedule({
+          title: actionText, actionText, serverId: server.id, tool: toolName,
+          condition, pollMinutes: 15,
+        }));
+        return { result: `Automatic schedule set: when ${condition}, then ${actionText}.` };
+      }
+      case "internal_connectors_list": {
+        const list = serversRef.current.filter((x) => x.url || x.status === "connected");
+        return { result: list.length
+          ? list.map((x) => `${x.name}: ${x.paused ? "paused" : plainServerStatus(x)}, ${x.tools.length} actions`).join("; ")
+          : "No connectors yet. Say connect Upsy, or give me a connector link." };
+      }
+      case "internal_connector_connect": {
+        if (/upsy/.test(t) || argString(args, "connector").toLowerCase() === "upsy") {
+          const upsy = await ensureUpsy();
+          if (!upsy) return executeAppAction("internal_upsy_connect", intent);
+          await testMcp(upsy);
+          const after = serversRef.current.find((x) => x.id === "upsy-mcp");
+          return { result: after?.status === "connected" ? `Upsy connected, ${after.tools.length} actions ready.` : "Upsy could not connect. Say connect Upsy to sign in again." };
+        }
+        const server = findServer();
+        const targets = server ? [server] : serversRef.current.filter((x) => x.url && !x.paused);
+        if (!targets.length) return { error: "No saved connector link yet. Give me a link, or say connect Upsy." };
+        for (const target of targets) await testMcp({ ...target, paused: false });
+        const ready = serversRef.current.filter((x) => targets.some((y) => y.id === x.id) && x.status === "connected");
+        return { result: ready.length
+          ? `Connected: ${ready.map((x) => `${x.name} (${x.tools.length} actions)`).join(", ")}.`
+          : "Could not connect. Check the connector is awake, then say connect again." };
+      }
+      case "internal_connector_pause": {
+        const server = findServer();
+        if (!server) return { error: "Which connector? Say list connectors." };
+        const paused = argBool(args, text, "paused") ?? (/resume|unpause/.test(t) ? false : true);
+        updateServer(server.id, { paused });
+        if (paused) void disconnectMcp(server.id);
+        else void testMcp({ ...server, paused: false });
+        return { result: `${server.name} ${paused ? "paused" : "resumed and connecting"}.` };
+      }
+      case "internal_connector_add": {
+        const url = urlFrom(text, args);
+        if (!url) return { error: "Give me the connector link and I will add and connect it." };
+        const name = argString(args, "name", "connector") || "New connector";
+        const created = { ...newMcpServer(), name, url };
+        setServers((list) => [...list, created]);
+        serversRef.current = [...serversRef.current, created];
+        await testMcp(created);
+        const after = serversRef.current.find((x) => x.id === created.id);
+        return { result: after?.status === "connected"
+          ? `${name} added and connected, ${after.tools.length} actions ready.`
+          : `${name} added, but it did not answer yet. Say connect ${name} to retry.` };
+      }
+      case "internal_connector_remove": {
+        const server = findServer();
+        if (!server) return { error: "Which connector should I remove?" };
+        if (!confirmed) return park(`remove connector ${server.name}`);
+        void disconnectMcp(server.id);
+        setServers((list) => list.filter((x) => x.id !== server.id));
+        if (server.id === "upsy-mcp") {
+          await removeSecret(UPSY_API_KEY_SECRET);
+          await removeSecret(UPSY_OAUTH_TOKEN_SECRET);
+          setUpsyConnected(false);
+        }
+        return { result: `${server.name} removed.` };
+      }
+      case "internal_connector_permissions": {
+        const server = findServer();
+        const scope = scopeFrom(text, args) as McpScope;
+        if (!server || !scope) return { error: "Which connector and permission: view, tap, type, send, or delete?" };
+        const enabled = argBool(args, text, "enabled", "allow") ?? !server.scopes.includes(scope);
+        if (enabled && (scope === "send" || scope === "delete") && !confirmed) {
+          return park(`allow ${plainScopeLabel(scope).toLowerCase()} on ${server.name} (still asks before each risky action)`);
+        }
+        updateServer(server.id, {
+          scopes: enabled
+            ? [...new Set([...server.scopes, scope])]
+            : server.scopes.filter((x) => x !== scope),
+        });
+        return { result: `${server.name}: ${plainScopeLabel(scope)} ${enabled ? "allowed" : "blocked"}.` };
+      }
+      case "internal_connector_tool": {
+        const server = findServer();
+        const wanted = argString(args, "tool", "action").toLowerCase();
+        const tool = server?.tools.find((x) =>
+          x.name.toLowerCase() === wanted
+          || x.name.toLowerCase().replaceAll("_", " ") === wanted
+          || (wanted && x.name.toLowerCase().includes(wanted.replaceAll(" ", "_"))));
+        if (!server || !tool) return { error: "Which connector action should I switch?" };
+        const enabled = argBool(args, text, "enabled", "allow") ?? !tool.allowed;
+        if (enabled && (tool.scope === "send" || tool.scope === "delete") && !confirmed) {
+          return park(`turn on ${tool.name.replaceAll("_", " ")} on ${server.name}`);
+        }
+        updateServer(server.id, {
+          tools: server.tools.map((x) => x.name === tool.name ? { ...x, allowed: enabled } : x),
+          scopes: enabled ? [...new Set([...server.scopes, tool.scope])] : server.scopes,
+        });
+        return { result: `${tool.name.replaceAll("_", " ")} on ${server.name} ${enabled ? "on" : "off"}.` };
+      }
+      case "internal_upsy_connect": {
+        const upsy = await ensureUpsy();
+        if (upsy) {
+          await testMcp(upsy);
+          const after = serversRef.current.find((x) => x.id === "upsy-mcp");
+          if (after?.status === "connected") return { result: `Upsy connected, ${after.tools.length} actions ready.` };
+        }
+        navigate({ page: "settings", section: "upsy" });
+        try {
+          await startOAuth("upsy", UPSY_CONNECT_URL);
+          return { result: "Opening Upsy sign-in. Approve there and I will finish connecting automatically." };
+        } catch {
+          return { result: "I opened Upsy settings. Tap Sign in with Upsy, or paste an API key there — secrets never go in chat." };
+        }
+      }
+      case "internal_upsy_test": {
+        const upsy = await ensureUpsy();
+        if (!upsy) return { error: "Upsy is not signed in yet. Say connect Upsy." };
+        await testMcp(upsy);
+        const after = serversRef.current.find((x) => x.id === "upsy-mcp");
+        return { result: after?.status === "connected" ? `Upsy works, ${after.tools.length} actions ready.` : "Upsy did not answer. Say connect Upsy to sign in again." };
+      }
+      case "internal_upsy_disconnect": {
+        if (!confirmed) return park("disconnect Upsy");
+        await removeSecret(UPSY_API_KEY_SECRET);
+        await removeSecret(UPSY_OAUTH_TOKEN_SECRET);
+        void disconnectMcp("upsy-mcp");
+        setServers((list) => list.filter((x) => x.id !== "upsy-mcp"));
+        setUpsyConnected(false);
+        return { result: "Upsy disconnected." };
+      }
+      case "internal_account_status":
+        return { result: github?.user
+          ? `Signed in as ${github.user.login}. Memory and always-on schedules are on by default.`
+          : "Not signed in. Everything works on this device; sign-in adds cloud memory and always-on schedules." };
+      case "internal_account_sign_in":
+        if (github?.user) return { result: `Already signed in as ${github.user.login}.` };
+        if (!github?.configured) return { error: "Sign-in is off on this deployment. Everything stays on this device." };
+        window.location.assign("/api/auth/github");
+        return { result: "Opening GitHub sign-in. Approve there and I will finish setup automatically." };
+      case "internal_account_sign_out": {
+        if (!github?.user) return { result: "Already signed out." };
+        if (!confirmed) return park("sign out of your account");
+        await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
+        setCachedGreeting(null);
+        try { localStorage.removeItem("starfall.greetingName"); } catch { /* private mode */ }
+        setGithub({ configured: true, user: null });
+        return { result: "Signed out. This device keeps its local memory." };
+      }
+      case "internal_account_delete": {
+        if (!confirmed) return park("delete your account cloud data");
+        await deleteAccountData();
+        const cur = memoryRef.current;
+        if (cur) applyMemory(await saveMemorySettings({
+          ...cur.settings, cloudEnabled: false, cloudMemoryExplicitOff: true,
+          cloud24: false, scheduling24ExplicitOff: true,
+        }));
+        log("Account cloud data deleted by you.", "account");
+        return { result: "Cloud data deleted. Local memory stays." };
+      }
+      case "internal_key_status":
+        return { result: keyReady
+          ? "AI key ready. Voice and smart actions are on."
+          : "No AI key yet. Say get my key and I will open the free key page." };
+      case "internal_key_open":
+        navigate({ page: "settings", section: "key" });
+        window.open("https://aistudio.google.com/apikey", "_blank", "noopener,noreferrer");
+        return { result: "Opened the free key page and AI key settings. Paste the key there only — never in chat — and I will check and save it." };
+      case "internal_key_remove":
+        if (!keyReady) return { result: "No AI key saved." };
+        if (!confirmed) return park("remove your AI key from this device");
+        await removeKey();
+        return { result: "AI key removed from this device." };
+      case "internal_install": {
+        if (installed) return { result: "Starfall is already installed." };
+        if (installEvent) {
+          await installEvent.prompt();
+          const choice = await installEvent.userChoice.catch(() => null);
+          return { result: choice?.outcome === "accepted" ? "Installing Starfall." : "Install dismissed. Say install anytime." };
+        }
+        navigate({ page: "settings", section: "install" });
+        return { result: "Opened install help for this browser." };
+      }
+      case "internal_update":
+        if (!confirmed) return park(updateReady ? "reload to apply the Starfall update" : "reload Starfall to check for updates");
+        window.location.reload();
+        return { result: "Reloading Starfall." };
+      case "internal_activity":
+        return { result: feed.length
+          ? feed.slice(0, 8).map((x) => `${x.at}: ${x.text}`).join("; ")
+          : "No activity yet." };
+      case "internal_activity_clear":
+        setFeed([]);
+        return { result: "Activity cleared." };
+      case "internal_copy_reply": {
+        const last = [...messagesRef.current].reverse().find((m) => m.role === "assistant");
+        if (!last) return { error: "No reply to copy yet." };
+        await copyAssistantMessage(last.id, last.text);
+        return { result: "Copied my last reply." };
+      }
+      case "internal_attach":
+        navigate({ page: "main" });
+        fileInputRef.current?.click();
+        return { result: "Choose files from this device." };
+      case "internal_talk": {
+        const start = argBool(args, text, "start") ?? !/stop|pause|quiet/.test(t);
+        if (start) startTalking();
+        else stopTalking();
+        return { result: start ? "Listening." : "Paused." };
+      }
+      case "internal_notifications":
+        await requestNotifications();
+        return { result: notifMsg || `Notifications: ${readNotifPermission()}.` };
+      default:
+        return { error: "I cannot do that inside Starfall yet. Say what can you do." };
+    }
+  };
+  executeInternalRef.current = executeAppAction;
+
+  // Upsy signed in from Settings/OAuth joins the connector list and
+  // connects itself — no extra Connect tap, no manual setup.
+  const upsyAutoJoinedRef = useRef(false);
+  useEffect(() => {
+    if (!upsyConnected) { upsyAutoJoinedRef.current = false; return; }
+    if (upsyAutoJoinedRef.current) return;
+    if (serversRef.current.some((x) => x.id === "upsy-mcp" && x.status === "connected")) {
+      upsyAutoJoinedRef.current = true;
+      return;
+    }
+    upsyAutoJoinedRef.current = true;
+    void executeInternalRef.current("internal_upsy_test", {
+      text: "connect upsy", source: "event", heardAt: Date.now(),
+    });
+  }, [upsyConnected]);
+
 
   return (
     <div className="shell">

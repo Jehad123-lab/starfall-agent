@@ -169,8 +169,10 @@
 
 .settings-row-trail {
   display: inline-flex;
-  align-self: center;
+  align-self: flex-start;
   align-items: center;
+  /* Optical: centre value/chevron on the title line, not the whole row. */
+  padding-top: calc((var(--shade-title-m-lh) - var(--shade-label-l-lh)) / 2);
   gap: var(--shade-space-s);
   color: var(--shade-base-content-2);
   flex: none;
@@ -200,7 +202,11 @@
 }
 
 .settings-disclosure-trigger {
-  padding-inline: 0;
+  /* Same inset as row buttons; negative margin keeps text on page edge
+     while hover surface breathes evenly on both sides. */
+  width: calc(100% + var(--shade-space-m) * 2);
+  margin-inline: calc(-1 * var(--shade-space-m));
+  padding-inline: var(--shade-space-m);
 }
 
 .settings-disclosure-body {
