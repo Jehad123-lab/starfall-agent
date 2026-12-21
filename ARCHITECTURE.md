@@ -40,5 +40,7 @@ New code goes in the module that owns the concern — never grow App.tsx.
 Motion rules: page = blur fade only; accordion = height only, opaque;
 click/drag = gentle spring; appear/depart = easeOutBack/easeInBack.
 Notifications: stacked temporary popups bottom center, never eye-catchy
-(no color/icon/sound/shadow); ongoing Listening/Working, confirm bars,
-form validation, and the sync code stay contextual in place.
+(no color/icon/sound/shadow); ongoing homepage Listening/Connecting/
+Working is one sticky popup in the same stack, pinned nearest the
+composer and leaving when the state ends — no top status label.
+Confirm bars, form validation, and the sync code stay contextual.

@@ -1,10 +1,12 @@
 // Mock-only calm toast tests. No DOM, network, or timers.
 import assert from "node:assert/strict";
 import {
+  HOME_STATUS_KEY,
   MAX_TOASTS,
   classifyActivityToast,
   classifyStatusToast,
   enqueueToast,
+  homeStatusText,
   makeToast,
   toastDurationMs,
 } from "../src/toasts.ts";
@@ -16,15 +18,31 @@ assert.deepEqual(classifyStatusToast("Connectors connected."), {
   tone: "success",
 });
 
-// Ongoing state is not a notification: it stays in the top status /
-// composer context and never pops up repeatedly.
+// Homepage status is the same calm bottom-center popup stack
+// (Shifat 2026-12-21 19:03): ongoing Listening/Connecting/mic state
+// is one deduped sticky popup that leaves when the state ends.
+// Idle "Ready" is the absence of status, so it never pops up.
+assert.equal(classifyStatusToast("Ready when you are."), null);
 for (const text of [
-  "Ready when you are.",
   "Listening — 96 actions ready.",
+  "Listening. Add a connector in Connectors to control your apps.",
   "Connecting voice chat…",
   "Still connecting voice chat…",
   "Allow the microphone so Starfall can hear you…",
-]) assert.equal(classifyStatusToast(text), null, text);
+]) {
+  assert.deepEqual(classifyStatusToast(text), {
+    key: HOME_STATUS_KEY, text, tone: "neutral", sticky: true,
+  }, text);
+}
+
+// Derived homepage status: one plain word, Connecting wins over
+// Listening, Working wins while an action runs, idle is no popup.
+assert.equal(homeStatusText({ listening: false, connecting: false, busy: false }), "");
+assert.equal(homeStatusText({ listening: true, connecting: false, busy: false }), "Listening");
+assert.equal(homeStatusText({ listening: false, connecting: true, busy: false }), "Connecting");
+assert.equal(homeStatusText({ listening: true, connecting: true, busy: false }), "Connecting");
+assert.equal(homeStatusText({ listening: true, connecting: false, busy: true }), "Working");
+assert.equal(homeStatusText({ listening: false, connecting: false, busy: true }), "Working");
 
 assert.equal(classifyStatusToast("Could not copy. Select the text to copy it.").tone, "error");
 assert.equal(classifyStatusToast("Key saved. Tap the mic to start talking.").key, "ai-key");
@@ -86,10 +104,25 @@ stack = enqueueToast(stack, makeToast(3, {
 assert.equal(stack.at(-1).actionLabel, "Retry");
 assert.equal(stack.at(-1).onAction, retry);
 
+// Homepage status stacks with outcomes, pinned nearest the composer,
+// and outcome popups can never evict it while the mic is live.
+stack = enqueueToast([], makeToast(10, classifyStatusToast("Listening — 96 actions ready.")));
+assert.equal(stack[0].durationMs, 0); // sticky: no auto-dismiss timer
+for (let i = 1; i <= MAX_TOASTS + 1; i++) {
+  stack = enqueueToast(stack, makeToast(10 + i, { key: `o${i}`, text: `Outcome ${i}`, tone: "neutral" }));
+}
+assert.equal(stack.length, MAX_TOASTS);
+assert.deepEqual(stack.map((t) => t.text), ["Outcome 3", "Outcome 4", "Listening — 96 actions ready."]);
+// A status change updates the same popup in place, never a second one.
+stack = enqueueToast(stack, makeToast(99, { key: HOME_STATUS_KEY, text: "Working", tone: "neutral", sticky: true }));
+assert.equal(stack.filter((t) => t.key === HOME_STATUS_KEY).length, 1);
+assert.equal(stack.at(-1).text, "Working");
+assert.equal(stack.at(-1).id, 10);
+
 // Dwell is temporary, longer only when the words need reading time.
 assert.ok(toastDurationMs("Connectors connected.", "success") >= 3200);
 assert.ok(toastDurationMs("Connectors connected.", "success") <= 5200);
 assert.ok(toastDurationMs("Could not start voice chat. Check your AI key and connection, then try again.", "error") > toastDurationMs("Stopped.", "neutral"));
 assert.ok(toastDurationMs("x".repeat(400), "error") <= 9000);
 
-console.log("toast mock tests passed (31)");
+console.log("toast mock tests passed (47)");

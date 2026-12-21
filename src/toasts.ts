@@ -1,15 +1,21 @@
 /**
  * Calm temporary notifications (Shifat 2026-12-21 18:55 Dhaka):
  * status + activity outcomes stack as small popups at bottom center,
- * then leave by themselves. Never eye-catchy: no color/icon/sound is
- * attached to a tone here — tone only sets dwell time and live-region
- * urgency in the component. Activity history stays complete in the
- * feed; this module only decides what is worth popping up.
+ * then leave by themselves. Homepage status is the same stack
+ * (19:03): ongoing Listening/Connecting/Working is one sticky popup
+ * pinned nearest the composer, updating in place and leaving when
+ * the state ends — never a top-of-page label. Never eye-catchy: no
+ * color/icon/sound is attached to a tone here — tone only sets dwell
+ * time and live-region urgency in the component. Activity history
+ * stays complete in the feed; this module only decides what pops up.
  *
  * Pure logic, mock-tested in scripts/test-toasts.mjs.
  */
 
 export type ToastTone = "neutral" | "success" | "warning" | "error";
+
+/** The one ongoing homepage-status popup (Listening/Connecting/Working). */
+export const HOME_STATUS_KEY = "home-status";
 
 export interface ToastNotice {
   /** Semantic identity: same key replaces, never stacks duplicates. */
@@ -18,6 +24,12 @@ export interface ToastNotice {
   tone: ToastTone;
   actionLabel?: string;
   onAction?: () => void;
+  /**
+   * Ongoing state, not an outcome: no auto-dismiss timer. The owner
+   * removes it when the state ends, so a live mic is never hidden
+   * by a dwell timer or evicted by outcome popups.
+   */
+  sticky?: boolean;
 }
 
 export interface ToastItem extends ToastNotice {
@@ -35,18 +47,44 @@ export function toastDurationMs(text: string, tone: ToastTone): number {
 }
 
 export function makeToast(id: number, notice: ToastNotice): ToastItem {
-  return { ...notice, id, durationMs: toastDurationMs(notice.text, notice.tone) };
+  return {
+    ...notice,
+    id,
+    durationMs: notice.sticky ? 0 : toastDurationMs(notice.text, notice.tone),
+  };
 }
 
 /**
  * Add to the stack (render order: oldest top, newest bottom-center).
  * A notice with an existing key replaces that popup in place — keeping
  * its id so layout motion stays calm — and moves to the newest slot.
+ * A sticky homepage-status popup is pinned in the bottom slot nearest
+ * the composer: outcomes stack above it and can never evict it.
  */
 export function enqueueToast(stack: ToastItem[], next: ToastItem): ToastItem[] {
   const existing = stack.find((t) => t.key === next.key);
   const merged = existing ? { ...next, id: existing.id } : next;
-  return [...stack.filter((t) => t.key !== next.key), merged].slice(-MAX_TOASTS);
+  const all = [...stack.filter((t) => t.key !== next.key), merged];
+  const sticky = all.filter((t) => t.sticky);
+  const outcomes = all.filter((t) => !t.sticky);
+  const room = Math.max(0, MAX_TOASTS - sticky.length);
+  return [...(room ? outcomes.slice(-room) : []), ...sticky.slice(-MAX_TOASTS)];
+}
+
+/**
+ * Derived homepage status word from live state. Connecting wins over
+ * Listening (not hearing yet), Working wins while an action runs,
+ * idle is "" — no popup, because Ready is the absence of status.
+ */
+export function homeStatusText(state: {
+  listening: boolean;
+  connecting: boolean;
+  busy: boolean;
+}): string {
+  if (state.connecting) return "Connecting";
+  if (state.busy) return "Working";
+  if (state.listening) return "Listening";
+  return "";
 }
 
 const slug = (text: string): string =>
@@ -95,17 +133,18 @@ const notice = (text: string): ToastNotice => ({
 });
 
 /**
- * Home status line → popup, except ongoing state (Ready / Listening /
- * Connecting / mic permission) which already lives in the top status
- * and must never pop up on repeat.
+ * Home status → popup. Ongoing state (Listening / Connecting / mic
+ * permission) is the one sticky homepage-status popup in the same
+ * bottom-center stack; it updates in place and leaves when the state
+ * ends. Idle "Ready" never pops up.
  */
 export function classifyStatusToast(text: string): ToastNotice | null {
   const t = text.trim();
   if (!t) return null;
   if (/^ready when you are\.?$/i.test(t)) return null;
-  if (/^listening\b/i.test(t)) return null;
-  if (/^(still )?connecting\b/i.test(t)) return null;
-  if (/^allow the microphone\b/i.test(t)) return null;
+  if (/^listening\b/i.test(t) || /^(still )?connecting\b/i.test(t) || /^allow the microphone\b/i.test(t)) {
+    return { key: HOME_STATUS_KEY, text: t, tone: "neutral", sticky: true };
+  }
   return notice(t);
 }
 

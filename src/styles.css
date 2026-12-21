@@ -390,44 +390,13 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.topbar-right {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: var(--shade-space-s);
-  flex: none;
-}
-.top-status {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--shade-space-s);
-  color: var(--shade-base-content-2);
-  font-size: var(--shade-label-l-size);
-  line-height: var(--shade-label-l-lh);
-  font-weight: var(--shade-label-l-weight);
-  letter-spacing: var(--shade-label-l-ls);
-  white-space: nowrap;
-  padding-right: var(--shade-space-xs);
-}
-.status-dot {
-  width: var(--shade-space-s);
-  height: var(--shade-space-s);
-  border-radius: var(--shade-radius-full);
-  flex: none;
-  background: var(--shade-base-content-3);
-}
-/* Ongoing Listening/Working state only: one quiet neutral dot, no
-   pulse, no status color — never eye-catchy (Shifat 2026-12-21). */
-.status-dot.listening,
-.status-dot.busy {
-  background: var(--shade-base-content-3);
-}
-
 /* ---- Stacked temporary popups, bottom center ----
-   Status + activity outcomes (Shifat 2026-12-21 18:55): calm stack
-   above the composer, muted Surface 3 + Content 2, no border, no
-   shadow, no icon, no status color. Plain notices never block taps;
-   only an actionable notice (Retry / Refresh) takes pointer events. */
+   Status + activity outcomes (Shifat 2026-12-21 18:55) and ongoing
+   homepage status Listening/Connecting/Working (19:03): one calm
+   stack above the composer, muted Surface 3 + Content 2, no border,
+   no shadow, no icon, no status color, no top status label. Plain
+   notices never block taps; only an actionable notice (Retry /
+   Refresh) takes pointer events. */
 .toast-stack {
   position: fixed;
   left: 0;
@@ -1696,4 +1665,32 @@ select {
 :root:active-view-transition *::before,
 :root:active-view-transition *::after {
   animation-play-state: paused !important;
+}
+
+/* Crash screen (edge cases): calm, centered, token-only, generous
+   spacing — a failure is a quiet room with one way out, never a
+   blank page or a raw error. */
+.crash-screen {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--shade-space-l);
+  padding: var(--shade-space-xl);
+  text-align: center;
+  background: var(--shade-base-surface-1);
+  color: var(--shade-base-content-1);
+}
+.crash-screen h1 {
+  margin: 0;
+  font-size: var(--shade-title-l-size);
+  line-height: var(--shade-title-l-lh);
+}
+.crash-screen p {
+  margin: 0;
+  max-width: 36ch;
+  color: var(--shade-base-content-2);
+  font-size: var(--shade-body-l-size);
+  line-height: var(--shade-body-l-lh);
 }

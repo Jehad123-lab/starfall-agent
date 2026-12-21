@@ -100,8 +100,9 @@ import { MorphIcon } from "./components/MorphIcon";
 import { HomeGreeting, deriveFirstName } from "./components/HomeGreeting";
 import { ToastStack } from "./components/ToastStack";
 import {
-  classifyActivityToast, classifyStatusToast, enqueueToast, makeToast,
-  toastKey, toastTone, type ToastItem, type ToastNotice,
+  HOME_STATUS_KEY, classifyActivityToast, classifyStatusToast, enqueueToast,
+  homeStatusText, makeToast, toastKey, toastTone,
+  type ToastItem, type ToastNotice,
 } from "./toasts";
 import { UPSY_API_KEY_SECRET, UPSY_OAUTH_TOKEN_SECRET } from "./upsy-secrets";
 import { parseRoute, routeHash, routesEqual, type Route, type SettingsSection } from "./route";
@@ -408,7 +409,10 @@ export default function App() {
   /* Stacked temporary popups, bottom center (Shifat 2026-12-21 18:55).
      One calm stack for status + activity outcomes: deduplicated by
      semantic key, capped at three, auto-dismissed, no sound/color/icon.
-     Activity history below stays complete even when a popup is quiet. */
+     Homepage status is the same stack (19:03): ongoing Listening /
+     Connecting / Working is one sticky popup pinned nearest the
+     composer, leaving when the state ends. Activity history below
+     stays complete even when a popup is quiet. */
   const dismissToast = useCallback((id: number) => {
     const timer = toastTimersRef.current.get(id);
     if (timer) clearTimeout(timer);
@@ -416,9 +420,17 @@ export default function App() {
     toastsRef.current = toastsRef.current.filter((t) => t.id !== id);
     setToasts(toastsRef.current);
   }, []);
+  const dismissToastByKey = useCallback((key: string) => {
+    const toast = toastsRef.current.find((t) => t.key === key);
+    if (toast) dismissToast(toast.id);
+  }, [dismissToast]);
   const scheduleToast = useCallback((toast: ToastItem) => {
     const old = toastTimersRef.current.get(toast.id);
     if (old) clearTimeout(old);
+    toastTimersRef.current.delete(toast.id);
+    // Sticky homepage status has no dwell timer: it leaves with the
+    // state, so a live mic is never hidden by a timeout.
+    if (toast.sticky) return;
     toastTimersRef.current.set(
       toast.id,
       setTimeout(() => dismissToast(toast.id), toast.durationMs),
@@ -463,6 +475,23 @@ export default function App() {
     };
   }, [scheduleToast]);
 
+  /* Homepage status in the same bottom-center stack: derived live
+     state drives one sticky popup. Richer status words ("Listening —
+     96 actions ready.", "Allow the microphone…") arrive through
+     setStatus and replace the plain word in place; idle removes it. */
+  useEffect(() => {
+    const text = homeStatusText({
+      listening: liveState === "live" || demoListening,
+      connecting: liveState === "connecting",
+      busy,
+    });
+    if (text) {
+      pushToast({ key: HOME_STATUS_KEY, text, tone: "neutral", sticky: true });
+    } else {
+      dismissToastByKey(HOME_STATUS_KEY);
+    }
+  }, [liveState, demoListening, busy, pushToast, dismissToastByKey]);
+
   const addFeed = useCallback((text: string, source: string) => {
     setFeed((f) => (f[0]?.text === text
       ? f
@@ -475,7 +504,7 @@ export default function App() {
     if (popup) pushToast(popup);
   }, [addFeed, pushToast]);
 
-  /** Home status outcomes pop up; ongoing Listening/Connecting does not. */
+  /** Home status pops up in the same stack; ongoing state is sticky. */
   const setStatus = useCallback((text: string) => {
     setStatusState(text);
     const popup = classifyStatusToast(text);
@@ -490,7 +519,12 @@ export default function App() {
      in place and must never enter Activity history. */
   const announceSettings = useCallback((text: string, source: string) => {
     if (!text || text.startsWith("Your code:")) return;
-    pushToast(classifyStatusToast(text) ?? { key: toastKey(text), text, tone: toastTone(text) });
+    const popup = classifyStatusToast(text);
+    // Settings outcomes are temporary even if the words look like
+    // ongoing homepage status; sticky is homepage state only.
+    pushToast(popup && !popup.sticky
+      ? popup
+      : { key: toastKey(text), text, tone: toastTone(text) });
     addFeed(text, source);
   }, [addFeed, pushToast]);
   const setKeyMsg = useCallback((text: string) => {
@@ -2481,9 +2515,9 @@ export default function App() {
   const connectedCount = servers.filter((s) => s.status === "connected" && !s.paused).length;
   const hasThread = messages.length > 0 || Boolean(userText.trim()) || Boolean(agentText.trim());
   const activeWorking = listening || liveState === "connecting" || busy;
-  const topStatusLabel = listening ? "Listening" : liveState === "connecting" ? "Connecting" : busy ? "Working" : "";
-  // Status outcomes are stacked bottom-center popups (ToastStack);
-  // there is deliberately no persistent inline status line anymore.
+  // All status — outcomes and ongoing homepage Listening/Connecting/
+  // Working — is the stacked bottom-center popup stack (ToastStack);
+  // there is deliberately no top or inline status label anymore.
 
   const copyAssistantMessage = async (id: number, text: string) => {
     let ok = false;
@@ -3351,14 +3385,6 @@ export default function App() {
               <SidebarSimple size={20} weight="regular" aria-hidden="true" />
             </Button>
           </div>
-          {topStatusLabel && (
-            <div className="topbar-right">
-              <span className="top-status" role="status" aria-live="polite">
-                <span className={`status-dot ${listening ? "listening" : "busy"}`} aria-hidden />
-                {topStatusLabel}
-              </span>
-            </div>
-          )}
         </header>
 
         <main
