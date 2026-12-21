@@ -32,4 +32,23 @@ assert.ok(!/upsy-api-key|upsy-oauth-token/.test(app.replace(/removeSecret\("upsy
 assert.match(read("../src/gemini.ts"), /SERVER_KEY/);
 assert.match(read("../src/mcp.ts"), /serverSide/);
 
+// Vercel ROI features: Fluid + Blob + Cron already server path; Sandbox
+// is an internal signed-in code runner, never a default connector.
+const vercel = JSON.parse(read("../vercel.json"));
+assert.equal(vercel.fluid, true);
+assert.equal(vercel.functions["api/**/*.ts"].maxDuration, 300);
+assert.deepEqual(vercel.crons, [{ path: "/api/cron/run", schedule: "0 3 * * *" }]);
+assert.match(read("../.github/workflows/starfall-cron.yml"), /\*\/5 \* \* \* \*/);
+assert.match(read("../api/_account.ts"), /@vercel\/blob/);
+assert.equal(existsSync(new URL("../api/sandbox.ts", import.meta.url)), true);
+const sandbox = read("../api/sandbox.ts");
+assert.match(sandbox, /readSession/);
+assert.match(sandbox, /networkPolicy: "deny-all"/);
+assert.match(sandbox, /persistent: false/);
+assert.match(sandbox, /timeout: 60_000/);
+assert.ok(!/process\.env\.(?!VERCEL)/.test(sandbox), "no app secrets into sandbox");
+assert.match(read("../src/app-tools.ts"), /internal_run_code/);
+assert.match(app, /case "internal_run_code"/);
+assert.match(app, /park\("run code in the cloud sandbox"\)/);
+
 console.log("test-backend: ok");

@@ -62,6 +62,7 @@ export const APP_TOOL_DESCRIPTIONS: Record<string, string> = {
   internal_attach: "Open the file picker to attach files from this device",
   internal_talk: "Start or stop voice talking (args: start true/false)",
   internal_notifications: "Turn on / check notifications permission",
+  internal_run_code: "Run short JavaScript or Python code in the isolated cloud sandbox, no network or secrets (args: language, code; needs confirm)",
   ask_confirm: "Intent is real but risky or unclear — ask the person to confirm first",
   wait: "Wait — not enough information yet, ask one small question or do nothing yet",
   do_nothing: "No action intended — conversation only",

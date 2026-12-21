@@ -3380,6 +3380,27 @@ export default function App() {
       case "internal_notifications":
         await requestNotifications();
         return { result: notifMsg || `Notifications: ${readNotifPermission()}.` };
+      case "internal_run_code": {
+        if (!confirmed) return park("run code in the cloud sandbox");
+        const code = argString(args, "code", "script");
+        if (!code) return { error: "What code should I run?" };
+        const language = /python/.test(argString(args, "language", "lang").toLowerCase())
+          ? "python" : "javascript";
+        try {
+          const res = await fetch("/api/sandbox", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ language, code }),
+          });
+          const data = await res.json().catch(() => null) as
+            { stdout?: string; stderr?: string; exitCode?: number; error?: string } | null;
+          if (!res.ok || !data) return { error: data?.error || "Cloud sandbox could not run that." };
+          const out = [data.stdout, data.stderr].filter(Boolean).join("\n").trim();
+          return { result: out || `Ran with exit code ${data.exitCode ?? 0}. No output.` };
+        } catch {
+          return { error: "Cloud sandbox could not run that. Check connection and try again." };
+        }
+      }
       default:
         return { error: "I cannot do that inside Starfall yet. Say what can you do." };
     }

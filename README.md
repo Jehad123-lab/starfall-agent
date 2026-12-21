@@ -91,6 +91,17 @@ on Vercel per account — the browser is a thin voice/UI shell with a
 local cache. Guest mode is demo/local until sign-in. Private MCP
 addresses and tokens never appear in this repo.
 
+**Vercel features used (ROI only):** Fluid Compute for the I/O-heavy
+server functions, private Blob for the per-account vault, Vercel Cron
+as the daily backup trigger (GitHub Actions calls the same executor
+every 5 minutes on Hobby), and Vercel Sandbox as an internal,
+confirm-first code runner — signed-in only, network denied, no
+secrets passed in, non-persistent, 60-second cap; it is not a default
+connector. Vercel Workflows is deliberately not layered on yet: this
+plain Vite + Functions app has no supported Workflow framework
+integration, and the Blob-backed executor is already idempotent, so a
+second durable engine would duplicate schedule execution.
+
 Built to kill OpenAI Skydive where it cannot go: weak Android phones,
 anyone who cannot pay premium plans, and anyone who does not want
 their whole desktop streamed to the cloud. (Skydive reached Windows
