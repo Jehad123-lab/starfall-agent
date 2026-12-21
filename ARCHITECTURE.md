@@ -7,6 +7,8 @@ Every Vercel feature (Sandbox/computer/browser, Blob vault, cron,
 server functions) is owner-only per deployment (`api/_owner.ts`);
 each GitHub account connects their own Vercel by one-click deploying
 their own copy, where repo-owner detection makes them the owner.
+The Deploy Button `stores` parameter provisions a private Blob store
+during deploy, so users never create one manually afterward.
 Nobody spends another account's Vercel quota.
 New code goes in the module that owns the concern — never grow App.tsx.
 
