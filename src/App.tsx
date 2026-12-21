@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { motion } from "framer-motion";
+import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
 import { animateLayout, animateView } from "framer-motion/dom";
 import { ArrowCounterClockwise } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise";
 import { ArrowLeft } from "@phosphor-icons/react/dist/csr/ArrowLeft";
@@ -1821,13 +1821,13 @@ export default function App() {
     }
     const forward =
       next.page === "settings" && (prev.page !== "settings" || Boolean(next.section && !prev.section));
-    const dx = forward ? 12 : -12;
+    const dx = forward ? 8 : -8;
     const view = animateView(() => flushSync(applyRoute), { interrupt: "immediate" })
       .layout({ duration: VIEW_IN_S, ease: MOTION_EASE })
       .old(
         {
           opacity: [1, 0],
-          filter: ["blur(0px)", "blur(2px)"],
+          filter: ["blur(0px)", "blur(4px)"],
           transform: ["translateX(0px)", `translateX(${-dx}px)`],
         },
         { duration: VIEW_OUT_S, ease: MOTION_EASE },
@@ -1835,7 +1835,7 @@ export default function App() {
       .new(
         {
           opacity: [0, 1],
-          filter: ["blur(2px)", "blur(0px)"],
+          filter: ["blur(4px)", "blur(0px)"],
           transform: [`translateX(${dx}px)`, "translateX(0px)"],
         },
         { duration: VIEW_IN_S, ease: MOTION_EASE },
@@ -2120,7 +2120,7 @@ export default function App() {
             onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "connectors" }); }}
           >
             {(railSection === "connectors" || railSection === "upsy") && (
-              <span className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
+              <motion.span layout="position" layoutId="rail-active-bg" className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
             )}
             <span className="rail-icon-box">
               <MorphIcon
@@ -2141,7 +2141,7 @@ export default function App() {
             onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "appearance" }); }}
           >
             {railSection === "appearance" && (
-              <span className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
+              <motion.span layout="position" layoutId="rail-active-bg" className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
             )}
             <span className="rail-icon-box">
               <MorphIcon
@@ -2162,7 +2162,7 @@ export default function App() {
             onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "memory" }); }}
           >
             {railSection === "memory" && (
-              <span className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
+              <motion.span layout="position" layoutId="rail-active-bg" className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
             )}
             <span className="rail-icon-box">
               <MorphIcon
@@ -2183,7 +2183,7 @@ export default function App() {
             onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "schedules" }); }}
           >
             {railSection === "schedules" && (
-              <span className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
+              <motion.span layout="position" layoutId="rail-active-bg" className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
             )}
             <span className="rail-icon-box">
               <MorphIcon
@@ -2204,7 +2204,7 @@ export default function App() {
             onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "key" }); }}
           >
             {railSection === "key" && (
-              <span className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
+              <motion.span layout="position" layoutId="rail-active-bg" className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
             )}
             <span className="rail-icon-box">
               <MorphIcon
@@ -2226,7 +2226,7 @@ export default function App() {
             onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "activity" }); }}
           >
             {railSection === "activity" && (
-              <span className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
+              <motion.span layout="position" layoutId="rail-active-bg" className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
             )}
             <span className="rail-icon-box">
               <MorphIcon
@@ -2248,7 +2248,7 @@ export default function App() {
               onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "install" }); }}
             >
               {railSection === "install" && (
-                <span className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
+                <motion.span layout="position" layoutId="rail-active-bg" className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
               )}
               <span className="rail-icon-box">
                 <MorphIcon
@@ -2273,7 +2273,7 @@ export default function App() {
             onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "account" }); }}
           >
             {railSection === "account" && (
-              <span className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
+              <motion.span layout="position" layoutId="rail-active-bg" className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
             )}
             {github?.user ? (
               <>
@@ -2337,26 +2337,26 @@ export default function App() {
         </header>
 
         {updateReady && (
-          <div className="banner" role="status">Update ready.
+          <motion.div layout="position" className="banner" role="status">Update ready.
             <Button variant="primary" size="M" customRadius={shadeTokens.Radius.XL - shadeTokens.Space.M} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => window.location.reload()}>
               <ArrowsClockwise size={16} weight="regular" aria-hidden="true" />
               <span>Refresh</span>
             </Button>
-          </div>
+          </motion.div>
         )}
 
         <main
           className={`main-stage ${isSettings ? "is-settings" : hasThread ? "has-thread" : "is-empty"}`}
         >
           {!isSettings ? (
-          <div className={`stage-canvas ${hasThread ? "has-thread" : "is-empty"}`}>
-            <section className={`thread-area ${hasThread ? "has-thread" : "is-empty"}`} aria-label="Conversation">
+          <motion.div layout="position" className={`stage-canvas ${hasThread ? "has-thread" : "is-empty"}`}>
+            <motion.section layout="position" className={`thread-area ${hasThread ? "has-thread" : "is-empty"}`} aria-label="Conversation">
               {!hasThread ? (
                 <HomeGreeting user={{ name: preferredName.trim() || github?.user?.name, login: github?.user?.login }} />
               ) : (
-                <div className="thread" role="log" aria-live="polite">
+                <motion.div layout="position" className="thread" role="log" aria-live="polite">
                   {messages.map((m) => (
-                    <div key={m.id} className={`msg ${m.role}`}>
+                    <motion.div layout="position" key={m.id} className={`msg ${m.role}`}>
                       {m.attachments && m.attachments.length > 0 && (
                         <div className="msg-attachments">
                           {m.attachments.map((a, idx) => (
@@ -2403,15 +2403,15 @@ export default function App() {
                           </span>
                         </div>
                       )}
-                    </div>
+                    </motion.div>
                   ))}
                   {userText.trim() && (
-                    <div className="msg user streaming">{userText}</div>
+                    <motion.div layout="position" className="msg user streaming">{userText}</motion.div>
                   )}
                   {agentText.trim() && (
-                    <div className="msg assistant streaming">{agentText}</div>
+                    <motion.div layout="position" className="msg assistant streaming">{agentText}</motion.div>
                   )}
-                </div>
+                </motion.div>
               )}
 
               {showInlineStatus && (
@@ -2421,18 +2421,18 @@ export default function App() {
               )}
 
               {pending && (
-                <div className="confirm-bar" role="alert">
+                <motion.div layout="position" className="confirm-bar" role="alert">
                   <span>Allow <strong>{pending.tool.replaceAll("_", " ")}</strong> on {pending.server.name}?</span>
                   <div className="row">
                     <Button variant="primary" size="M" customRadius={shadeTokens.Radius.XL - shadeTokens.Space.M} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => void confirmPending()}>Allow</Button>
                     <Button variant="outline" size="M" customRadius={shadeTokens.Radius.XL - shadeTokens.Space.M} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={cancelPending}>Cancel</Button>
                   </div>
-                </div>
+                </motion.div>
               )}
               <div ref={threadEndRef} />
-            </section>
+            </motion.section>
 
-            <div className="composer-wrap">
+            <motion.div layout="position" className="composer-wrap">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -2444,9 +2444,9 @@ export default function App() {
                 onChange={(e) => onPickFiles(e.target.files)}
               />
               {attachments.length > 0 && (
-                <div ref={attachStripRef} className="attach-strip" role="list" aria-label="Attached files">
+                <motion.div layout="position" ref={attachStripRef} className="attach-strip" role="list" aria-label="Attached files">
                   {attachments.map((a) => (
-                    <div key={a.id} className="attach-chip" role="listitem" data-layout="position">
+                    <motion.div layout="position" key={a.id} className="attach-chip" role="listitem" data-layout="position">
                       {a.kind === "image" && a.previewUrl ? (
                         <img className="attach-thumb" src={a.previewUrl} alt="" />
                       ) : (
@@ -2471,11 +2471,11 @@ export default function App() {
                       >
                         <X size={14} weight="regular" aria-hidden="true" />
                       </Button>
-                    </div>
+                    </motion.div>
                   ))}
-                </div>
+                </motion.div>
               )}
-              <div className="composer">
+              <motion.div layout="position" className="composer">
                 <div className="composer-add-slot">
                   <Button
                     type="button"
@@ -2544,9 +2544,9 @@ export default function App() {
                     </MorphIcon>
                   </MagneticGlowButton>
                 </div>
-              </div>
-            </div>
-          </div>
+              </motion.div>
+            </motion.div>
+          </motion.div>
           ) : (
           <SettingsView
             initialDetail={route.section}
@@ -2844,7 +2844,7 @@ export default function App() {
                           </ul>
                         </div>
 
-                        <section className="settings-card settings-disclosure" data-layout="position">
+                        <motion.section layout="position" className="settings-card settings-disclosure" data-layout="position">
                           <button
                             type="button"
                             className="settings-disclosure-trigger"
@@ -2896,7 +2896,7 @@ export default function App() {
                               </div>
                             </div>
                           )}
-                        </section>
+                        </motion.section>
                       </div>
                     </section>
                   )}
@@ -2955,7 +2955,7 @@ export default function App() {
                               </div>
                             )}
 
-                            <section className="settings-card settings-disclosure" data-layout="position">
+                            <motion.section layout="position" className="settings-card settings-disclosure" data-layout="position">
                               <button
                                 type="button"
                                 className="settings-disclosure-trigger"
@@ -3022,7 +3022,7 @@ export default function App() {
                                   </div>
                                 </div>
                               )}
-                            </section>
+                            </motion.section>
 
                             <div className="settings-group">
                               <h3 className="settings-group-heading">Saved memories</h3>
@@ -3115,7 +3115,7 @@ export default function App() {
                               )}
                             </div>
 
-                            <section className="settings-card settings-disclosure" data-layout="position">
+                            <motion.section layout="position" className="settings-card settings-disclosure" data-layout="position">
                               <button
                                 type="button"
                                 className="settings-disclosure-trigger"
@@ -3211,9 +3211,9 @@ export default function App() {
                                   )}
                                 </div>
                               )}
-                            </section>
+                            </motion.section>
 
-                            <section className="settings-card settings-disclosure" data-layout="position">
+                            <motion.section layout="position" className="settings-card settings-disclosure" data-layout="position">
                               <button
                                 type="button"
                                 className="settings-disclosure-trigger"
@@ -3320,7 +3320,7 @@ export default function App() {
                                   </div>
                                 </div>
                               )}
-                            </section>
+                            </motion.section>
 
                             {syncMsg && <p className="hint" role="status">{syncMsg}</p>}
 
@@ -3415,7 +3415,7 @@ export default function App() {
                             </section>
 
                             {pendingSchedRun && (
-                              <div className="confirm-bar" role="alert">
+                              <motion.div layout="position" className="confirm-bar" role="alert">
                                 <span>Run <strong>{pendingSchedRun.actionText}</strong>?</span>
                                 <div className="row">
                                   <Button
@@ -3445,7 +3445,7 @@ export default function App() {
                                     Cancel
                                   </Button>
                                 </div>
-                              </div>
+                              </motion.div>
                             )}
 
                             <div className="settings-group">
@@ -3626,7 +3626,7 @@ export default function App() {
                             {cloud24Msg && <p className="hint" role="status">{cloud24Msg}</p>}
                             {notifMsg && <p className="hint" role="status">{notifMsg}</p>}
 
-                            <section className="settings-card settings-disclosure" data-layout="position">
+                            <motion.section layout="position" className="settings-card settings-disclosure" data-layout="position">
                               <button
                                 type="button"
                                 className="settings-disclosure-trigger"
@@ -3716,7 +3716,7 @@ export default function App() {
                                   </div>
                                 </div>
                               )}
-                            </section>
+                            </motion.section>
                           </>
                         )}
                       </div>

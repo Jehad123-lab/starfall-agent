@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
-import { animateLayout } from "framer-motion/dom";
-import { useReducedMotion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowLeft } from "@phosphor-icons/react/dist/csr/ArrowLeft";
 import { Brain } from "@phosphor-icons/react/dist/csr/Brain";
 import { CaretDown } from "@phosphor-icons/react/dist/csr/CaretDown";
@@ -186,17 +185,8 @@ export function SettingsView({
   }, [detail, backToList]);
 
   const toggleApiKeyDisclosure = useCallback(() => {
-    const scope = disclosureScopeRef.current;
-    if (reducedMotion || !scope) {
-      setApiKeyOpen((prev) => !prev);
-      return;
-    }
-    void animateLayout(
-      scope,
-      () => setApiKeyOpen((prev) => !prev),
-      { type: "spring", visualDuration: 0.25, bounce: 0.12 },
-    );
-  }, [reducedMotion]);
+    setApiKeyOpen((prev) => !prev);
+  }, []);
 
   /* ---- Upsy Actions ---- */
 
@@ -372,11 +362,11 @@ export function SettingsView({
       </div>
 
       {detail === null ? (
-        <div className="settings-groups" data-layout="position">
-          <section className="settings-group" aria-labelledby="sg-connections">
+        <motion.div layout="position" className="settings-groups" data-layout="position">
+          <motion.section layout="position" className="settings-group" aria-labelledby="sg-connections">
             <h3 id="sg-connections" className="settings-group-heading">Connections</h3>
             <ul className="settings-row-list">
-              <li className="settings-row-item">
+              <motion.li layout="position" className="settings-row-item">
                 <button
                   ref={(el) => { rowRefs.current.upsy = el; }}
                   type="button"
@@ -395,8 +385,8 @@ export function SettingsView({
                     <CaretRight size={16} aria-hidden="true" />
                   </span>
                 </button>
-              </li>
-              <li className="settings-row-item">
+              </motion.li>
+              <motion.li layout="position" className="settings-row-item">
                 <button
                   ref={(el) => { rowRefs.current.connectors = el; }}
                   type="button"
@@ -415,14 +405,14 @@ export function SettingsView({
                     <CaretRight size={16} aria-hidden="true" />
                   </span>
                 </button>
-              </li>
+              </motion.li>
             </ul>
-          </section>
+          </motion.section>
 
-          <section className="settings-group" aria-labelledby="sg-preferences">
+          <motion.section layout="position" className="settings-group" aria-labelledby="sg-preferences">
             <h3 id="sg-preferences" className="settings-group-heading">Preferences</h3>
             <ul className="settings-row-list">
-              <li className="settings-row-item">
+              <motion.li layout="position" className="settings-row-item">
                 <button
                   ref={(el) => { rowRefs.current.appearance = el; }}
                   type="button"
@@ -441,8 +431,8 @@ export function SettingsView({
                     <CaretRight size={16} aria-hidden="true" />
                   </span>
                 </button>
-              </li>
-              <li className="settings-row-item">
+              </motion.li>
+              <motion.li layout="position" className="settings-row-item">
                 <button
                   ref={(el) => { rowRefs.current.memory = el; }}
                   type="button"
@@ -461,8 +451,8 @@ export function SettingsView({
                     <CaretRight size={16} aria-hidden="true" />
                   </span>
                 </button>
-              </li>
-              <li className="settings-row-item">
+              </motion.li>
+              <motion.li layout="position" className="settings-row-item">
                 <button
                   ref={(el) => { rowRefs.current.schedules = el; }}
                   type="button"
@@ -481,14 +471,14 @@ export function SettingsView({
                     <CaretRight size={16} aria-hidden="true" />
                   </span>
                 </button>
-              </li>
+              </motion.li>
             </ul>
-          </section>
+          </motion.section>
 
-          <section className="settings-group" aria-labelledby="sg-account">
+          <motion.section layout="position" className="settings-group" aria-labelledby="sg-account">
             <h3 id="sg-account" className="settings-group-heading">Account & App</h3>
             <ul className="settings-row-list">
-              <li className="settings-row-item">
+              <motion.li layout="position" className="settings-row-item">
                 <button
                   ref={(el) => { rowRefs.current.key = el; }}
                   type="button"
@@ -507,8 +497,8 @@ export function SettingsView({
                     <CaretRight size={16} aria-hidden="true" />
                   </span>
                 </button>
-              </li>
-              <li className="settings-row-item">
+              </motion.li>
+              <motion.li layout="position" className="settings-row-item">
                 <button
                   ref={(el) => { rowRefs.current.account = el; }}
                   type="button"
@@ -527,8 +517,8 @@ export function SettingsView({
                     <CaretRight size={16} aria-hidden="true" />
                   </span>
                 </button>
-              </li>
-              <li className="settings-row-item">
+              </motion.li>
+              <motion.li layout="position" className="settings-row-item">
                 <button
                   ref={(el) => { rowRefs.current.activity = el; }}
                   type="button"
@@ -547,9 +537,9 @@ export function SettingsView({
                     <CaretRight size={16} aria-hidden="true" />
                   </span>
                 </button>
-              </li>
+              </motion.li>
               {summaries.showInstall && (
-                <li className="settings-row-item">
+                <motion.li layout="position" className="settings-row-item">
                   <button
                     ref={(el) => { rowRefs.current.install = el; }}
                     type="button"
@@ -567,14 +557,14 @@ export function SettingsView({
                       <CaretRight size={16} aria-hidden="true" />
                     </span>
                   </button>
-                </li>
+                </motion.li>
               )}
             </ul>
-          </section>
-        </div>
+          </motion.section>
+        </motion.div>
       ) : detail === "upsy" ? (
-        <div className="settings-detail-stack" ref={disclosureScopeRef}>
-          <section className="settings-card">
+        <motion.div layout="position" className="settings-detail-stack" ref={disclosureScopeRef}>
+          <motion.section layout="position" className="settings-card">
             <div className="settings-card-head">
               <h3 className="settings-card-title">Status</h3>
               <span
@@ -629,9 +619,9 @@ export function SettingsView({
                 </Button>
               </div>
             )}
-          </section>
+          </motion.section>
 
-          <section className="settings-card">
+          <motion.section layout="position" className="settings-card">
             <h3 className="settings-card-title">Sign in with Upsy</h3>
             <p className="settings-card-helper">
               Recommended. Uses OAuth 2.1 with PKCE (S256) and dynamic client registration for{" "}
@@ -661,9 +651,9 @@ export function SettingsView({
                   : "Sign in with Upsy"}
               </span>
             </Button>
-          </section>
+          </motion.section>
 
-          <section className="settings-card settings-disclosure" data-layout="position">
+          <motion.section layout="position" className="settings-card settings-disclosure" data-layout="position">
             <button
               type="button"
               className="settings-disclosure-trigger"
@@ -684,8 +674,14 @@ export function SettingsView({
               />
             </button>
 
+            <AnimatePresence initial={false}>
             {apiKeyOpen && (
-              <form
+              <motion.form
+                initial={reducedMotion ? false : { height: 0, opacity: 0, filter: "blur(4px)" }}
+                animate={{ height: "auto", opacity: 1, filter: "blur(0px)" }}
+                exit={reducedMotion ? { height: 0, opacity: 0 } : { height: 0, opacity: 0, filter: "blur(4px)" }}
+                transition={{ type: "spring", visualDuration: 0.25, bounce: 0.12 }}
+                style={{ overflow: "hidden" }}
                 id={apiKeyPanelId}
                 className="settings-disclosure-body"
                 onSubmit={(e) => void handleSaveApiKey(e)}
@@ -744,12 +740,13 @@ export function SettingsView({
                     Save key
                   </Button>
                 </div>
-              </form>
+              </motion.form>
             )}
-          </section>
-        </div>
+            </AnimatePresence>
+          </motion.section>
+        </motion.div>
       ) : detail === "appearance" ? (
-        <div className="settings-detail-stack">
+        <motion.div layout="position" className="settings-detail-stack">
           <fieldset className="settings-group">
             <legend className="settings-group-heading">Theme</legend>
             <div className="settings-row-list">
@@ -776,9 +773,9 @@ export function SettingsView({
               ))}
             </div>
           </fieldset>
-        </div>
+        </motion.div>
       ) : (
-        <div className="settings-detail-stack">{renderSectionContent(detail)}</div>
+        <motion.div layout="position" className="settings-detail-stack">{renderSectionContent(detail)}</motion.div>
       )}
     </div>
   );

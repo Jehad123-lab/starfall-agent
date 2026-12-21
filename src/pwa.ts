@@ -2,6 +2,9 @@
 export function registerServiceWorker(onUpdate: () => void): void {
   if (!("serviceWorker" in navigator) || import.meta.env.DEV) return;
   navigator.serviceWorker.register("/sw.js").then((reg) => {
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") void reg.update().catch(() => {});
+      });
       reg.addEventListener("updatefound", () => {
         const worker = reg.installing;
         worker?.addEventListener("statechange", () => {

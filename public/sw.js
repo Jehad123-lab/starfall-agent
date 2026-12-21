@@ -1,6 +1,6 @@
 /* Starfall service worker — offline shell only.
    Never caches API/model responses or anything carrying the user's key. */
-const VERSION = "starfall-v1";
+const VERSION = "starfall-v2";
 const SHELL = [
   "/",
   "/index.html",
@@ -42,20 +42,40 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.startsWith("/api/")) return;
 
   if (event.request.mode === "navigate") {
-    // Network first for fresh deploys, offline shell fallback.
+    // Stale-while-revalidate shell: instant repeat load from cache,
+    // fresh deploy picked up in background (update banner via pwa.ts).
     event.respondWith(
-      fetch(event.request)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(VERSION).then((cache) => cache.put("/index.html", copy));
-          return res;
-        })
-        .catch(() => caches.match("/index.html")),
+      caches.match("/index.html").then((cached) => {
+        const network = fetch(event.request)
+          .then((res) => {
+            if (res.ok) {
+              const copy = res.clone();
+              caches.open(VERSION).then((cache) => cache.put("/index.html", copy));
+            }
+            return res;
+          })
+          .catch(() => cached);
+        return cached || network;
+      }),
     );
     return;
   }
 
-  // Static assets: stale-while-revalidate.
+  // Hashed build assets are immutable: cache-first, never revalidate.
+  if (url.pathname.startsWith("/assets/")) {
+    event.respondWith(
+      caches.match(event.request).then((cached) => cached || fetch(event.request).then((res) => {
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(VERSION).then((cache) => cache.put(event.request, copy));
+        }
+        return res;
+      })),
+    );
+    return;
+  }
+
+  // Icons/manifest/favicon: stale-while-revalidate.
   event.respondWith(
     caches.match(event.request).then((cached) => {
       const network = fetch(event.request)

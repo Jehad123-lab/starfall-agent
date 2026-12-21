@@ -5,7 +5,8 @@
  *
  * STARFALL ADAPTATION NOTE:
  * - Imports adapted to ./sub-components/* and ./sub-components/theme-shim (dark tokens).
- * - soundService omitted: playSound('success' | 'tick' | 'whisper') calls removed (no audio in Starfall Button).
+ * - soundService: exact Shade-DS services/soundService.ts at ../../services/soundService;
+ *   playSound('success' | 'tick' | 'whisper') calls restored verbatim.
  * - Named export `Button` added alongside default export, `customRadius` accepts number | 'full',
  *   and `ReturnType<typeof setTimeout>` replaces `NodeJS.Timeout` for browser tsconfig compatibility.
  * - Inline `width: '100%'` removed from `baseStyles` so buttons default to intrinsic `auto` width
@@ -21,6 +22,7 @@
 import React from 'react';
 import { motion, type MotionValue, useMotionValue, useReducedMotion } from 'framer-motion';
 import { useTheme } from './sub-components/theme-shim';
+import { playSound } from '../../services/soundService';
 import StateLayer from './sub-components/StateLayer';
 import RippleLayer from './sub-components/RippleLayer';
 import SuccessLayer from './sub-components/SuccessLayer';
@@ -111,11 +113,13 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
     // If not in success mode, or if we want to allow multiple success ripples
     if (enableSuccess) {
       setIsSuccess(true);
+      playSound('success');
       
       if (successTimeoutRef.current) clearTimeout(successTimeoutRef.current);
       successTimeoutRef.current = setTimeout(() => setIsSuccess(false), 2000);
     } else {
       if (isSuccess) return; 
+      playSound('tick');
     }
     
     if (onClick) onClick(e);
@@ -318,6 +322,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
+      onPointerEnter={(e) => { if (!disabled && e.pointerType !== 'touch') playSound('whisper', 0.5); }}
       data-success={isSuccess ? "true" : "false"}
       {...(rest as any)}
     >
