@@ -1,13 +1,14 @@
 /* Starfall service worker — offline shell only.
    Never caches API/model responses or anything carrying the user's key. */
-const VERSION = "starfall-v14";
+const VERSION = "starfall-v15";
 const SHELL = [
   "/",
   "/index.html",
   "/manifest.webmanifest",
   "/boot-theme.js",
   "/mic-worklet.js",
-  "/loader-frames.webp",
+  "/loader.webp?v=ba76f841",
+  "/loader-static.webp?v=4b5543b5",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
   "/icons/maskable-512.png",

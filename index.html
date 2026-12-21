@@ -39,13 +39,14 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Starfall Agent" />
-    <!-- Boot loader: prerendered rotation frames of the real 3D
-         extruded metallic PBR logo, neutral studio lights, real scanned
-         metal texture, seamless, no backglow (Three.js
-         WebGL2 render, scripts/loader-frames-three.html) as one sprite
-         image — faster than shipping the Three.js runtime. Horizontal
-         rotation, theme-aware from first paint, no Hello loader. -->
-    <link rel="preload" as="image" href="/loader-frames.webp" fetchpriority="high" />
+    <!-- Boot loader: animated WebP of the real 3D extruded metallic PBR
+         logo rotating horizontally (neutral studio lights, real scanned
+         metal texture, seamless, no backglow; Three.js WebGL2 render,
+         scripts/loader-frames-three.html) — one image, no Three.js
+         runtime, no CSS sprite stepping. Versioned URL (?v=content hash)
+         so HTTP/SW caches can never serve a stale loader. Theme-aware
+         from first paint, no Hello loader. -->
+    <link rel="preload" as="image" href="/loader.webp?v=ba76f841" fetchpriority="high" />
     <style>
       html{background:#121212;color-scheme:dark}
       @media (prefers-color-scheme:light){html{background:#FFFFFF;color-scheme:light}}
@@ -54,15 +55,13 @@
       body{margin:0;background:inherit}
       #boot{min-height:100dvh;display:flex;align-items:center;justify-content:center}
       .boot-stage{position:relative;width:84px;height:84px;perspective:520px}
-      .boot-sprite{position:absolute;left:50%;top:50%;width:168px;height:168px;transform:translate(-50%,-50%);background-image:url(/loader-frames.webp);background-size:600% 600%;background-repeat:no-repeat;animation:boot-frames-x .5s steps(6,jump-none) infinite,boot-frames-y 3s steps(6,jump-none) infinite}
-      @keyframes boot-frames-x{from{background-position-x:0%}to{background-position-x:100%}}
-      @keyframes boot-frames-y{from{background-position-y:0%}to{background-position-y:100%}}
-      @media (prefers-reduced-motion:reduce){.boot-sprite{animation:none;background-position:80% 100%}}
+      .boot-img{position:absolute;left:50%;top:50%;width:168px;height:168px;transform:translate(-50%,-50%)}
+      .boot-img{position:absolute;left:50%;top:50%;width:168px;height:168px;transform:translate(-50%,-50%)}
     </style>
     <title>Starfall Agent — talk, and it helps</title>
   </head>
   <body>
-    <div id="root"><div id="boot" role="status" aria-label="Loading Starfall"><div class="boot-stage"><div class="boot-sprite"></div></div></div></div></div>
+    <div id="root"><div id="boot" role="status" aria-label="Loading Starfall"><div class="boot-stage"><picture><source media="(prefers-reduced-motion: reduce)" srcset="/loader-static.webp?v=4b5543b5" /><img class="boot-img" src="/loader.webp?v=ba76f841" width="168" height="168" alt="" fetchpriority="high" decoding="sync" /></picture></div></div></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
