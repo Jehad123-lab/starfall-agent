@@ -1,20 +1,43 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" font-family="Inter, system-ui, sans-serif">
-  <!-- Starfall link banner. Shade-DS dark tokens only; calm, generous spacing. -->
-  <rect width="1200" height="630" fill="#121212"/>
+  <!-- Starfall link banner: ultra minimal. Centered 3D extruded logo above
+       one big text, nothing else. Shade-DS dark Surface 1, iridescent face
+       in the Gemini glow colors, deep extrusion for depth contrast. -->
   <defs>
-    <radialGradient id="glow" cx="84%" cy="48%" r="42%">
-      <stop offset="0%" stop-color="#FFF272" stop-opacity="0.10"/>
-      <stop offset="55%" stop-color="#85BDFF" stop-opacity="0.05"/>
+    <radialGradient id="glow" cx="50%" cy="40%" r="44%">
+      <stop offset="0%" stop-color="#85BDFF" stop-opacity="0.16"/>
+      <stop offset="45%" stop-color="#5FF0A7" stop-opacity="0.05"/>
+      <stop offset="75%" stop-color="#FFF272" stop-opacity="0.03"/>
       <stop offset="100%" stop-color="#121212" stop-opacity="0"/>
     </radialGradient>
+    <linearGradient id="face" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFF272"/>
+      <stop offset="32%" stop-color="#FF958A"/>
+      <stop offset="62%" stop-color="#85BDFF"/>
+      <stop offset="100%" stop-color="#5FF0A7"/>
+    </linearGradient>
+    <filter id="soft" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="16"/>
+    </filter>
   </defs>
+  <rect width="1200" height="630" fill="#121212"/>
   <rect width="1200" height="630" fill="url(#glow)"/>
-  <g transform="translate(840,130) scale(3.4)">
-    <path d="M50 8 L60 40 L92 50 L60 60 L50 92 L40 60 L8 50 L40 40 Z" fill="#f0f0f0"/>
+  <ellipse cx="614" cy="348" rx="118" ry="16" fill="#000000" opacity="0.55" filter="url(#soft)"/>
+  <g transform="translate(455,74) scale(2.7)">
+    <path transform="translate(9.60,12.60)" d="M50 8 L60 40 L92 50 L60 60 L50 92 L40 60 L8 50 L40 40 Z" fill="#101d38"/>
+    <path transform="translate(8.80,11.55)" d="M50 8 L60 40 L92 50 L60 60 L50 92 L40 60 L8 50 L40 40 Z" fill="#14264a"/>
+    <path transform="translate(8.00,10.50)" d="M50 8 L60 40 L92 50 L60 60 L50 92 L40 60 L8 50 L40 40 Z" fill="#182f5c"/>
+    <path transform="translate(7.20,9.45)" d="M50 8 L60 40 L92 50 L60 60 L50 92 L40 60 L8 50 L40 40 Z" fill="#1c386e"/>
+    <path transform="translate(6.40,8.40)" d="M50 8 L60 40 L92 50 L60 60 L50 92 L40 60 L8 50 L40 40 Z" fill="#204180"/>
+    <path transform="translate(5.60,7.35)" d="M50 8 L60 40 L92 50 L60 60 L50 92 L40 60 L8 50 L40 40 Z" fill="#244a92"/>
+    <path transform="translate(4.80,6.30)" d="M50 8 L60 40 L92 50 L60 60 L50 92 L40 60 L8 50 L40 40 Z" fill="#2853a4"/>
+    <path transform="translate(4.00,5.25)" d="M50 8 L60 40 L92 50 L60 60 L50 92 L40 60 L8 50 L40 40 Z" fill="#2c5cb6"/>
+    <path transform="translate(3.20,4.20)" d="M50 8 L60 40 L92 50 L60 60 L50 92 L40 60 L8 50 L40 40 Z" fill="#3065c8"/>
+    <path transform="translate(2.40,3.15)" d="M50 8 L60 40 L92 50 L60 60 L50 92 L40 60 L8 50 L40 40 Z" fill="#3470da"/>
+    <path transform="translate(1.60,2.10)" d="M50 8 L60 40 L92 50 L60 60 L50 92 L40 60 L8 50 L40 40 Z" fill="#3879ec"/>
+    <path transform="translate(0.80,1.05)" d="M50 8 L60 40 L92 50 L60 60 L50 92 L40 60 L8 50 L40 40 Z" fill="#3d84f5"/>
+    <path d="M50 8 L60 40 L92 50 L60 60 L50 92 L40 60 L8 50 L40 40 Z" fill="url(#face)"/>
+    <path d="M50 8 L60 40 L50 50 L40 40 Z" fill="#ffffff" opacity="0.18"/>
+    <path d="M50 50 L60 60 L50 92 L40 60 Z" fill="#000000" opacity="0.08"/>
   </g>
-  <text x="96" y="238" font-size="88" font-weight="700" letter-spacing="-1" fill="#E0E0E0">Starfall Agent</text>
-  <text x="96" y="312" font-size="44" fill="#AAAAAA">Talk, and it helps.</text>
-  <text x="96" y="382" font-size="30" fill="#777777">Humane voice agent for your</text>
-  <text x="96" y="424" font-size="30" fill="#777777">computer, phone and apps.</text>
-  <text x="96" y="546" font-size="26" fill="#AAAAAA">starfall-agent.vercel.app</text>
+  <text x="600" y="492" text-anchor="middle" font-size="104" font-weight="700" letter-spacing="-2" fill="#E0E0E0">Starfall</text>
 </svg>
