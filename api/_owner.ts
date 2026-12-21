@@ -8,7 +8,9 @@
 // truthful $0 isolation: server cloud on this deployment is
 // owner-only, and everyone else deploys their own free copy to their
 // own Vercel project (one-click Deploy Button, no token ever given to
-// Starfall), where they are the owner and spend their own quota.
+// Starfall), where they are the owner and spend their own quota. The
+// Deploy Button stores parameter provisions their private Blob store
+// during deploy, so there is no manual Storage-tab step afterward.
 //
 // Owner resolution, in order:
 //   1. STARFALL_OWNER_GITHUB_ID    (stable numeric id, strongest)
@@ -22,7 +24,7 @@
 import type { SessionUser } from "./_auth.js";
 
 export const DEPLOY_OWN_URL =
-  "https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fshifatmasud%2Fstarfall-agent&project-name=starfall-agent&repository-name=starfall-agent&env=GITHUB_CLIENT_ID,GITHUB_CLIENT_SECRET&envDescription=GitHub%20OAuth%20app%20id%2Fsecret%3A%20create%20one%20at%20github.com%2Fsettings%2Fdevelopers%20with%20callback%20https%3A%2F%2FYOUR-DEPLOYMENT.vercel.app%2Fapi%2Fauth%2Fcallback";
+  "https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fshifatmasud%2Fstarfall-agent&project-name=starfall-agent&repository-name=starfall-agent&stores=%5B%7B%22type%22%3A%22blob%22%2C%22access%22%3A%22private%22%7D%5D&env=GITHUB_CLIENT_ID,GITHUB_CLIENT_SECRET&envDescription=GitHub%20OAuth%20app%20id%2Fsecret%3A%20create%20one%20at%20github.com%2Fsettings%2Fdevelopers%20with%20callback%20https%3A%2F%2FYOUR-DEPLOYMENT.vercel.app%2Fapi%2Fauth%2Fcallback";
 
 export const OWNER_ONLY_MESSAGE =
   "This Starfall runs on its owner's Vercel, so cloud computer, browser, memory and 24/7 jobs are owner-only here — nobody else spends the owner's quota. Deploy your own free copy to your own Vercel and all of it is yours.";
