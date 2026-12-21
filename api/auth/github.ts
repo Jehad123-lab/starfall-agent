@@ -1,8 +1,12 @@
-// Start GitHub OAuth (state + PKCE, minimal scope read:user).
-// Setup needed once: create a GitHub OAuth App with callback
-// https://starfall-agent.vercel.app/api/auth/callback (keep old starfall-voice callback too if alias stays) and set
-// GITHUB_CLIENT_ID + GITHUB_CLIENT_SECRET (+ AUTH_SECRET) in Vercel env.
-import { githubConfigured } from "../_auth.js";
+// Start GitHub sign-in (state + PKCE, minimal scope read:user).
+// One-click deploys have no GitHub OAuth app of their own: sign-in is
+// brokered by the hosted instance (api/_broker.ts), so setup asks for
+// nothing. A deployment with its own GITHUB_CLIENT_ID/SECRET (custom
+// domain, self-host) uses it directly and can broker for others.
+import { githubConfigured, sha256Hex } from "../_auth.js";
+import {
+  brokerOrigin, signBrokerState, validBrokerReturnOrigin,
+} from "../_broker.js";
 
 const b64url = (bytes: Uint8Array) =>
   btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
@@ -10,12 +14,37 @@ const b64url = (bytes: Uint8Array) =>
 async function handler(req: Request): Promise<Response> {
   const url = new URL(req.url);
   if (!githubConfigured()) {
+    // No own OAuth app: broker through the hosted instance. The nonce
+    // stays in an httpOnly cookie here; only its hash travels.
+    const broker = brokerOrigin();
+    if (broker && broker !== url.origin && validBrokerReturnOrigin(url.origin)) {
+      const nonce = b64url(crypto.getRandomValues(new Uint8Array(32)));
+      const challenge = await sha256Hex(nonce);
+      const start = new URL(`${broker}/api/auth/github`);
+      start.searchParams.set("return_origin", url.origin);
+      start.searchParams.set("challenge", challenge);
+      return new Response(null, {
+        status: 302,
+        headers: [
+          ["Location", start.toString()],
+          ["Set-Cookie", `starfall_broker_nonce=${nonce}; HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=600`],
+        ] as unknown as HeadersInit,
+      });
+    }
     return new Response(JSON.stringify({
-      error: "GitHub sign-in is not set up yet. Create a GitHub OAuth App, set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in Vercel, then try again. Sync code still works.",
+      error: "GitHub sign-in needs this deployment's own GitHub OAuth app on a custom domain. Set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in Vercel, then try again.",
       callback: `${url.origin}/api/auth/callback`,
     }), { status: 503, headers: { "Content-Type": "application/json" } });
   }
-  const state = b64url(crypto.getRandomValues(new Uint8Array(24)));
+  // Brokered sign-in for another deployment: signed state carries the
+  // return origin + challenge; anything else is a plain local sign-in.
+  const returnOrigin = validBrokerReturnOrigin(url.searchParams.get("return_origin"));
+  const challengeParam = url.searchParams.get("challenge") ?? "";
+  const brokered = returnOrigin && returnOrigin !== url.origin
+    && /^[a-f0-9]{64}$/.test(challengeParam);
+  const state = brokered
+    ? await signBrokerState({ returnOrigin, challenge: challengeParam })
+    : b64url(crypto.getRandomValues(new Uint8Array(24)));
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = b64url(new Uint8Array(
     await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)),

@@ -3,6 +3,7 @@
 import { githubConfigured, sessionCookie } from "../_auth.js";
 import { ensureAccount } from "../_account.js";
 import { isDeploymentOwner } from "../_owner.js";
+import { mintAssertion, verifyBrokerState } from "../_broker.js";
 
 async function handler(req: Request): Promise<Response> {
   const url = new URL(req.url);
@@ -42,6 +43,21 @@ async function handler(req: Request): Promise<Response> {
   // Access token is discarded here — never stored, never logged.
   if (!userRes.ok) return fail("Could not read your GitHub profile. Please try again.");
   const user = (await userRes.json()) as { id: number; login: string; name?: string; avatar_url?: string };
+  // Brokered identity for another deployment: hand back a short-lived
+  // audience+challenge-bound assertion by POST (never in a URL), and
+  // provision nothing here — their cloud runs on their Vercel.
+  const brokerState = await verifyBrokerState(state);
+  if (brokerState) {
+    const assertion = await mintAssertion(
+      { sub: String(user.id), login: user.login, name: user.name ?? "", avatar: user.avatar_url ?? "" },
+      { aud: brokerState.returnOrigin, challenge: brokerState.challenge },
+    );
+    const esc = assertion.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
+    return new Response(
+      `<!doctype html><meta charset="utf-8"><title>Starfall sign-in</title><body style="font-family:system-ui;background:#121315;color:#E0E0E0;padding:24px"><p>Finishing sign-in…</p><form id="f" method="post" action="${brokerState.returnOrigin}/api/auth/broker-callback"><input type="hidden" name="assertion" value="${esc}"><button type="submit">Continue to your Starfall</button></form><script>document.getElementById("f").submit()</script></body>`,
+      { headers: { "Content-Type": "text/html", "Cache-Control": "no-store" } },
+    );
+  }
   // Default-on: persistent memory + 24/7 scheduling provisioned for
   // every GitHub account at login. Failure never blocks sign-in; the
   // account API re-provisions on first call.

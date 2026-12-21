@@ -1,6 +1,7 @@
 import { githubConfigured, readSession } from "../_auth.js";
 import { ensureAccount } from "../_account.js";
 import { isDeploymentOwner, DEPLOY_OWN_URL } from "../_owner.js";
+import { brokerOrigin, validBrokerReturnOrigin } from "../_broker.js";
 
 async function handler(req: Request): Promise<Response> {
   const user = await readSession(req);
@@ -32,8 +33,12 @@ async function handler(req: Request): Promise<Response> {
       };
     } catch { account = { provisioned: false }; }
   }
+  const ownOrigin = new URL(req.url).origin;
+  const broker = brokerOrigin();
+  const signInReady = githubConfigured()
+    || Boolean(broker && broker !== ownOrigin && validBrokerReturnOrigin(ownOrigin));
   return new Response(JSON.stringify({
-    configured: githubConfigured(),
+    configured: signInReady,
     user: user ? { login: user.login, name: displayName, avatar: user.avatar } : null,
     owner,
     deployOwn: DEPLOY_OWN_URL,
