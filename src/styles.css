@@ -775,7 +775,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   overflow: visible;
   isolation: isolate;
   transition: transform var(--shade-time-1x) cubic-bezier(0.22, 1, 0.36, 1);
-  /* Safe fallback stops (no plateau, no deep colors) for older WebViews */
+  /* Safe fallback stops (no plateau, vivid light hues, never dark/deep) for older WebViews */
   --mwb-gemini-stops:
     var(--gemini-red) 0deg,
     var(--gemini-blue-light) 75deg,
@@ -786,7 +786,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 }
 @supports (color: color-mix(in oklch, red, blue)) {
   .mwb-scale {
-    /* Seamless pastel Gemini stops with OKLCH intermediates (no dark/muddy midpoints, no plateaus) */
+    /* Seamless vivid-light Gemini stops with OKLCH intermediates (no dark/muddy midpoints, no plateaus) */
     --mwb-gemini-stops:
       var(--gemini-red) 0deg,
       color-mix(in oklch, var(--gemini-red) 67%, var(--gemini-blue-light)) 28deg,
@@ -804,7 +804,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
       var(--gemini-red) 360deg;
   }
 }
-/* Two-layer pastel outer blurry light glow only (no border ring; explicit Shifat exception to no-idle-shadow, voice button only; unclipped by composer/ancestors) */
+/* Two-layer vivid-light outer glow with balanced blur (Shifat rules: vivid light, never dark, no border ring, no clipping; explicit exception to no-idle-shadow, voice button only) */
 .mwb-scale::before,
 .mwb-scale::after {
   content: "";
@@ -815,17 +815,17 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   pointer-events: none;
   animation: mwb-glow-spin calc(var(--shade-time-4x) * 20) linear infinite;
 }
-/* Wide super-blurred halo (48px blur, -40px inset, 0.3 opacity) feathering seamlessly into #121212 */
+/* Wide halo (-16px inset, 20px blur, 0.55 opacity) — balanced soft bleed into #121212 */
 .mwb-scale::before {
-  inset: calc(-1 * var(--shade-space-3xl));
-  filter: blur(var(--shade-space-5xl));
-  opacity: calc(var(--shade-opacity-light) + var(--shade-opacity-subtle));
+  inset: calc(-1 * var(--shade-space-l));
+  filter: blur(calc(var(--shade-space-l) + var(--shade-space-xs)));
+  opacity: calc(var(--shade-opacity-medium) + var(--shade-opacity-subtle) / 2);
 }
-/* Nearer soft halo (28px blur, -20px inset, 0.2 opacity) adding airy pastel warmth around the white disc */
+/* Nearer halo (-8px inset, 12px blur, 0.5 opacity) — defined vivid-light aura around the white disc */
 .mwb-scale::after {
-  inset: calc(-1 * (var(--shade-space-l) + var(--shade-space-xs)));
-  filter: blur(calc(var(--shade-space-xl) + var(--shade-space-xs)));
-  opacity: var(--shade-opacity-light);
+  inset: calc(-1 * var(--shade-space-s));
+  filter: blur(var(--shade-space-m));
+  opacity: var(--shade-opacity-medium);
 }
 @media (hover: hover) and (pointer: fine) {
   .mwb-mover:has(.mwb-btn:not(:disabled):hover) .mwb-scale {

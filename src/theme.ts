@@ -62,22 +62,23 @@ export const getOutline2px = (color: string) => ({
 });
 
 /**
- * Light-only pastel Google Gemini star palette (high-lightness airy tints derived
- * from the 2025+ soft rounded spark logo hues — Wikimedia Google_Gemini_icon_2025.svg).
- * Standing rule (Shifat): sample ONLY light/bright pastel star hues — NEVER dark,
- * black, or deep/muddy edges (yellowDeep removed). The outer blurry glow must
- * feel light, airy, and seamless on the dark Shade-DS UI (no border beam/ring).
- * Exception to Shade-DS tokens per Shifat's explicit order for the soft
- * two-layer outer blurry light glow around the primary voice button.
+ * Vivid light-only Google Gemini star palette (high-lightness, clearly saturated
+ * hues derived from the 2025+ spark logo — Wikimedia Google_Gemini_icon_2025.svg).
+ * Standing rule (Shifat): vivid light star hues with balanced blur — NEVER dark,
+ * black, or deep/muddy edges (yellowDeep removed), no border ring, no clipping.
+ * Tuned up from washed-out pastels (#FFB3AB/#A9D1FF/#C2DEFF/#8FF2BE/#FFF3A3) per
+ * Shifat feedback ("too much blur", "too colorless") so hues stay airy yet crisp
+ * on the dark Shade-DS UI. Exception to Shade-DS tokens per Shifat's explicit order
+ * for the two-layer outer glow around the primary voice button.
  * Positions clockwise from top: red top, blueLight upper-right, blue right,
  * green bottom, yellow left (no plateau, smooth OKLCH transitions).
  */
 export const geminiBeamColors = {
-  red: "#FFB3AB",
-  blue: "#A9D1FF",
-  blueLight: "#C2DEFF",
-  green: "#8FF2BE",
-  yellow: "#FFF3A3",
+  red: "#FF7E72",
+  blue: "#6FB1FF",
+  blueLight: "#8FC6FF",
+  green: "#4FE39A",
+  yellow: "#FFE45C",
 } as const;
 
 // Shade-DS Core dark tokens (from shifatmasud/Shade-DS Theme.tsx, MIT)
