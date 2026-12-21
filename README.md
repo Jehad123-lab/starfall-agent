@@ -1,5 +1,7 @@
 # Starfall Agent
 
+![Starfall Agent — talk, and it helps](https://starfall-agent.vercel.app/og.png)
+
 **Talk, and it helps. Free on your weak phone — no cloud rent, no robot talk.**
 
 Live: https://starfall-agent.vercel.app · Repo: https://github.com/shifatmasud/starfall-agent
