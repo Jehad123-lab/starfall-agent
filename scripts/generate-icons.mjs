@@ -22,16 +22,16 @@ const chunk = (type, data) => {
 };
 
 // Same straight-edge cut-diamond 4-point star as public/favicon.svg and sidebar logo:
-// M50 8 L57 43 L92 50 L57 57 L50 92 L43 57 L8 50 L43 43 Z
+// M50 8 L60 40 L92 50 L60 60 L50 92 L40 60 L8 50 L40 40 Z
 const STAR_POLY = [
   [50, 8],
-  [57, 43],
+  [60, 40],
   [92, 50],
-  [57, 57],
+  [60, 60],
   [50, 92],
-  [43, 57],
+  [40, 60],
   [8, 50],
-  [43, 43],
+  [40, 40],
 ];
 
 // Ray-casting point-in-polygon check in 0..100 coordinates.

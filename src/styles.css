@@ -288,13 +288,19 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 }
 
 /* ---- Starfall straight-edge 4-point star logo (rail/panel only) ---- */
-.logo { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.logo { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
 .brand-star {
   display: block;
   flex: none;
+  width: 23px;
+  height: 23px;
   color: #f4f4f1;
-  /* Optical offset: align star centroid with cap/x-height center and nav icon column */
-  transform: translate(-1px, 1.5px);
+  /* Optical offset measured from 3x screenshot:
+     with translate(-1px, 0.5px), star center_y was 31.50 CSS px vs text cap
+     center_y 31.83 CSS px (star 0.33px high).
+     Adjust Y from 0.5px to 0.8px so centers align (31.80 vs 31.83 CSS px);
+     keep X -1px for nav icon column alignment. */
+  transform: translate(-1px, 0.8px);
 }
 
 /* ---- Frameless header ---- */
@@ -326,10 +332,10 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   display: inline-flex;
   align-items: center;
   font-size: 15px;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1;
-  color: var(--text-2);
+  color: #f4f4f1;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

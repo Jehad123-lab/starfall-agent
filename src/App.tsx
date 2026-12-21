@@ -1851,13 +1851,13 @@ export default function App() {
           <div className="logo">
             <svg
               className="brand-star"
-              width="22"
-              height="22"
+              width="23"
+              height="23"
               viewBox="0 0 100 100"
               fill="currentColor"
               aria-hidden="true"
             >
-              <path d="M50 8 L57 43 L92 50 L57 57 L50 92 L43 57 L8 50 L43 43 Z" />
+              <path d="M50 8 L60 40 L92 50 L60 60 L50 92 L40 60 L8 50 L40 40 Z" />
             </svg>
             <span className="brand-name">Starfall Agent</span>
           </div>
