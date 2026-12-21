@@ -104,6 +104,7 @@ import {
   homeStatusText, makeToast, toastKey, toastTone,
   type ToastItem, type ToastNotice,
 } from "./toasts";
+import { connectivityNotice } from "./edge";
 import { UPSY_API_KEY_SECRET, UPSY_OAUTH_TOKEN_SECRET } from "./upsy-secrets";
 import { parseRoute, routeHash, routesEqual, type Route, type SettingsSection } from "./route";
 import { needsServerAuth, plainRouteLabel, plainScopeLabel, plainServerStatus } from "./labels";
@@ -491,6 +492,25 @@ export default function App() {
       dismissToastByKey(HOME_STATUS_KEY);
     }
   }, [liveState, demoListening, busy, pushToast, dismissToastByKey]);
+
+  /* Connectivity edge case: offline/online transitions speak once,
+     calmly, in the same bottom-center stack — never a silent hang
+     or a cryptic failure when the network drops on a weak phone. */
+  useEffect(() => {
+    let prev: boolean | null = null;
+    const report = () => {
+      const notice = connectivityNotice(prev, navigator.onLine);
+      prev = navigator.onLine;
+      if (notice) pushToast(notice);
+    };
+    report();
+    window.addEventListener("online", report);
+    window.addEventListener("offline", report);
+    return () => {
+      window.removeEventListener("online", report);
+      window.removeEventListener("offline", report);
+    };
+  }, [pushToast]);
 
   const addFeed = useCallback((text: string, source: string) => {
     setFeed((f) => (f[0]?.text === text

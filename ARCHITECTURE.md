@@ -20,6 +20,10 @@ New code goes in the module that owns the concern — never grow App.tsx.
   (dedupe/cap/classify; Activity history stays complete, progress and
   conversation never pop up) · `src/components/ToastStack.tsx` render
 - `src/storage-keys.ts` every localStorage key (values frozen forever)
+- `src/edge.ts` edge cases: connectivity notices, stale-chunk crash
+  recovery (one guarded auto-reload), plain-words errors, storage
+  that never throws · `src/components/ErrorBoundary.tsx` calm crash
+  screen (never a blank page, raw errors never shown)
 
 ## Runtime modules
 - `src/live.ts` Gemini Live 1 ears/mouth · `src/live-config.ts` model/voice defaults (Live 1, Nika) · `src/gemini.ts` Decision 2 client
@@ -36,7 +40,10 @@ New code goes in the module that owns the concern — never grow App.tsx.
 - `src/styles.css` + `styles.settings.css` — token vars only, no raw values
 
 ## Verify before push
-`npm run check && npm test && npm run build`, then live-verify bundle.
+`npm run verify` (= check + test + build), then live-verify bundle.
+CI (`.github/workflows/ci.yml`) runs the same on every push/PR.
+Edge rules: offline/online speaks once in the toast stack; a crash
+shows the calm Reload screen; storage failures degrade, never throw.
 Motion rules: page = blur fade only; accordion = height only, opaque;
 click/drag = gentle spring; appear/depart = easeOutBack/easeInBack.
 Notifications: stacked temporary popups bottom center, never eye-catchy
