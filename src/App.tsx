@@ -1,46 +1,75 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, AudioLines, Brain, CalendarClock, Compass, Eye, EyeOff, Hand, History, KeyRound, Mic, Plus, Settings, ShieldCheck, Smartphone, Square, UserRound, Zap } from "lucide-react";
-import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from "framer-motion";
-const motion = m;
-
-// Shifat inspo, translated: motion is UI-only, one shared spring language,
-// low-end phone first. Springs explain state (where am I, is it listening,
-// did my message land) — never decoration for its own sake.
-// Motion tokens (design system v27): one spring family, three weights.
-const spring = { type: "spring", stiffness: 380, damping: 32, mass: 0.9 } as const;
-const springSoft = { type: "spring", stiffness: 240, damping: 26, mass: 1 } as const;
-const fadeUp = { initial: { opacity: 0, y: 14, scale: .995 }, animate: { opacity: 1, y: 0, scale: 1 }, exit: { opacity: 0, y: -8 } };
-const tap = { whileTap: { scale: 0.96 }, transition: spring };
-// Lucide dropped brand icons; the GitHub mark is one inline path.
-const GithubMark = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-    <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55v-2.17c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.72-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 1.28.41.36.78 1.06.78 2.14v3.17c0 .3.2.67.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/>
-  </svg>
-);
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { AnimatePresence, LayoutGroup, MotionConfig, motion } from "framer-motion";
+import { gentleSpring, accordionOpenTransition, accordionCloseTransition, appearTransition, departTransition, easeOutBack, easeInBack } from "./motion";
+import { animateLayout, animateView } from "framer-motion/dom";
+import { ArrowCounterClockwise } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise";
+import { ArrowLeft } from "@phosphor-icons/react/dist/csr/ArrowLeft";
+import { ArrowUp } from "@phosphor-icons/react/dist/csr/ArrowUp";
+import { ArrowsClockwise } from "@phosphor-icons/react/dist/csr/ArrowsClockwise";
+import { Brain } from "@phosphor-icons/react/dist/csr/Brain";
+import { CaretDown } from "@phosphor-icons/react/dist/csr/CaretDown";
+import { CaretRight } from "@phosphor-icons/react/dist/csr/CaretRight";
+import { Check } from "@phosphor-icons/react/dist/csr/Check";
+import { Clock } from "@phosphor-icons/react/dist/csr/Clock";
+import { ClockCounterClockwise } from "@phosphor-icons/react/dist/csr/ClockCounterClockwise";
+import { Copy } from "@phosphor-icons/react/dist/csr/Copy";
+import { DownloadSimple } from "@phosphor-icons/react/dist/csr/DownloadSimple";
+import { Export } from "@phosphor-icons/react/dist/csr/Export";
+import { File as FileIcon } from "@phosphor-icons/react/dist/csr/File";
+import { FileAudio } from "@phosphor-icons/react/dist/csr/FileAudio";
+import { FilePdf } from "@phosphor-icons/react/dist/csr/FilePdf";
+import { FileText } from "@phosphor-icons/react/dist/csr/FileText";
+import { Key } from "@phosphor-icons/react/dist/csr/Key";
+import { Link as LinkIcon } from "@phosphor-icons/react/dist/csr/Link";
+import { Microphone } from "@phosphor-icons/react/dist/csr/Microphone";
+import { NotePencil } from "@phosphor-icons/react/dist/csr/NotePencil";
+import { Pause } from "@phosphor-icons/react/dist/csr/Pause";
+import { PencilSimple } from "@phosphor-icons/react/dist/csr/PencilSimple";
+import { Play } from "@phosphor-icons/react/dist/csr/Play";
+import { Plus } from "@phosphor-icons/react/dist/csr/Plus";
+import { SidebarSimple } from "@phosphor-icons/react/dist/csr/SidebarSimple";
+import { SignOut } from "@phosphor-icons/react/dist/csr/SignOut";
+import { Stop } from "@phosphor-icons/react/dist/csr/Stop";
+import { SunDim } from "@phosphor-icons/react/dist/csr/SunDim";
+import { Trash } from "@phosphor-icons/react/dist/csr/Trash";
+import { UserCircle } from "@phosphor-icons/react/dist/csr/UserCircle";
+import { X } from "@phosphor-icons/react/dist/csr/X";
 // Starfall lite — humane voice agent.
-// Gemini 4 Live is ears + mouth only: it listens, talks back, and emits
-// propose_action intents. Decision 2 is the brain + hands dispatcher,
+// Gemini Live 1 is ears + mouth only: it listens, talks back, and emits
+// propose_action intents. Decision 2 is the brain + connectors dispatcher,
 // running IN PARALLEL to the voice loop: it decides (choice/noul/score),
 // then the executor calls MCP functions (pods/memory/scheduling) and
 // progress events stream back for Live to speak. No pod code here. Eye/mouth tracking is deferred — voice alone
 // is sufficient. Without a key: clearly labelled demo (typed + browser
 // voice fallback + local tool matching).
-import { loadGeminiKey, saveGeminiKey, removeGeminiKey, maskKey, saveSecret, loadSecret } from "./byok";
-import { startOAuth, completeOAuthIfReturning } from "./mcp-oauth";
-import { decide as decideDirect, testGeminiKey, matchToolLocally, type ToolCandidate } from "./gemini";
+import { loadGeminiKey, hasGeminiKey, saveGeminiKey, removeGeminiKey, maskKey, saveSecret, loadSecret, removeSecret } from "./byok";
 import {
-  LiveSession, buildProposeDeclaration, LIVE_VOICES,
+  startOAuth, discoverOAuth, completeOAuthIfReturning,
+  refreshOAuthToken, clearOAuthTokens,
+} from "./mcp-oauth";
+import { argBool, argString, parseAppCommand, scopeFrom, sectionFrom, themeFrom, urlFrom } from "./app-tools";
+import {
+  decide as decideDirect, testGeminiKey, matchToolLocally, type ToolCandidate,
+  SERVER_KEY, serverKeyStatus, saveServerKey, removeServerKey, fetchLiveToken,
+} from "./gemini";
+import {
+  LiveSession, buildLiveDeclarations, LIVE_VOICES,
   type ThinkingLevel, type LiveToolCall,
 } from "./live";
+import { DEFAULT_VOICE, resolveVoiceDefault } from "./live-config";
 import { Dispatcher, type DispatchIntent } from "./dispatcher";
+import { plainToolError } from "./tool-args";
+import { buildCloudToolIndex } from "./tool-index";
 import {
   loadMemory, addMemory, updateMemory, deleteMemory, forgetEverything,
   saveMemorySettings, saveSchedules, visibleRecords, recallMemories, memorySummary,
   exportMemory, importMemory, extractDurableFact, isForgetRequest,
   findMemoryTools, hasMemoryTools, memoryToolArgs, parseSyncedMemory,
   generateSyncCode, saveSyncSecret, loadSyncSecret, removeSyncSecret,
-  syncCloudMemory, deleteCloudMemory, automationIdentity, MEMORY_KINDS,
-  type MemoryState, type MemoryKind, type ScheduleRecord,
+  syncCloudMemory, deleteCloudMemory, automationIdentity, syncAccountMemory,
+  deleteAccountData, MEMORY_KINDS, deviceId,
+  type MemoryState, type MemoryKind, type ScheduleRecord, type SyncedConnector,
 } from "./memory";
 import {
   parseScheduleWords, makeSchedule, makeEventSchedule, computeNextRun,
@@ -48,179 +77,321 @@ import {
 } from "./schedule";
 import {
   MCP_PRESETS, ALL_SCOPES, listMcpTools, callMcpTool, disconnectMcp, preloadMcpSdk,
-  newMcpServer, classifyTool, type McpServerConfig, type McpScope,
+  newMcpServer, isDestructive, inferScope, type McpServerConfig, type McpScope,
 } from "./mcp";
-import { fillToolArgs, planForgetWithRecent } from "./intent-core";
+import {
+  connectorConfigKey, isLatestConnectionAttempt, mergeLoadedServers,
+  mergeSyncedServer, patchServer, upsertUpsyServer, upsyDisplayStatus } from "./mcp-state";
 import { registerServiceWorker, acquireWakeLock, isStandalone, isIos, type InstallPromptEvent } from "./pwa";
+import {
+  AUTO_SYNC_INTERVAL_MS, acquireSyncLock, completeSyncJob, enqueueSync,
+  failSyncJob, loadSyncQueue, nextSyncRetryAt, registerBackgroundSync,
+  releaseSyncLock, type SyncJobKind,
+} from "./auto-sync";
+import {
+  FILE_ACCEPT,
+  buildContextPayload,
+  formatFileSize,
+  validateAndBuildAttachments,
+  type AttachmentKind,
+  type AttachmentMeta,
+  type PendingAttachment,
+} from "./attachments";
+import { Button } from "./components/core/Button";
+import Accordion from "./components/core/Accordion";
+import { MagneticGlowButton } from "./components/MagneticGlowButton";
+import { McpIcon } from "./components/McpIcon";
+import { MorphIcon } from "./components/MorphIcon";
+import { HomeGreeting, deriveFirstName } from "./components/HomeGreeting";
+import { ToastStack } from "./components/ToastStack";
+import {
+  HOME_STATUS_KEY, classifyActivityToast, classifyStatusToast, enqueueToast,
+  homeStatusText, isHomepageStatusSurface, makeToast, toastKey, toastTone,
+  type ToastItem, type ToastNotice,
+} from "./toasts";
+import { connectivityNotice, voiceStartErrorMessage } from "./edge";
+import {
+  catalogForServer, cloudLabel, isCloudUploadable, unifyServers,
+  UPSY_CONNECT_PATH, UPSY_DISCONNECT_PATH, UPSY_MCP_URL, UPSY_STATUS_PATH,
+} from "./connectors";
+import { parseRoute, routeHash, routesEqual, type Route, type SettingsSection } from "./route";
+import { needsServerAuth, plainRouteLabel, plainScopeLabel, plainServerStatus } from "./labels";
+import { AccordionBody, LabelSlot, MoreDisclosure, SwitchRow } from "./components/primitives";
+import { canUseViewTransition, isReducedMotion } from "./route-motion";
+import { STORAGE_KEYS } from "./storage-keys";
+import {
+  MAX_THREAD_MESSAGES, clearThreadMarker, mergeThreadMessages,
+  newThreadMessageId, parseThreadState, sanitizeThread, serializeThread,
+  threadSignature, threadStorageKey, visibleThreadMessages,
+  type ThreadMessage,
+} from "./thread";
+// Settings is off the home path: lazy chunk, preloaded on idle below.
+const loadSettings = () => import("./components/SettingsView");
+const SettingsView = lazy(() => loadSettings().then((m) => ({ default: m.SettingsView })));
+import {
+  applyShadeTokens,
+  shadeTokens,
+  subscribeSystemShadeTheme,
+  type ShadeResolvedTheme,
+  type ShadeThemeMode,
+} from "./theme";
+import {
+  isSoundsEnabled,
+  playUiSound,
+  playTypingUiSound,
+  setSoundsEnabled,
+  setVoiceListening,
+  unlockUiSounds,
+} from "./ui-sounds";
 
-interface FeedItem { id: number; label: string; text: string; at: string }
+interface FeedItem { id: number; text: string; source: string; at: string }
+interface ChatMsg {
+  id: number; uid: string; role: "user" | "assistant"; text: string;
+  attachments?: AttachmentMeta[]; createdAt: number; updatedAt: number; deviceId?: string;
+}
 interface PendingCall {
   server: McpServerConfig; tool: string; args: Record<string, unknown>; why: string;
 }
-const now = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-
-/**
- * Activity is a human timeline, not a debug log. Only things a person
- * would recognise as "Starfall did something for me" get an entry:
- * you asked, a reminder was set or ran, a memory was saved or
- * forgotten, a device acted, or Starfall stopped to ask first.
- * Session chatter, dispatcher stages, sync and gate internals are
- * dropped here, at the source, so no page ever shows them.
- */
-function activityFor(text: string, source: string): { label: string; text: string } | null {
-  const clean = (t: string) => t.replace(/\s+/g, " ").trim().replace(/\.$/, "");
-  if (source === "you") {
-    const asked = clean(text.replace(/^You( \(typed\))?:\s*/, "").replace(/^[“"]|[”"]$/g, ""));
-    return asked ? { label: "You asked", text: asked } : null;
+function readNotifPermission(): NotificationPermission | "unsupported" {
+  try {
+    return typeof Notification === "undefined" ? "unsupported" : Notification.permission;
+  } catch {
+    return "unsupported";
   }
-  if (source === "schedule") {
-    if (/^Schedule set:/.test(text)) return { label: "Reminder set", text: clean(text.replace(/^Schedule set:\s*/, "")) };
-    if (/^Event schedule set:/.test(text)) return { label: "Reminder set", text: clean(text.replace(/^Event schedule set:\s*/, "")) };
-    if (/^Schedule ran:/.test(text)) return { label: "Reminder", text: clean(text.replace(/^Schedule ran:\s*/, "")) };
-    if (/^Schedule time:/.test(text)) return { label: "Needs your yes", text: clean(text.replace(/^Schedule time:\s*/, "").replace(/\. It can send or delete, so I need your yes first$/, "")) };
-    if (/^Event matched/.test(text)) return { label: "Reminder", text: clean(text.replace(/^Event matched \([^)]*\):\s*/, "")) };
-    if (/^Quiet hours/.test(text)) return { label: "Reminder held", text: clean(text.replace(/^Quiet hours — holding /, "").replace(/ until morning$/, " until morning")) };
-    return null; // event-check polls and other schedule internals
-  }
-  if (source === "memory") {
-    if (/^I will remember that:/.test(text)) return { label: "Memory saved", text: clean(text.replace(/^I will remember that:\s*/, "").replace(/ \(undo in Memory below\)$/, "")) };
-    if (/^Forgot \d+ memories/.test(text) || /^Forgot:/.test(text) || /^Forgot everything/.test(text))
-      return { label: "Memory forgotten", text: clean(text.replace(/ \(confirmed\)$/, "").replace(/\. The forget syncs.*$/, "").replace(/ \(tombstones.*$/, "")) };
-    if (/^Forget needs/.test(text)) return { label: "Needs your yes", text: clean(text.replace(/^Forget needs (confirm \([^)]*\)|your yes first):\s*/, "Forget ")) };
-    if (/^Memory (exported|import)/.test(text)) return { label: "Memory", text: clean(text) };
-    return null; // "Memory ready", sync, gates: internal state, not activity
-  }
-  if (source === "trust-gate") {
-    if (/^Confirm needed/.test(text)) {
-      const tool = text.replace(/^Confirm needed \(mutating\):\s*/, "").replace(/_/g, " ");
-      return { label: "Needs your yes", text: `Before running ${tool}` };
-    }
-    if (/^Blocked by scope/.test(text)) return { label: "Safety check", text: "Stopped a tool that is not in your allowed permissions" };
-    if (/^Blocked, missing/.test(text)) return { label: "Needs more detail", text: clean(text.replace(/^Blocked, missing\/invalid args:\s*/, "").replace(/_/g, " ")) };
-    return null;
-  }
-  if (source === "mcp") {
-    if (/^OAuth sign-in done/.test(text)) return { label: "Device connected", text: "Sign-in done. Tap Pair & list tools to finish" };
-    if (/unpaired \(revoked\)/.test(text)) return { label: "Device removed", text: clean(text.replace(/ \(revoked\)$/, "")) };
-    if (/: connected, \d+ tools/.test(text)) return { label: "Device connected", text: clean(text.replace(/: connected, (\d+) tools.*$/, " — $1 tools ready")) };
-    const failed = text.match(/^(.+?) · ([\w-]+) failed: (.+)$/);
-    if (failed) return { label: "Device action failed", text: `${failed[1]} · ${failed[2].replace(/_/g, " ")} — ${clean(failed[3]).slice(0, 120)}` };
-    const ran = text.match(/^(.+?) · ([\w-]+): /);
-    if (ran) return { label: "Device action", text: `${ran[1]} · ${ran[2].replace(/_/g, " ")}` };
-    if (/is paused\. Unpause/.test(text)) return { label: "Device paused", text: clean(text) };
-    return null;
-  }
-  if (source === "cloud") {
-    if (/automation off/.test(text)) return { label: "Schedules", text: "24/7 cloud automation off" };
-    if (/profile uploaded/.test(text)) return { label: "Schedules", text: "24/7 cloud automation on" };
-    return null;
-  }
-  // live / gemini-4-live / decision-2-dispatcher / demo-fallback /
-  // starfall greeting / gate verdicts: conversation and internals,
-  // never activity.
-  return null;
 }
+
+const DEFAULT_PRESET_NOTES = new Set([
+  ...MCP_PRESETS.map((p) => p.note),
+  "Paste the connector address. Pairing is automatic.",
+  "Paste the connector link to connect.",
+  "Paste the link from your phone app.",
+  "Paste the link from your computer app.",
+  "Paste the link from your browser app.",
+  "Paste any connector link, e.g. https://your-app.example.com/connect",
+]);
+
+const now = () => new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const argsKey = (args: Record<string, unknown>) =>
   JSON.stringify(Object.fromEntries(Object.entries(args).filter(([k]) => k !== "_starfall_confirmed").sort()));
 
-/**
- * Talk presence — Sesame/Maya spirit, translated not copied.
- * Sesame's lesson: presence is restraint. One large pale solid
- * circle on white, name + timer, call controls — the voice does
- * the work, the visual only breathes with it. No face, no
- * waveform, no decoration.
- * Starfall's own version: warm paper, a pale amber disc (our
- * colour, not Sesame green), nothing drawn inside it — but
- * material, not a flat placeholder: light pooled upper-left,
- * warmth settling at the base, a soft aura on the paper. Idle
- * it breathes slowly; listening it pulses with a speech-like
- * cadence and a ripple leaves it; working the inner light
- * travels and the colour deepens. Visual only — the one
- * action is Tap to talk below.
- */
-function Presence({ state }: { state: "idle" | "listening" | "thinking" | "speaking" | "working" }) {
-  return (
-    <div className={`presence is-${state}`} aria-hidden>
-      <span className="presence-aura" />
-      <span className="presence-halo" />
-      <span className="presence-disc" />
-    </div>
-  );
+const MOTION_EASE = [0.22, 1, 0.36, 1] as const;
+const VIEW_OUT_S = shadeTokens.Time["3x"] / 1000;
+const VIEW_IN_S = shadeTokens.Time["3x"] / 1000; // matched out/in: mismatched durations read as jitter
+const LAYOUT_S = shadeTokens.Time["2x"] / 1000;
+const LAYOUT_TAB_S = shadeTokens.Time.Subtle[2] / 1000;
+
+const BTN_M_STYLE = {
+  fontSize: shadeTokens.Type.Readable.Label.L.fontSize,
+  lineHeight: shadeTokens.Type.Readable.Label.L.lineHeight,
+  fontWeight: shadeTokens.Type.Readable.Label.L.fontWeight,
+  letterSpacing: shadeTokens.Type.Readable.Label.L.letterSpacing,
+} as const;
+const ROW_NO_SCALE = {
+  whileHover: { scale: 1, y: 0 },
+  whileTap: { scale: 1, y: 0 },
+  animate: { scale: 1, y: 0 },
+} as const;
+
+
+
+/* ---- Auto sync: connector stamping (dirty = hash changed) ---- */
+const CONNECTOR_SYNC_KEY = STORAGE_KEYS.connectorSync;
+type ConnectorStamp = { hash: string; updatedAt: number; deleted?: boolean; url?: string };
+function connectorHash(c: McpServerConfig): string {
+  return JSON.stringify([c.name, c.url, c.token, c.headers, c.proxyUrl, c.scopes, c.paused,
+    c.tools.map((t) => [t.name, t.allowed, t.scope])]);
+}
+function loadConnectorStamps(): Record<string, ConnectorStamp> {
+  try { return JSON.parse(localStorage.getItem(CONNECTOR_SYNC_KEY) ?? "{}") as Record<string, ConnectorStamp>; }
+  catch { return {}; }
+}
+function saveConnectorStamps(stamps: Record<string, ConnectorStamp>): void {
+  try { localStorage.setItem(CONNECTOR_SYNC_KEY, JSON.stringify(stamps)); } catch { /* ignore */ }
+}
+
+/* ---- Persistent chat thread: per-account local cache, Vercel sync ---- */
+function initialThreadAccount(): string {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.greetingName);
+    const login = raw ? (JSON.parse(raw) as { login?: unknown }).login : null;
+    return typeof login === "string" && login ? login : "guest";
+  } catch { return "guest"; }
+}
+function loadThreadLocal(account: string): ThreadMessage[] {
+  try { return parseThreadState(localStorage.getItem(threadStorageKey(account))); }
+  catch { return []; }
+}
+function saveThreadLocal(account: string, messages: ThreadMessage[]): void {
+  try { localStorage.setItem(threadStorageKey(account), serializeThread(messages)); }
+  catch { /* private mode: thread still syncs from memory this session */ }
+}
+function toChatMsgs(thread: ThreadMessage[], startId: number): ChatMsg[] {
+  return visibleThreadMessages(sanitizeThread(thread)).map((m, i) => ({
+    id: startId + i, uid: m.id, role: m.role, text: m.text,
+    attachments: m.attachments, createdAt: m.createdAt,
+    updatedAt: m.updatedAt, deviceId: m.deviceId,
+  }));
 }
 
 export default function App() {
-  const [view, setView] = useState("talk");
-  const [themeMode, setThemeMode] = useState<"light"|"dark">(() => {
-    try { const t = localStorage.getItem("starfall-theme"); if (t === "light" || t === "dark") return t; } catch {}
-    return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  const [voice, setVoice] = useState<string>(() => {
+    // Default voice Nika; old Kore default migrates once, own pick kept.
+    try {
+      const migrated = localStorage.getItem(STORAGE_KEYS.voiceDefaultV2) === "1";
+      const resolved = resolveVoiceDefault(localStorage.getItem(STORAGE_KEYS.voice), migrated);
+      if (!migrated) {
+        localStorage.setItem(STORAGE_KEYS.voiceDefaultV2, "1");
+        localStorage.setItem(STORAGE_KEYS.voice, resolved);
+      }
+      return resolved;
+    } catch { return DEFAULT_VOICE; }
   });
-  useEffect(() => {
-    document.documentElement.dataset.theme = themeMode;
-    document.documentElement.style.colorScheme = themeMode;
-    try { localStorage.setItem("starfall-theme", themeMode); } catch {}
-  }, [themeMode]);
-  const [voice, setVoice] = useState<string>("Kore");
-  const [thinking, setThinking] = useState<ThinkingLevel>("MINIMAL");
+  const [thinking, setThinking] = useState<ThinkingLevel>(() => {
+    try { return (localStorage.getItem(STORAGE_KEYS.thinking) as ThinkingLevel) || "MINIMAL"; }
+    catch { return "MINIMAL"; }
+  });
   const [liveState, setLiveState] = useState<"off" | "connecting" | "live">("off");
   const [liveAuth, setLiveAuth] = useState("");
   const [demoListening, setDemoListening] = useState(false);
   const [userText, setUserText] = useState("");
   const [agentText, setAgentText] = useState("");
+  const [messages, setMessages] = useState<ChatMsg[]>(() => toChatMsgs(loadThreadLocal(initialThreadAccount()), 1));
+  const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
+  const [railSection, setRailSection] = useState<SettingsSection | null>(() => route.page === "settings" ? route.section : null);
+  const [upsyConnected, setUpsyConnected] = useState(false);
+  const [expandedServerId, setExpandedServerId] = useState<string | null>(null);
+  const [moreConnectorsOpen, setMoreConnectorsOpen] = useState(false);
+  // Starfall Computer quiet status (built-in hand, not a connector).
+  const [computerStatus, setComputerStatus] = useState<{
+    files: number; snapshots: unknown[]; browserLastUrl: string;
+  } | null>(null);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.hash.split("?")[1] ?? "");
+    const result = params.get("upsy");
+    if (result === "connected") setStatus("Upsy connected.");
+    else if (result === "failed") setStatus("Upsy sign-in did not finish. Tap Connect Upsy to try again.");
+    void fetch(UPSY_STATUS_PATH, { credentials: "same-origin" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { connected?: boolean } | null) => {
+        if (d) setUpsyConnected(Boolean(d.connected));
+      })
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route.page === "settings" ? route.section : ""]);
+  const [addMemoryOpen, setAddMemoryOpen] = useState(false);
+  const [otherDeviceOpen, setOtherDeviceOpen] = useState(false);
+  const [otherAppsOpen, setOtherAppsOpen] = useState(false);
+  const [automaticOpen, setAutomaticOpen] = useState(false);
+  const [themeMode, setThemeMode] = useState<ShadeThemeMode>(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEYS.themeMode);
+      if (saved === "light" || saved === "dark" || saved === "system") return saved;
+    } catch { /* ignore */ }
+    return "system";
+  });
+  const [resolvedTheme, setResolvedTheme] = useState<ShadeResolvedTheme>(() =>
+    applyShadeTokens(document.documentElement, themeMode),
+  );
+  const [soundsOn, setSoundsOn] = useState<boolean>(() => isSoundsEnabled());
+  const [reducedMotion, setReducedMotion] = useState<boolean>(() => isReducedMotion());
+  const [panelOpen, setPanelOpen] = useState(false);
   const [typed, setTyped] = useState("");
-  const [status, setStatus] = useState("");
+  const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
+  const [fileStatus, setFileStatus] = useState<{ text: string; isError: boolean } | null>(null);
+  const [status, setStatusState] = useState("Ready when you are.");
   const [busy, setBusy] = useState(false);
-  const [speaking, setSpeaking] = useState(false);
   const [usageTokens, setUsageTokens] = useState(0);
-  const [feed, setFeed] = useState<FeedItem[]>([]);
+  const [feed, setFeed] = useState<FeedItem[]>([
+    { id: 0, text: "Hi, I am Starfall. Tap the mic or type to get started.", source: "starfall", at: now() },
+  ]);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [keyReady, setKeyReady] = useState(false);
   const [keyMask, setKeyMask] = useState("");
   const [keyInput, setKeyInput] = useState("");
-  const [keyMsg, setKeyMsg] = useState("");
+  const [keyMsg, setKeyMsgState] = useState("");
   const [keyBusy, setKeyBusy] = useState(false);
   const [installEvent, setInstallEvent] = useState<InstallPromptEvent | null>(null);
   const [installed, setInstalled] = useState(isStandalone());
   const [updateReady, setUpdateReady] = useState(false);
   const [servers, setServers] = useState<McpServerConfig[]>(() => MCP_PRESETS.map((p) => newMcpServer(p)));
   const [pending, setPending] = useState<PendingCall | null>(null);
-  // Parked forget list (broad/multi match) + dispatcher pending label for
-  // the confirm bar. The dispatcher owns the actual pending intent.
-  const [pendingForget, setPendingForget] = useState<{ ids: string[]; label: string } | null>(null);
-  const [pendingAsk, setPendingAsk] = useState<string | null>(null);
   const [cycles, setCycles] = useState(0);
   const [memory, setMemory] = useState<MemoryState | null>(null);
   const [syncCodeInput, setSyncCodeInput] = useState("");
-  const [github, setGithub] = useState<{ configured: boolean; user: { login: string; name: string; avatar: string } | null } | null>(null);
-  // Account screen: log in / create account. GitHub is the real sign-in
-  // today; email accounts have no backend yet, so the form says so
-  // plainly instead of pretending to create one.
-  const [authMode, setAuthMode] = useState<"login" | "signup">("login");
-  const [authName, setAuthName] = useState("");
-  const [authEmail, setAuthEmail] = useState("");
-  const [authPassword, setAuthPassword] = useState("");
-  const [authShow, setAuthShow] = useState(false);
-  const [authMsg, setAuthMsg] = useState("");
-  const openAuth = useCallback((mode: "login" | "signup") => { setAuthMode(mode); setAuthMsg(""); }, []);
-  // v37: login and sign up are separate full pages (Mobbin pattern:
-  // distinct pages, clear title, obvious switch), not one toggled form.
-  const submitAuth = useCallback(() => {
-    if (authMode === "signup" && !authName.trim()) { setAuthMsg("Add your name first."); return; }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(authEmail.trim())) { setAuthMsg("That email does not look right."); return; }
-    if (authPassword.length < 8) { setAuthMsg("Password needs at least 8 characters."); return; }
-    setAuthMsg("Email accounts are not switched on yet, so nothing was created or sent. Continue with GitHub, or keep using Starfall without an account — everything works on this device.");
-  }, [authMode, authName, authEmail, authPassword]);
-  const signOut = useCallback(async () => {
-    try { await fetch("/api/auth/logout", { method: "POST" }); } catch { /* cookie may already be gone */ }
-    setGithub((g) => g ? { ...g, user: null } : g);
-  }, []);
+  const [github, setGithub] = useState<{
+    configured: boolean;
+    user: { login: string; name: string; avatar: string } | null;
+    owner?: boolean;
+    deployOwn?: string;
+    defaults?: { memory: boolean; scheduling24: boolean; quietHours: string };
+    account?: { provisioned: boolean; settings?: { memoryEnabled: boolean; scheduling24Enabled: boolean } } | null;
+  } | null>(null);
+  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
+  const [connectStarted, setConnectStarted] = useState(() => {
+    try { return localStorage.getItem(STORAGE_KEYS.connectVercelStarted) === "1"; }
+    catch { return false; }
+  });
+  // Preferred greeting name: GitHub profile name is often empty (null), and
+  // the username must never be shown as a name. The user can set their real
+  // first name here; it wins over the GitHub profile name.
+  const [preferredName, setPreferredName] = useState(() => {
+    try { return localStorage.getItem(STORAGE_KEYS.preferredName) ?? ""; } catch { return ""; }
+  });
+  useEffect(() => {
+    if (route.page !== "settings" || route.section !== "connectors" || !github?.owner) return;
+    let live = true;
+    void fetch("/api/computer", { credentials: "same-origin" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { status?: { files: number; snapshots: unknown[]; browserLastUrl: string } } | null) => {
+        if (live && d?.status) setComputerStatus(d.status);
+      })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [route, github?.user]);
+  // Cached greeting first name, read synchronously on first render so a
+  // reload paints "Hello, {name}!" instantly instead of flashing "Hello!"
+  // and shifting width when /api/auth/me resolves. Refreshed in background.
+  const [cachedGreeting, setCachedGreeting] = useState<{ login: string; firstName: string } | null>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.greetingName);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { login?: unknown; firstName?: unknown };
+      return typeof parsed.login === "string" && typeof parsed.firstName === "string" && parsed.firstName
+        ? { login: parsed.login, firstName: parsed.firstName }
+        : null;
+    } catch { return null; }
+  });
 
   const githubRef = useRef<typeof github>(null);
   useEffect(() => { githubRef.current = github; }, [github]);
   useEffect(() => {
     void fetch("/api/auth/me").then((r) => r.json()).then(setGithub).catch(() => setGithub(null));
-    const q = new URLSearchParams(window.location.search);
-    if (q.get("auth") === "setup") { setView("login"); setAuthMsg("GitHub sign-in needs a one-time setup on this deployment before it can open. You can keep using Starfall without an account."); window.history.replaceState(null, "", window.location.pathname); }
   }, []);
-  const [syncMsg, setSyncMsg] = useState("");
+  // Background refresh of the greeting cache once auth resolves. While auth
+  // is still loading (github === null) the cache is left untouched.
+  useEffect(() => {
+    if (!github) return;
+    if (!github.user) {
+      setCachedGreeting(null);
+      try { localStorage.removeItem(STORAGE_KEYS.greetingName); } catch { /* private mode */ }
+      return;
+    }
+    const firstName = deriveFirstName(github.user);
+    if (!firstName) {
+      // Signed in but no profile name: drop any other account's cache.
+      setCachedGreeting((prev) => (prev && prev.login !== github.user!.login ? null : prev));
+      return;
+    }
+    setCachedGreeting((prev) =>
+      prev?.login === github.user!.login && prev.firstName === firstName
+        ? prev
+        : { login: github.user!.login, firstName },
+    );
+    try {
+      localStorage.setItem(STORAGE_KEYS.greetingName, JSON.stringify({ login: github.user.login, firstName }));
+    } catch { /* private mode */ }
+  }, [github]);
+  const [syncMsg, setSyncMsgState] = useState("");
   const [syncBusy, setSyncBusy] = useState(false);
   const [hasSyncCode, setHasSyncCode] = useState(false);
   const [lastSavedId, setLastSavedId] = useState<string | null>(null);
@@ -229,185 +400,848 @@ export default function App() {
   const [editMemId, setEditMemId] = useState<string | null>(null);
   const [editMemText, setEditMemText] = useState("");
   const [confirmForgetAll, setConfirmForgetAll] = useState(false);
-  const [openServerId, setOpenServerId] = useState<string | null>(null);
   const [schedWords, setSchedWords] = useState("");
   const [eventAction, setEventAction] = useState("");
   const [eventCondition, setEventCondition] = useState("");
   const [eventServerId, setEventServerId] = useState("");
   const [eventTool, setEventTool] = useState("");
   const [pendingSchedRun, setPendingSchedRun] = useState<ScheduleRecord | null>(null);
-  const [cloud24Msg, setCloud24Msg] = useState("");
+  const [cloud24Msg, setCloud24MsgState] = useState("");
   const [cloud24Busy, setCloud24Busy] = useState(false);
-  const [notice, setNotice] = useState("");
-  const [confirmAction, setConfirmAction] = useState<string | null>(null);
-  const noticeTimer = useRef<number | null>(null);
-  const typedRef = useRef<HTMLInputElement | null>(null);
-  const schedInputRef = useRef<HTMLInputElement | null>(null);
-  const showNotice = useCallback((msg: string) => {
-    setNotice(msg);
-    if (noticeTimer.current) window.clearTimeout(noticeTimer.current);
-    noticeTimer.current = window.setTimeout(() => setNotice(""), 3600);
-  }, []);
-  // One way to change pages: always land at the top, focus the heading,
-  // and drop any half-armed destructive confirm.
-  const go = useCallback((next: string) => {
-    setView(next);
-    setConfirmAction(null);
-    window.scrollTo({ top: 0, behavior: "auto" });
-    window.setTimeout(() => {
-      document.querySelector<HTMLElement>(`[data-page="${next}"] h2, [data-page="${next}"] .stage-state`)?.focus({ preventScroll: true });
-    }, 60);
-  }, []);
-  // Destructive actions take two taps: first arms + explains, second runs.
-  const armOrRun = (id: string, label: string, run: () => void) => {
-    if (confirmAction === id) { setConfirmAction(null); run(); }
-    else { setConfirmAction(id); showNotice(`Tap again to ${label}.`); }
-  };
+  const [oauthReadyIds, setOauthReadyIds] = useState<string[]>([]);
+  const [notifPerm, setNotifPerm] = useState<NotificationPermission | "unsupported">(() => readNotifPermission());
+  const [notifMsg, setNotifMsgState] = useState("");
 
   const keyRef = useRef<string | null>(null);
+  const keyLoadRef = useRef<Promise<string | null> | null>(null);
+  /** Await the saved key instead of reading a still-empty ref as "no key"
+   *  (slow vault on a weak phone made Live ask for the key every time).
+   *  Retries while a saved record exists but decrypt/load hiccups. */
+  const ensureKeyLoaded = useCallback(async (): Promise<string | null> => {
+    if (keyRef.current) return keyRef.current;
+    if (!keyLoadRef.current) {
+      keyLoadRef.current = (async () => {
+        // Backend is server cloud (GitHub account): key lives there.
+        const server = await serverKeyStatus();
+        if (server.saved) {
+          keyRef.current = SERVER_KEY;
+          setKeyReady(true);
+          setKeyMask("Saved on server");
+          void removeGeminiKey().catch(() => undefined); // no device copy
+          return SERVER_KEY;
+        }
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const key = await loadGeminiKey();
+          if (key) {
+            if (server.signedIn) {
+              // Migrate the device key to the server, then delete it here.
+              const moved = await saveServerKey(key);
+              if (moved.ok) {
+                await removeGeminiKey().catch(() => undefined);
+                keyRef.current = SERVER_KEY;
+                setKeyReady(true);
+                setKeyMask("Saved on server");
+                return SERVER_KEY;
+              }
+            }
+            keyRef.current = key;
+            setKeyReady(true);
+            setKeyMask(maskKey(key));
+            return key;
+          }
+          const saved = await hasGeminiKey().catch(() => false);
+          if (!saved) return null;
+          await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+        }
+        return null;
+      })().finally(() => { keyLoadRef.current = null; });
+    }
+    return keyLoadRef.current;
+  }, []);
   const liveRef = useRef<LiveSession | null>(null);
   const dispatcherRef = useRef<Dispatcher | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
   const wantDemoRef = useRef(false);
   const wakeLockRef = useRef<{ release: () => void } | null>(null);
   const feedIdRef = useRef(1);
+  const toastIdRef = useRef(1);
+  const toastsRef = useRef<ToastItem[]>([]);
+  const toastTimersRef = useRef(new Map<number, ReturnType<typeof setTimeout>>());
+  const msgIdRef = useRef(messages.length + 1);
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const attachStripRef = useRef<HTMLDivElement | null>(null);
+  const routeRef = useRef<Route>(route);
+  routeRef.current = route;
+  const panelOpenRef = useRef(panelOpen);
+  panelOpenRef.current = panelOpen;
+  const attachmentsRef = useRef<PendingAttachment[]>([]);
+  attachmentsRef.current = attachments;
+  const typedRef = useRef("");
+  typedRef.current = typed;
+  const messagesRef = useRef<ChatMsg[]>([]);
+  messagesRef.current = messages;
+  const threadAccountRef = useRef(initialThreadAccount());
+  const threadTombstonesRef = useRef<ThreadMessage[]>(
+    loadThreadLocal(threadAccountRef.current).filter((m) => m.deleted),
+  );
+  const threadDirtyRef = useRef(false);
+  const currentThreadAll = useCallback((): ThreadMessage[] => sanitizeThread([
+    ...messagesRef.current.map((m) => ({
+      id: m.uid, role: m.role, text: m.text, createdAt: m.createdAt,
+      updatedAt: m.updatedAt, deviceId: m.deviceId, attachments: m.attachments,
+    })),
+    ...threadTombstonesRef.current,
+  ]), []);
+  const applyThread = useCallback((all: ThreadMessage[], account: string) => {
+    const clean = sanitizeThread(all);
+    threadAccountRef.current = account;
+    threadTombstonesRef.current = clean.filter((m) => m.deleted);
+    saveThreadLocal(account, clean);
+    const prevByUid = new Map(messagesRef.current.map((m) => [m.uid, m.id]));
+    let nextId = msgIdRef.current;
+    setMessages(visibleThreadMessages(clean).map((m) => ({
+      id: prevByUid.get(m.id) ?? nextId++, uid: m.id, role: m.role, text: m.text,
+      attachments: m.attachments, createdAt: m.createdAt,
+      updatedAt: m.updatedAt, deviceId: m.deviceId,
+    })));
+    msgIdRef.current = nextId;
+  }, []);
+  const clearLocalThread = useCallback(() => {
+    threadTombstonesRef.current = [];
+    threadDirtyRef.current = false;
+    try { localStorage.removeItem(threadStorageKey(threadAccountRef.current)); } catch { /* ignore */ }
+    setMessages([]);
+  }, []);
+  // Per-account thread: sign-in adopts the guest thread into the account,
+  // account switch/sign-out loads that account's own thread only.
+  useEffect(() => {
+    if (!github) return;
+    const account = github.user?.login ?? "guest";
+    if (threadAccountRef.current === account) return;
+    const prevAccount = threadAccountRef.current;
+    const nextLocal = loadThreadLocal(account);
+    if (prevAccount === "guest" && account !== "guest") {
+      const merged = mergeThreadMessages(nextLocal, currentThreadAll());
+      try { localStorage.removeItem(threadStorageKey("guest")); } catch { /* ignore */ }
+      threadDirtyRef.current = visibleThreadMessages(merged).length > 0;
+      applyThread(merged, account);
+    } else {
+      applyThread(nextLocal, account);
+    }
+  }, [github, applyThread, currentThreadAll]);
+  // Hello homepage (greeting, no thread) is the only surface with the
+  // sticky status popup — never chat or Settings (Shifat 19:13).
+  const onHomepageRef = useRef(true);
+  onHomepageRef.current = isHomepageStatusSurface({
+    page: route.page, messageCount: messages.length, userText, agentText,
+  });
+  const objectUrlsRef = useRef(new Set<string>());
+  const [composerOverflow, setComposerOverflow] = useState(false);
+  const [copiedMsgId, setCopiedMsgId] = useState<number | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+  }, []);
+  const importFileRef = useRef<HTMLInputElement | null>(null);
+  const threadEndRef = useRef<HTMLDivElement | null>(null);
+  const menuBtnRef = useRef<HTMLButtonElement | null>(null);
+  const panelCloseRef = useRef<HTMLButtonElement | null>(null);
+  const sidePanelRef = useRef<HTMLElement | null>(null);
+  const settingsContentRef = useRef<HTMLDivElement | null>(null);
+  const prevRouteRef = useRef<Route | null>(null);
+  const returnFocusRef = useRef(false);
   const serversRef = useRef(servers);
-  serversRef.current = servers;
+  const serversHydratedRef = useRef(false);
+  const connectionAttemptsRef = useRef(new Map<string, number>());
+  const testInFlightRef = useRef(new Set<string>());
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
-  const pendingForgetRef = useRef(pendingForget);
-  pendingForgetRef.current = pendingForget;
   const busyRef = useRef(false);
   const userTextRef = useRef("");
   const agentTextRef = useRef("");
   const memoryRef = useRef<MemoryState | null>(null);
   memoryRef.current = memory;
   const cloudTimerRef = useRef<number | null>(null);
-  const executeInternalRef = useRef<(action: string, intent: DispatchIntent, opts?: { signal?: AbortSignal; confirmed?: boolean }) => Promise<Record<string, unknown>>>(
+  const syncRunningRef = useRef(false);
+  const syncRerunRef = useRef(false);
+  const syncOwnerRef = useRef(`${deviceId()}-${Math.random().toString(36).slice(2, 8)}`);
+  const runAutoSyncRef = useRef<(reason: string) => Promise<void>>(async () => {});
+  const connectorHashSeenRef = useRef<string>("");
+  const executeInternalRef = useRef<(action: string, intent: DispatchIntent) => Promise<Record<string, unknown>>>(
     async () => ({ error: "Memory is still loading." }),
   );
-  const executeToolRef = useRef<(serverId: string, tool: string, args: Record<string, unknown>, why: string, opts?: { signal?: AbortSignal; confirmed?: boolean }) => Promise<Record<string, unknown>>>(
-    async () => ({ error: "Hands are still loading." }),
+  const executeToolRef = useRef<(serverId: string, tool: string, args: Record<string, unknown>, why: string) => Promise<Record<string, unknown>>>(
+    async () => ({ error: "Connectors are still loading." }),
   );
   const handleDemoGoalRef = useRef<(text: string) => Promise<void>>(async () => {});
   const runningSchedRef = useRef(new Set<string>());
+  // Risky internal (whole-PWA) action waiting for a spoken yes.
+  const pendingInternalRef = useRef<{ action: string; intent: DispatchIntent; label: string } | null>(null);
+  const pendingTypedRef = useRef("");
+  const startLiveRef = useRef<() => Promise<void>>(async () => {});
+  const appStateRef = useRef("");
 
-  const log = useCallback((text: string, source: string) => {
-    const entry = activityFor(text, source);
-    if (!entry) return;
-    setFeed((f) => {
-      // The same action can be reported twice in one breath (a form
-      // submit plus the engine). One human entry is enough.
-      if (f[0] && f[0].label === entry.label && f[0].text === entry.text) return f;
-      return [{ id: feedIdRef.current++, ...entry, at: now() }, ...f].slice(0, 50);
+  /* Stacked temporary popups, bottom center (Shifat 2026-12-21 18:55).
+     One calm stack for status + activity outcomes: deduplicated by
+     semantic key, capped at three, auto-dismissed, no sound/color/icon.
+     Homepage status is the same stack (19:03, corrected 19:13):
+     ongoing Listening / Connecting / Working is one sticky popup on
+     the Hello homepage only — never chat or Settings — pinned
+     nearest the composer, leaving when the state ends or a thread
+     begins. Activity history below
+     stays complete even when a popup is quiet. */
+  const dismissToast = useCallback((id: number) => {
+    const timer = toastTimersRef.current.get(id);
+    if (timer) clearTimeout(timer);
+    toastTimersRef.current.delete(id);
+    toastsRef.current = toastsRef.current.filter((t) => t.id !== id);
+    setToasts(toastsRef.current);
+  }, []);
+  const dismissToastByKey = useCallback((key: string) => {
+    const toast = toastsRef.current.find((t) => t.key === key);
+    if (toast) dismissToast(toast.id);
+  }, [dismissToast]);
+  const scheduleToast = useCallback((toast: ToastItem) => {
+    const old = toastTimersRef.current.get(toast.id);
+    if (old) clearTimeout(old);
+    toastTimersRef.current.delete(toast.id);
+    // Sticky homepage status has no dwell timer: it leaves with the
+    // state, so a live mic is never hidden by a timeout.
+    if (toast.sticky) return;
+    toastTimersRef.current.set(
+      toast.id,
+      setTimeout(() => dismissToast(toast.id), toast.durationMs),
+    );
+  }, [dismissToast]);
+  const pushToast = useCallback((notice: ToastNotice) => {
+    const next = enqueueToast(toastsRef.current, makeToast(toastIdRef.current++, notice));
+    const kept = new Set(next.map((t) => t.id));
+    for (const [id, timer] of toastTimersRef.current) {
+      if (!kept.has(id)) { clearTimeout(timer); toastTimersRef.current.delete(id); }
+    }
+    toastsRef.current = next;
+    setToasts(next);
+    const current = next.find((t) => t.key === notice.key);
+    if (current && !document.hidden) scheduleToast(current);
+  }, [scheduleToast]);
+  const pauseToast = useCallback((id: number) => {
+    const timer = toastTimersRef.current.get(id);
+    if (timer) clearTimeout(timer);
+    toastTimersRef.current.delete(id);
+  }, []);
+  const resumeToast = useCallback((id: number) => {
+    const toast = toastsRef.current.find((t) => t.id === id);
+    if (toast && !document.hidden) scheduleToast(toast);
+  }, [scheduleToast]);
+  useEffect(() => {
+    // A popup must not expire unseen in a hidden tab; dwell resumes
+    // when Starfall is visible again.
+    const onVisibility = () => {
+      if (document.hidden) {
+        for (const timer of toastTimersRef.current.values()) clearTimeout(timer);
+        toastTimersRef.current.clear();
+      } else {
+        for (const toast of toastsRef.current) scheduleToast(toast);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      for (const timer of toastTimersRef.current.values()) clearTimeout(timer);
+      toastTimersRef.current.clear();
+    };
+  }, [scheduleToast]);
+
+  /* Homepage status in the same bottom-center stack: derived live
+     state drives one sticky popup on the Hello homepage only (never
+     chat/Settings). Richer status words ("Listening — 96 actions
+     ready.", "Allow the microphone…") arrive through setStatus and
+     replace the plain word in place; idle or a new thread removes it. */
+  useEffect(() => {
+    const text = homeStatusText({
+      onHomepage: isHomepageStatusSurface({
+        page: route.page, messageCount: messages.length, userText, agentText,
+      }),
+      listening: liveState === "live" || demoListening,
+      connecting: liveState === "connecting",
+      busy,
     });
+    if (text) {
+      pushToast({ key: HOME_STATUS_KEY, text, tone: "neutral", sticky: true });
+    } else {
+      dismissToastByKey(HOME_STATUS_KEY);
+    }
+  }, [route.page, messages.length, userText, agentText, liveState, demoListening, busy, pushToast, dismissToastByKey]);
+
+  /* Connectivity edge case: offline/online transitions speak once,
+     calmly, in the same bottom-center stack — never a silent hang
+     or a cryptic failure when the network drops on a weak phone. */
+  useEffect(() => {
+    let prev: boolean | null = null;
+    const report = () => {
+      const notice = connectivityNotice(prev, navigator.onLine);
+      prev = navigator.onLine;
+      if (notice) pushToast(notice);
+    };
+    report();
+    window.addEventListener("online", report);
+    window.addEventListener("offline", report);
+    return () => {
+      window.removeEventListener("online", report);
+      window.removeEventListener("offline", report);
+    };
+  }, [pushToast]);
+
+  const addFeed = useCallback((text: string, source: string) => {
+    setFeed((f) => (f[0]?.text === text
+      ? f
+      : [{ id: feedIdRef.current++, text, source, at: now() }, ...f].slice(0, 50)));
   }, []);
 
-  /** Demo-mode voice only (no key). With a key, Gemini Live speaks. */
-  const speakDemo = useCallback((text: string) => {
+  const log = useCallback((text: string, source: string, notice?: ToastNotice | null) => {
+    addFeed(text, source);
+    const popup = notice === undefined ? classifyActivityToast(text, source) : notice;
+    if (popup) pushToast(popup);
+  }, [addFeed, pushToast]);
+
+  /** Home status pops up in the same stack; ongoing state is sticky
+      on the Hello homepage only — richer Listening/Connecting words
+      never re-add it in chat or Settings. Outcomes pop up anywhere. */
+  const setStatus = useCallback((text: string) => {
+    setStatusState(text);
+    const popup = classifyStatusToast(text);
+    if (popup && (!popup.sticky || onHomepageRef.current)) {
+      pushToast(popup);
+      if (popup.tone === "error") addFeed(text, "status");
+    }
+  }, [addFeed, pushToast]);
+
+  /* Settings outcomes use the same stack instead of inline notices.
+     The sync code itself is the one exception: it must stay readable
+     in place and must never enter Activity history. */
+  const announceSettings = useCallback((text: string, source: string) => {
+    if (!text || text.startsWith("Your code:")) return;
+    const popup = classifyStatusToast(text);
+    // Settings outcomes are temporary even if the words look like
+    // ongoing homepage status; sticky is homepage state only.
+    pushToast(popup && !popup.sticky
+      ? popup
+      : { key: toastKey(text), text, tone: toastTone(text) });
+    addFeed(text, source);
+  }, [addFeed, pushToast]);
+  const setKeyMsg = useCallback((text: string) => {
+    setKeyMsgState(text); announceSettings(text, "ai-key");
+  }, [announceSettings]);
+  const setSyncMsg = useCallback((text: string) => {
+    setSyncMsgState(text); announceSettings(text, "memory");
+  }, [announceSettings]);
+  const setCloud24Msg = useCallback((text: string) => {
+    setCloud24MsgState(text); announceSettings(text, "cloud");
+  }, [announceSettings]);
+  const setNotifMsg = useCallback((text: string) => {
+    setNotifMsgState(text); announceSettings(text, "notifications");
+  }, [announceSettings]);
+  const notifyFromSettings = useCallback((notice: ToastNotice, record = true) => {
+    pushToast(notice);
+    if (record) addFeed(notice.text, "upsy");
+  }, [addFeed, pushToast]);
+
+  // One write path for connector state: ref and React state move together, so
+  // an async caller reading serversRef after a successful connect cannot see
+  // a stale "Not connected" snapshot.
+  const replaceServers = useCallback((next: McpServerConfig[]) => {
+    serversRef.current = next;
+    setServers(next);
+  }, []);
+  const updateServers = useCallback((updater: (list: McpServerConfig[]) => McpServerConfig[]) => {
+    replaceServers(updater(serversRef.current));
+  }, [replaceServers]);
+  const beginConnectionAttempt = useCallback((serverId: string) => {
+    const attempt = (connectionAttemptsRef.current.get(serverId) ?? 0) + 1;
+    connectionAttemptsRef.current.set(serverId, attempt);
+    return attempt;
+  }, []);
+  const invalidateConnectionAttempt = useCallback((serverId: string) => {
+    beginConnectionAttempt(serverId);
+  }, [beginConnectionAttempt]);
+  const updateServer = useCallback((id: string, patch: Partial<McpServerConfig>) => {
+    const current = serversRef.current.find((x) => x.id === id);
+    if (!current) return;
+    const identityChanged = (["url", "token", "headers", "proxyUrl"] as const)
+      .some((key) => patch[key] !== undefined && patch[key] !== current[key]);
+    if (identityChanged || patch.paused === true) {
+      invalidateConnectionAttempt(id);
+      void disconnectMcp(id);
+    }
+    updateServers((list) => patchServer(list, id, identityChanged && patch.status === undefined
+      ? { ...patch, status: "not-tested", tools: [], note: "Link changed. Connect again." }
+      : patch));
+  }, [invalidateConnectionAttempt, updateServers]);
+
+  // Backend is server cloud: signed-in connectors are stored encrypted
+  // on the server and called through it; the browser drops the token.
+  const serverizeConnector = useCallback(async (
+    server: McpServerConfig,
+  ): Promise<McpServerConfig> => {
+    if (server.id === "upsy-mcp" || !githubRef.current?.user) return server;
+    let host = "";
+    try { host = new URL(server.url).hostname; } catch { return server; }
+    if (!server.url.startsWith("https://") || host === "localhost" || host === "127.0.0.1") {
+      return server; // localhost only the browser can reach — honest exception
+    }
+    try {
+      const res = await fetch("/api/connector?action=save", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: server.id, name: server.name, url: server.url,
+          token: server.token, headers: server.headers,
+          scopes: server.scopes, paused: server.paused, tools: server.tools,
+        }),
+      });
+      if (!res.ok) return server;
+    } catch { return server; }
+    const stripped = { ...server, token: "", headers: "", serverSide: true };
+    updateServers((list) => patchServer(list, server.id,
+      { token: "", headers: "", serverSide: true }));
+    return stripped;
+  }, [updateServers]);
+
+  const removeConnectorFromServer = useCallback((id: string) => {
+    if (!githubRef.current?.user) return;
+    void fetch("/api/connector?action=remove", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    }).catch(() => undefined);
+  }, []);
+
+  const testMcp = useCallback(async (
+    server: McpServerConfig,
+    options: { quiet?: boolean } = {},
+  ): Promise<boolean> => {
+    const current = await serverizeConnector(
+      serversRef.current.find((x) => x.id === server.id) ?? server);
+    if (current.paused) {
+      if (!options.quiet) log(`${current.name} is paused. Resume to connect.`, "mcp");
+      return false;
+    }
+    const identity = connectorConfigKey(current);
+    // One attempt at a time: a second tap/hydration must not invalidate
+    // the attempt already running (that kept the pill on Connecting…).
+    // Status alone cannot tell: OAuth/sync mark Connecting before starting.
+    const flightKey = `${current.id}\n${identity}`;
+    if (testInFlightRef.current.has(flightKey)) return false;
+    testInFlightRef.current.add(flightKey);
+    try {
+    const attempt = beginConnectionAttempt(current.id);
+    const stillCurrent = () => {
+      const live = serversRef.current.find((x) => x.id === current.id);
+      return Boolean(live)
+        && isLatestConnectionAttempt(connectionAttemptsRef.current, current.id, attempt)
+        && connectorConfigKey(live!) === identity;
+    };
+    updateServers((list) => patchServer(list, current.id, { status: "connecting", note: "Connecting…" }));
+    try {
+      const tools = await listMcpTools(current);
+      if (!stillCurrent()) return serversRef.current.find((x) => x.id === current.id)?.status === "connected";
+      const live = serversRef.current.find((x) => x.id === current.id)!;
+      const merged = tools.map((t) => ({
+        ...t,
+        allowed: live.tools.find((old) => old.name === t.name)?.allowed ?? t.allowed,
+      }));
+      updateServers((list) => patchServer(list, current.id, {
+        status: "connected",
+        tools: merged,
+        route: current.route,
+        note: tools.length
+          ? `Ready — ${tools.length} action${tools.length === 1 ? "" : "s"} found, safe ones on.`
+          : "Connected, but no actions found.",
+      }));
+      log(`${current.name} connected with ${tools.length} action${tools.length === 1 ? "" : "s"}.`, "mcp",
+        { key: "connectors-connected", text: "Connectors connected.", tone: "success" });
+      if (!options.quiet) {
+        setStatus("Connectors connected.");
+        playUiSound("success");
+      }
+      return true;
+    } catch (err) {
+      if (!stillCurrent()) return serversRef.current.find((x) => x.id === current.id)?.status === "connected";
+      let msg = err instanceof Error ? err.message : "unreachable";
+      // Access tokens expire fast (Upsy: 15 minutes). On an auth failure,
+      // refresh once and retry before showing any not-connected state.
+      if (/auth|token|oauth|401|403|unauthorized|sign-in/i.test(msg)) {
+        const fresh = current.id === "upsy-mcp"
+          ? null // Upsy refreshes on the server; nothing to renew here.
+          : await refreshOAuthToken(current.id).catch(() => null);
+        if (fresh && fresh !== current.token) {
+          const renewed = { ...current, token: fresh };
+          updateServers((list) => patchServer(list, current.id, {
+            token: fresh, status: "connecting", note: "Connecting…",
+          }));
+          try {
+            const tools = await listMcpTools(renewed);
+            const live = serversRef.current.find((x) => x.id === current.id);
+            if (!live || !isLatestConnectionAttempt(connectionAttemptsRef.current, current.id, attempt)) {
+              return live?.status === "connected";
+            }
+            updateServers((list) => patchServer(list, current.id, {
+              status: "connected",
+              tools: tools.map((t) => ({
+                ...t,
+                allowed: live.tools.find((old) => old.name === t.name)?.allowed ?? t.allowed,
+              })),
+              route: renewed.route,
+              note: tools.length
+                ? `Ready — ${tools.length} action${tools.length === 1 ? "" : "s"} found, safe ones on.`
+                : "Connected, but no actions found.",
+            }));
+            log(`${current.name} reconnected with ${tools.length} action${tools.length === 1 ? "" : "s"}.`, "mcp",
+              { key: "connectors-connected", text: "Connectors connected.", tone: "success" });
+            return true;
+          } catch (retryErr) {
+            msg = retryErr instanceof Error ? retryErr.message : msg;
+          }
+        } else if (current.id === "upsy-mcp") {
+          msg = "Upsy sign-in expired. Tap Connect Upsy once.";
+          setUpsyConnected(false);
+        }
+      }
+      updateServers((list) => patchServer(list, current.id, {
+        status: /HTTPS/.test(msg) ? "needs-https" : "unreachable",
+        tools: [],
+        note: msg,
+      }));
+      log(`${current.name}: ${msg}`, "mcp",
+        options.quiet && !/sign-in expired/i.test(msg) ? null : undefined);
+      if (!options.quiet) playUiSound("error");
+      if (/auth|token|oauth|401|403|unauthorized|sign-in/i.test(msg) && current.url) {
+        void discoverOAuth(current.url).then((d) => {
+          if (d) setOauthReadyIds((ids) => (ids.includes(current.id) ? ids : [...ids, current.id]));
+        }).catch(() => {});
+      }
+      return false;
+    }
+    } finally {
+      testInFlightRef.current.delete(flightKey);
+    }
+  }, [beginConnectionAttempt, log, serverizeConnector, updateServers]);
+
+  // Upsy lives on the server: ask the server, join as a tokenless
+  // same-server connector. The browser never holds an Upsy credential.
+  const upsyStatusCacheRef = useRef<{ at: number; connected: boolean } | null>(null);
+  const ensureUpsyServer = useCallback(async (): Promise<McpServerConfig | null> => {
+    const cached = upsyStatusCacheRef.current;
+    let connected = cached && Date.now() - cached.at < 60_000 ? cached.connected : null;
+    if (connected === null) {
+      const data = await fetch(UPSY_STATUS_PATH, { credentials: "same-origin" })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null) as { connected?: boolean } | null;
+      connected = Boolean(data?.connected);
+      upsyStatusCacheRef.current = { at: Date.now(), connected };
+    }
+    setUpsyConnected(connected);
+    if (!connected) return null;
+    const existing = serversRef.current.find((x) => x.id === "upsy-mcp");
+    const candidate: McpServerConfig = existing
+      ? { ...existing, url: UPSY_MCP_URL, token: "", headers: "", paused: false }
+      : {
+        ...newMcpServer(), id: "upsy-mcp", name: "Upsy", url: UPSY_MCP_URL, token: "",
+        note: "Your Upsy apps, connected automatically.",
+      };
+    updateServers((list) => upsertUpsyServer(list, candidate));
+    return serversRef.current.find((x) => x.id === "upsy-mcp") ?? null;
+  }, [updateServers]);
+
+  const handleUpsyConnectionChange = useCallback((connected: boolean) => {
+    upsyStatusCacheRef.current = { at: Date.now(), connected };
+    setUpsyConnected(connected);
+    if (!connected) {
+      invalidateConnectionAttempt("upsy-mcp");
+      void disconnectMcp("upsy-mcp");
+      updateServers((list) => list.filter((x) => x.id !== "upsy-mcp"));
+      return;
+    }
+    void ensureUpsyServer().then((upsy) => {
+      if (upsy && upsy.status !== "connected") void testMcp(upsy, { quiet: true });
+    });
+  }, [ensureUpsyServer, invalidateConnectionAttempt, testMcp, updateServers]);
+
+  const trackUrl = useCallback((url?: string) => {
+    if (url) objectUrlsRef.current.add(url);
+  }, []);
+
+  const revokeUrl = useCallback((url?: string) => {
+    if (!url) return;
+    if (objectUrlsRef.current.delete(url)) {
+      URL.revokeObjectURL(url);
+    }
+  }, []);
+
+  const setFileMessage = useCallback((text: string, isError: boolean) => {
+    setFileStatus({ text, isError });
     setStatus(text);
-    setAgentText(text);
+  }, []);
+
+  // Unlock WebAudio strictly on first real user gesture, and track reduced motion.
+  useEffect(() => {
+    const onFirstGesture = () => unlockUiSounds();
+    window.addEventListener("pointerdown", onFirstGesture, { once: true, passive: true, capture: true });
+    window.addEventListener("keydown", onFirstGesture, { once: true, passive: true, capture: true });
+    // Shade-DS typing sounds for every text field (composer + settings).
+    const onTyping = (e: Event) => {
+      const t = e.target as HTMLElement | null;
+      if (!t) return;
+      const isText = t instanceof HTMLTextAreaElement
+        || (t instanceof HTMLInputElement && !["checkbox","radio","file","range","color","submit","button"].includes(t.type));
+      if (isText) playTypingUiSound();
+    };
+    document.addEventListener("input", onTyping, { passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", onFirstGesture, true);
+      window.removeEventListener("keydown", onFirstGesture, true);
+      document.removeEventListener("input", onTyping);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    setReducedMotion(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  useEffect(() => {
+    setVoiceListening(liveState === "live" || demoListening);
+  }, [liveState, demoListening]);
+  useEffect(() => () => setVoiceListening(false), []);
+
+  const pushMessage = useCallback((role: "user" | "assistant", raw: string, msgAttachments?: AttachmentMeta[]) => {
+    const text = raw.trim();
+    if (!text && (!msgAttachments || msgAttachments.length === 0)) return;
+    const nowMs = Date.now();
+    const msg: ChatMsg = {
+      id: msgIdRef.current++, uid: newThreadMessageId(), role, text,
+      attachments: msgAttachments, createdAt: nowMs, updatedAt: nowMs, deviceId: deviceId(),
+    };
+    threadDirtyRef.current = true;
+    setMessages((prev) => {
+      const next = [...prev, msg];
+      if (next.length > MAX_THREAD_MESSAGES) {
+        const evicted = next.slice(0, next.length - MAX_THREAD_MESSAGES);
+        for (const m of evicted) {
+          for (const a of m.attachments ?? []) revokeUrl(a.previewUrl);
+          threadTombstonesRef.current.push({
+            id: m.uid, role: m.role, text: "", createdAt: m.createdAt,
+            updatedAt: nowMs, deviceId: deviceId(), deleted: true,
+          });
+        }
+        return next.slice(-MAX_THREAD_MESSAGES);
+      }
+      return next;
+    });
+  }, [revokeUrl]);
+
+  /** Demo-mode voice only (no key). With a key, Gemini Live speaks.
+      Ongoing status ("Listening…") is the homepage popup, never a
+      chat message — starting voice on the Hello homepage must not
+      turn it into the chat page (Shifat 19:13). Real answers chat. */
+  const speakDemo = useCallback((text: string) => {
+    setAgentText("");
+    if (classifyStatusToast(text)?.sticky) setStatus(text);
+    else {
+      setStatusState(text);
+      pushMessage("assistant", text);
+    }
     try {
       window.speechSynthesis?.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.rate = 1.02;
-      utterance.onstart = () => setSpeaking(true);
-      utterance.onend = () => setSpeaking(false);
-      utterance.onerror = () => setSpeaking(false);
       window.speechSynthesis?.speak(utterance);
     } catch { /* text status still shows */ }
-  }, []);
+  }, [pushMessage, setStatus]);
   const speakDemoRef = useRef(speakDemo);
   speakDemoRef.current = speakDemo;
 
   useEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    const BASE_H = 56;
+    const MAX_H = 152;
+    if (!typed) {
+      el.style.height = `${BASE_H}px`;
+      el.style.overflowY = "hidden";
+      setComposerOverflow(false);
+      return;
+    }
+    el.style.height = `${BASE_H}px`;
+    const scrollH = el.scrollHeight;
+    const nextH = Math.min(Math.max(scrollH, BASE_H), MAX_H);
+    el.style.height = `${nextH}px`;
+    const isOverflow = scrollH > MAX_H;
+    el.style.overflowY = isOverflow ? "auto" : "hidden";
+    setComposerOverflow(isOverflow);
+  }, [typed, route.page]);
+
+  useEffect(() => {
+    if (messages.length > 0 || pending) {
+      threadEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [messages.length, pending]);
+
+  useEffect(() => {
     registerServiceWorker(() => setUpdateReady(true));
+    window.setTimeout(() => { void loadSettings(); }, 2500);
     const onPrompt = (e: Event) => { e.preventDefault(); setInstallEvent(e as InstallPromptEvent); };
-    const onInstalled = () => { setInstalled(true); setInstallEvent(null); };
+    const onInstalled = () => {
+      setInstalled(true); setInstallEvent(null);
+      log("Starfall installed.", "install");
+    };
     window.addEventListener("beforeinstallprompt", onPrompt);
     window.addEventListener("appinstalled", onInstalled);
     void loadMemory().then((state) => {
       setMemory(state);
-      log(`Memory ready: ${visibleRecords(state.records).length} memories, ${state.schedules.filter((x) => !x.deleted && x.enabled).length} schedules (this device${state.settings.cloudEnabled ? " + your Vercel cloud" : ""}).`, "memory");
+      log(`Memory ready: ${visibleRecords(state.records).length} saved, ${state.schedules.filter((x) => !x.deleted && x.enabled).length} scheduled.`, "memory");
     });
     void loadSyncSecret().then((code) => setHasSyncCode(Boolean(code)));
-    void loadGeminiKey().then((key) => {
-      if (key) { keyRef.current = key; setKeyReady(true); setKeyMask(maskKey(key)); }
-    });
-    void loadSecret("mcp-servers").then((raw) => {
-      if (!raw) return;
+    void ensureKeyLoaded();
+    // Auto-setup: nobody taps Connect after reload. Saved connectors and a
+    // signed-in Upsy reconnect themselves; tools refresh in background.
+    // Hydration merges into live state instead of replacing it: a manual or
+    // OAuth success that lands while the vault loads must stay Connected.
+    void (async () => {
+      let loaded: McpServerConfig[] = MCP_PRESETS.map((preset) => newMcpServer(preset));
       try {
-        const saved = JSON.parse(raw) as McpServerConfig[];
+        const raw = await loadSecret("mcp-servers");
+        const saved = raw ? JSON.parse(raw) as McpServerConfig[] : null;
         if (Array.isArray(saved) && saved.length) {
-          setServers(saved.map((x) => ({ ...x, status: "not-tested" as const, tools: x.tools ?? [] })));
+          loaded = saved.map((x) => ({ ...x, status: "not-tested" as const, tools: x.tools ?? [] }));
         }
       } catch { /* corrupted config ignored */ }
-    });
-    void completeOAuthIfReturning().then((result) => {
+      // Zero split: purge any legacy client-side Upsy credential; the
+      // server grant is the only Upsy connection now.
+      void removeSecret("upsy-api-key").catch(() => undefined);
+      void removeSecret("upsy-oauth-token").catch(() => undefined);
+      void clearOAuthTokens("upsy").catch(() => undefined);
+      let list = mergeLoadedServers(serversRef.current, loaded);
+      const upsyStatus = await fetch(UPSY_STATUS_PATH, { credentials: "same-origin" })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null) as { connected?: boolean } | null;
+      if (upsyStatus?.connected) {
+        const existing = list.find((x) => x.id === "upsy-mcp");
+        const candidate: McpServerConfig = existing
+          ? { ...existing, url: UPSY_MCP_URL, token: "", headers: "", paused: false }
+          : { ...newMcpServer(), id: "upsy-mcp", name: "Upsy", url: UPSY_MCP_URL, token: "",
+              note: "Your Upsy apps, connected automatically." };
+        list = upsertUpsyServer(list, candidate);
+        setUpsyConnected(true);
+      } else {
+        list = list.filter((x) => x.id !== "upsy-mcp");
+        setUpsyConnected(false);
+      }
+      replaceServers(unifyServers(list, (preset) => newMcpServer(preset)));
+      serversHydratedRef.current = true;
+      for (const server of list) {
+        if (!server.url || server.paused || server.status === "connected") continue;
+        void testMcp(server, { quiet: true });
+      }
+    })();
+    void completeOAuthIfReturning().then(async (result) => {
       if (!result) return;
-      setServers((list) => list.map((x) => x.id === result.serverId ? { ...x, token: result.token } : x));
-      log("OAuth sign-in done. Token saved encrypted on this device. Tap Pair & list tools.", "mcp");
-    }).catch((err) => log(err instanceof Error ? err.message : "OAuth failed", "mcp"));
+      if (result.serverId === "upsy") {
+        // Legacy client OAuth return: Upsy is server-side now, discard.
+        void clearOAuthTokens("upsy").catch(() => undefined);
+        return;
+      }
+      const target = serversRef.current.find((x) => x.id === result.serverId);
+      if (!target) {
+        log("Signed in, but that connector is no longer in the list.", "mcp");
+        return;
+      }
+      // Mark Connecting immediately. If saved URL has not hydrated yet,
+      // mergeLoadedServers preserves this token/state and startup reconnects.
+      updateServers((list) => patchServer(list, result.serverId, {
+        token: result.token,
+        status: "connecting",
+        note: "Connecting…",
+      }));
+      log("Signed in and saved safely on this device. Connecting automatically…", "mcp");
+      const signed = serversRef.current.find((x) => x.id === result.serverId);
+      if (signed?.url) void testMcp(signed, { quiet: true });
+    }).catch((err) => log(err instanceof Error ? err.message : "Sign-in failed.", "mcp"));
     return () => {
       window.removeEventListener("beforeinstallprompt", onPrompt);
       window.removeEventListener("appinstalled", onInstalled);
       liveRef.current?.close();
+      for (const url of objectUrlsRef.current) URL.revokeObjectURL(url);
+      objectUrlsRef.current.clear();
     };
-  }, [log]);
+  }, [ensureKeyLoaded, ensureUpsyServer, log, replaceServers, testMcp, updateServers]);
+
+  useEffect(() => {
+    if (!updateReady) return;
+    addFeed("Update ready.", "install");
+    pushToast({
+      key: "update-ready", text: "Update ready.", tone: "neutral",
+      actionLabel: "Refresh", onAction: () => window.location.reload(),
+    });
+  }, [addFeed, pushToast, updateReady]);
+
+  useEffect(() => {
+    const resolved = applyShadeTokens(document.documentElement, themeMode);
+    setResolvedTheme(resolved);
+    try { window.localStorage.setItem(STORAGE_KEYS.themeMode, themeMode); } catch { /* ignore */ }
+    if (themeMode !== "system") return;
+    return subscribeSystemShadeTheme(() => {
+      setResolvedTheme(applyShadeTokens(document.documentElement, "system"));
+    });
+  }, [themeMode]);
 
   const toolCandidates = useCallback((): (ToolCandidate & { destructive: boolean })[] =>
     serversRef.current
       .filter((s) => !s.paused && s.status === "connected")
       .flatMap((s) => s.tools
-        .map((t) => ({ t, cls: classifyTool(t.name, t.annotations) }))
-        .filter(({ t, cls }) => t.allowed && s.scopes.includes(cls.scope))
-        .map(({ t, cls }) => ({
+        .filter((t) => t.allowed && s.scopes.includes(t.scope))
+        .map((t) => ({
           serverId: s.id, serverName: s.name, tool: t.name,
           description: t.description, inputSchema: t.inputSchema,
-          scope: cls.scope, readOnly: cls.readOnly,
-          requiresConfirm: cls.requiresConfirm, annotations: t.annotations,
-          destructive: cls.requiresConfirm,
+          destructive: isDestructive(t.scope),
         }))), []);
 
   /**
-   * Executor core — called ONLY by the Decision 2 dispatcher lane after
-   * it decides. Scope/allowlist re-check + destructive spoken-yes gate
-   * still apply here as defense in depth. Live never calls this.
+   * Executor core. Live 1 calls tools (native typed calls for the core
+   * set, propose_action for the long tail); Decision 2 only advises on
+   * routing/risk. Scope/allowlist re-check + destructive spoken-yes
+   * gate apply here as defense in depth before any MCP execution.
    */
   const gateAndRun = useCallback(async (
     serverId: string, toolName: string, args: Record<string, unknown>, why: string,
-    opts?: { signal?: AbortSignal; confirmed?: boolean },
   ): Promise<Record<string, unknown>> => {
     const server = serversRef.current.find((s) => s.id === serverId);
-    if (!server) return { error: "That hand is not paired anymore." };
+    if (!server) return { error: "That connector is not connected anymore." };
     const tool = server.tools.find((t) => t.name === toolName);
-    const cls = tool ? classifyTool(tool.name, tool.annotations) : null;
     if (server.paused) return { error: `${server.name} is paused, so nothing ran.` };
-    if (!tool?.allowed || !cls || !server.scopes.includes(cls.scope)) {
-      log(`Blocked by scope/allowlist: ${server.name} ${toolName}`, "trust-gate");
-      return { error: "That tool is not allowed in the person's scopes, so it was stopped." };
+    if (!tool?.allowed || !server.scopes.includes(tool.scope)) {
+      log(`Blocked by permissions: ${server.name} (${toolName.replaceAll("_", " ")})`, "trust-gate");
+      return { error: "That action is turned off in your permissions, so Starfall stopped it." };
     }
-    const confirmed = opts?.confirmed === true || args._starfall_confirmed === true;
-    const rawArgs = { ...args };
-    delete rawArgs._starfall_confirmed;
-    // Defense in depth: args must satisfy the schema here too — a tool
-    // with required params never executes as {} on any path.
-    const filled = fillToolArgs(tool.inputSchema, rawArgs, why);
-    if (!filled.ok) {
-      const need = filled.missing.join(", ") || filled.errors.join("; ");
-      log(`Blocked, missing/invalid args: ${server.name} ${toolName} needs ${need}`, "trust-gate");
-      return { needs_input: true, missing: filled.missing,
-        error: `I need ${need} to run ${toolName.replaceAll("_", " ")}. Tell me and I will do it.` };
-    }
-    const cleanArgs = filled.args;
-    if (cls.requiresConfirm) {
+    const confirmed = args._starfall_confirmed === true;
+    const cleanArgs = { ...args };
+    delete cleanArgs._starfall_confirmed;
+    const nestedTool = toolName === "app_call" && typeof args.tool === "string" ? args.tool : "";
+    const destructiveCall = isDestructive(tool.scope)
+      || (nestedTool !== "" && (isDestructive(inferScope(nestedTool)) || /reply|type/i.test(nestedTool)));
+    if (destructiveCall) {
       const matchesPending = pendingRef.current
         && pendingRef.current.server.id === server.id
         && pendingRef.current.tool === toolName
         && argsKey(pendingRef.current.args) === argsKey(cleanArgs);
-      if (!confirmed || (!matchesPending && !opts?.confirmed)) {
+      if (!confirmed || !matchesPending) {
         setPending({ server, tool: toolName, args: cleanArgs, why });
-        log(`Confirm needed (mutating): ${server.name} ${toolName}`, "trust-gate");
+        log(`Waiting for your yes: ${server.name} (${toolName.replaceAll("_", " ")})`, "trust-gate");
         return {
           needs_confirmation: true,
           message: `Just to be safe: ${why} — should I go ahead?`,
@@ -416,41 +1250,39 @@ export default function App() {
       setPending(null);
     }
     try {
-      const result = await callMcpTool(server, toolName, cleanArgs,
-        { signal: opts?.signal, retry: cls.readOnly });
-      log(`${server.name} · ${toolName}: ${result.slice(0, 300)}`, "mcp");
+      const result = await callMcpTool(server, toolName, cleanArgs);
+      log(`${server.name} · ${toolName.replaceAll("_", " ")}: ${result.slice(0, 300)}`, "mcp");
       return { result: result.slice(0, 2000) };
     } catch (err) {
-      if (opts?.signal?.aborted) return { cancelled: true };
-      const msg = err instanceof Error ? err.message : "tool failed";
-      log(`${server.name} · ${toolName} failed: ${msg}`, "mcp");
-      return { error: `That did not work: ${msg}. Nothing else was touched.` };
+      // Never leak raw connector wording to speech, popups or activity.
+      const plain = plainToolError(err);
+      log(`${server.name} · ${toolName.replaceAll("_", " ")} failed (${plain.kind})`, "mcp");
+      return { error: plain.message, errorKind: plain.kind };
     }
   }, [log]);
   executeToolRef.current = gateAndRun;
 
-  /** Dispatcher progress → activity latency trail + Live speaks briefly. */
+  /** Dispatcher progress → activity trail + Live speaks briefly. */
   const onDispatchEvent = useCallback((e: { stage: string; message: string; latencyMs: number; speak?: string }) => {
-    log(`[${e.stage} +${e.latencyMs}ms] ${e.message}`, "decision-2-dispatcher");
+    const terminal = ["done", "blocked", "queued", "needs_confirm", "cancelled"].includes(e.stage);
+    const popupText = e.speak || e.message;
+    log(e.message, "starfall", terminal
+      ? { key: `dispatch-${e.stage}`, text: popupText, tone: toastTone(popupText) }
+      : null);
     if (e.speak && liveRef.current?.isOpen) {
       liveRef.current.sendText(
-        `(Progress update from Decision 2 dispatcher: ${e.speak} Say it briefly and warmly, then keep listening. Do not claim more than this.)`);
-      log(`[spoken +${e.latencyMs}ms] Live told: ${e.speak}`, "gemini-4-live");
-    } else if (e.speak && (e.stage === "done" || e.stage === "needs_confirm" || e.stage === "needs_input" || e.stage === "queued")) {
-      setStatus(e.speak);
+        `(Progress update from the tool executor: ${e.speak} Say it briefly and warmly, then keep listening. Do not claim more than this.)`);
+    } else if (e.speak && terminal) {
+      setStatusState(e.speak);
     }
-    if (e.stage === "needs_confirm" || e.stage === "needs_input") {
-      setPendingAsk(dispatcherRef.current?.pendingIntent?.intent.text ?? e.speak ?? null);
-    }
-    if (["done", "blocked", "cancelled"].includes(e.stage)) setPendingAsk(null);
     if (e.stage === "tool_started") setBusy(true);
-    if (["done", "blocked", "queued", "needs_confirm", "needs_input", "waiting", "cancelled"].includes(e.stage)) setBusy(false);
+    if (["done", "blocked", "queued", "needs_confirm", "waiting", "cancelled"].includes(e.stage)) setBusy(false);
   }, [log]);
 
   const getDispatcher = useCallback((): Dispatcher => {
     if (!dispatcherRef.current) {
       dispatcherRef.current = new Dispatcher({
-        apiKey: () => keyRef.current ?? undefined,
+        apiKey: async () => (await ensureKeyLoaded()) ?? undefined,
         candidates: () => toolCandidates(),
         contextText: () => {
           const mem = memoryRef.current;
@@ -458,44 +1290,73 @@ export default function App() {
           const schedules = (mem?.schedules ?? []).filter((x) => !x.deleted && x.enabled)
             .map((x) => describeSchedule(x)).join("; ");
           return `Memory summary: ${summary || "none"}. Active schedules: ${schedules || "none"}. ` +
-            `Pending confirm: ${pendingRef.current ? pendingRef.current.why : "none"}.`;
+            `Pending confirm: ${pendingRef.current?.why ?? pendingInternalRef.current?.label ?? "none"}. ` +
+            `Starfall app state: ${appStateRef.current || "loading"}. ` +
+            `You operate the whole Starfall PWA via internal_* tools; never tell the person to set things up manually.`;
         },
-        executeTool: (c, args, why, opts) => executeToolRef.current(c.serverId, c.tool, args, why, opts),
-        executeInternal: (action, intent, opts) => executeInternalRef.current(action, intent, opts),
+        executeTool: (c, args, why) => executeToolRef.current(c.serverId, c.nested?.via ?? c.tool, args, why),
+        executeInternal: (action, intent) => executeInternalRef.current(action, intent),
         onEvent: onDispatchEvent,
         onCycles: () => setCycles((c) => c + 1),
       });
     }
     return dispatcherRef.current;
-  }, [onDispatchEvent, toolCandidates]);
+  }, [ensureKeyLoaded, onDispatchEvent, toolCandidates]);
 
   /**
-   * Live function call = propose_action ONLY. Returns instantly so the
-   * voice loop keeps listening; Decision 2 + MCP run in parallel and
-   * progress events come back as spoken updates.
+   * Exact sequence: Live hears and replies (never blocks) while
+   * Decision 2 chooses the tool from the cloud-index shortlist in
+   * parallel. The chosen schema is injected back to Live, Live emits
+   * execute_chosen (or a native core call) with typed arguments, and
+   * the executor validates schema/permissions/spoken-yes before MCP
+   * execution. Decision 2 never generates arguments or executes.
    */
   const handleLiveToolCall = useCallback(async (call: LiveToolCall): Promise<Record<string, unknown>> => {
+    const heard = userTextRef.current.trim();
+    if (call.name === "execute_chosen") {
+      const tool = String(call.args.tool ?? "");
+      let chosenArgs: Record<string, unknown> = {};
+      if (call.args.arguments && typeof call.args.arguments === "object") {
+        chosenArgs = call.args.arguments as Record<string, unknown>;
+      } else if (typeof call.args.arguments === "string") {
+        try { chosenArgs = JSON.parse(call.args.arguments) as Record<string, unknown>; }
+        catch { chosenArgs = {}; }
+      }
+      if (!tool) return { error: "No tool was chosen. Nothing ran." };
+      return getDispatcher().runLiveToolCall(tool, chosenArgs, heard || tool.replaceAll("_", " "));
+    }
     if (call.name !== "propose_action") {
-      return { error: "Live only proposes intent; Decision 2 executes. Nothing ran." };
+      if (/^(stop|cancel|never mind)\b/i.test(heard)) getDispatcher().cancelAll();
+      return getDispatcher().runLiveToolCall(
+        call.name, call.args ?? {}, heard || call.name.replaceAll("_", " "));
     }
     const args = call.args as Record<string, string>;
     const text = String(args.intent ?? "").trim();
-    if (!text) return { error: "Empty intent." };
-    if (/^(stop|cancel|never mind)\b/i.test(text)) {
-      getDispatcher().cancelAll();
-      setPending(null); setPendingForget(null); setPendingAsk(null);
-    }
+    if (!text) return { error: "I did not catch that. Could you say it again?" };
+    if (/^(stop|cancel|never mind)\b/i.test(text)) getDispatcher().cancelAll();
     let toolArgs: Record<string, unknown> = {};
     if (args.args_json) {
-      try { toolArgs = JSON.parse(args.args_json) as Record<string, unknown>; } catch { toolArgs = {}; }
+      try { toolArgs = JSON.parse(args.args_json) as Record<string, unknown>; }
+      catch { toolArgs = {}; }
     }
-    getDispatcher().dispatch({
+    const choice = await getDispatcher().chooseTool({
       text, suggestedTool: args.suggested_tool, args: toolArgs,
       kind: args.kind, source: "live", heardAt: Date.now(),
     });
+    if ("clarify" in choice) {
+      return { status: "needs_detail", question: choice.clarify,
+        instruction: "Ask that one short question warmly, then keep listening. Nothing ran." };
+    }
     return {
-      status: "dispatched",
-      instruction: "Say a short warm ack like Got it, keep listening. Decision 2 is deciding and executing in parallel; progress updates will tell you the outcome. Do not claim done yet.",
+      status: "chosen",
+      chosen_tool: choice.tool,
+      server: choice.serverName,
+      schema: choice.schema,
+      destructive: choice.destructive,
+      instruction:
+        `Decision chose ${choice.tool}. Its argument schema is: ${choice.schema}. ` +
+        `Now call execute_chosen with tool="${choice.tool}" and typed arguments ` +
+        `from what the person said. Do not claim done until the result returns.`,
     };
   }, [getDispatcher]);
 
@@ -505,26 +1366,32 @@ export default function App() {
     memoryRef.current = state;
   }, []);
 
-  const queueCloudSync = useCallback(() => {
+  /**
+   * Auto sync 24/7 — nobody taps Sync. Every change enqueues a job in
+   * the persisted offline queue and the engine (below) drains it:
+   * memory/account/connectors/schedules, automation profile, and the
+   * optional other-app memory. Retries back off automatically.
+   */
+  const queueCloudSync = useCallback((kinds: SyncJobKind[] = ["memory", "automation", "mcp-memory"]) => {
     const state = memoryRef.current;
-    if (!state?.settings.cloudEnabled) return;
+    if (state?.settings.cloudMemoryExplicitOff && kinds.length === 1 && kinds[0] === "memory") return;
+    for (const kind of kinds) enqueueSync(kind);
+    void registerBackgroundSync();
     if (cloudTimerRef.current) window.clearTimeout(cloudTimerRef.current);
     cloudTimerRef.current = window.setTimeout(() => {
-      void (async () => {
-        const secret = await loadSyncSecret();
-        if (!secret) return;
-        try {
-          const result = await syncCloudMemory(secret, { github: Boolean(githubRef.current?.user) });
-          applyMemory(result.state);
-          log("Memory synced to your Vercel cloud (encrypted).", "memory");
-        } catch {
-          const cur = memoryRef.current;
-          if (cur) applyMemory(await saveMemorySettings({ ...cur.settings, pendingSync: true }));
-          log("Cloud sync will retry when you are back online. Local memory is safe.", "memory");
-        }
-      })();
-    }, 1500);
-  }, [applyMemory, log]);
+      void runAutoSyncRef.current("change");
+    }, 800);
+  }, []);
+
+  // Thread persists locally on every change and auto-syncs to the
+  // account's Vercel vault through the same engine — no Sync tap.
+  useEffect(() => {
+    saveThreadLocal(threadAccountRef.current, currentThreadAll());
+    if (threadDirtyRef.current) {
+      threadDirtyRef.current = false;
+      queueCloudSync(["memory"]);
+    }
+  }, [messages, currentThreadAll, queueCloudSync]);
 
   const touchMemory = useCallback((state: MemoryState) => {
     applyMemory(state);
@@ -548,7 +1415,7 @@ export default function App() {
     }, keyRef.current ?? undefined);
     setCycles((c) => c + 1);
     const ok = verdict.action === action || verdict.source === "local-fallback";
-    log(`Decision 2 memory gate: ${action} ${ok ? "ok" : "held"} (${verdict.source})`, verdict.source);
+    log(`Memory check: ${ok ? "ok" : "held for safety"}.`, "memory");
     return ok;
   }, [log]);
 
@@ -561,7 +1428,18 @@ export default function App() {
     touchMemory(result.state);
     if (!result.record) return result.reason ?? "I could not save that.";
     setLastSavedId(result.record.id);
-    log(`I will remember that: ${result.record.text} (undo in Memory below)`, "memory");
+    const savedId = result.record.id;
+    log(`I will remember that: ${result.record.text}`, "memory", {
+      key: "memory-saved",
+      text: `I will remember that: ${result.record.text}`,
+      tone: "success",
+      actionLabel: "Undo",
+      onAction: () => {
+        void deleteMemory(savedId).then(touchMemory);
+        setLastSavedId(null);
+        log("Forgot that.", "memory");
+      },
+    });
     return `I will remember that: ${result.record.text}`;
   }, [log, touchMemory]);
 
@@ -585,6 +1463,19 @@ export default function App() {
     const rest = state.schedules.filter((x) => x.id !== schedule.id);
     await persistSchedules([schedule, ...rest]);
   }, [persistSchedules]);
+
+  const announceDeletedSchedule = useCallback((schedule: ScheduleRecord) => {
+    log(`Deleted schedule: ${schedule.title}.`, "schedule", {
+      key: "schedule-deleted",
+      text: `Deleted “${schedule.title}”`,
+      tone: "neutral",
+      actionLabel: "Undo",
+      onAction: () => {
+        void upsertSchedule({ ...schedule, deleted: false, updatedAt: Date.now() });
+        log(`Restored schedule: ${schedule.title}.`, "schedule");
+      },
+    });
+  }, [log, upsertSchedule]);
 
   const createScheduleFromWords = useCallback(async (words: string): Promise<string> => {
     const parsed = parseScheduleWords(words);
@@ -632,7 +1523,6 @@ export default function App() {
         // Same Decision 2 dispatcher lane as voice — parallel to Live.
         getDispatcher().dispatch({
           text: schedule.actionText, source: "schedule", heardAt: Date.now(),
-          trusted: schedule.trusted,
         });
       }
     } finally {
@@ -650,22 +1540,17 @@ export default function App() {
     const text = intent.text;
     if (action === "internal_cancel") {
       setPending(null);
-      setPendingForget(null);
-      setPendingAsk(null);
+      pendingInternalRef.current = null;
       getDispatcher().cancelAll();
       return { result: "Okay, cancelled." };
     }
     if (action === "internal_confirm") {
-      // Parked forget list first, then the trust-gate bar. Dispatcher
-      // pending is consumed by the dispatcher itself before delegating.
-      const forget = pendingForgetRef.current;
-      if (forget) {
-        setPendingForget(null);
-        let next = memoryRef.current;
-        for (const id of forget.ids) next = await deleteMemory(id);
-        if (next) touchMemory(next);
-        log(`Forgot ${forget.ids.length} memories (confirmed).`, "memory");
-        return { result: `Forgot ${forget.ids.length} memor${forget.ids.length === 1 ? "y" : "ies"}.` };
+      const parked = pendingInternalRef.current;
+      if (parked) {
+        pendingInternalRef.current = null;
+        return executeInternalRef.current(parked.action, {
+          ...parked.intent, args: { ...(parked.intent.args ?? {}), _confirmed: true },
+        });
       }
       const call = pendingRef.current;
       if (!call) return { result: "Nothing is waiting for a yes right now." };
@@ -673,8 +1558,9 @@ export default function App() {
         { ...call.args, _starfall_confirmed: true }, call.why);
       return outcome.error ? outcome : { result: "Done." };
     }
-    if (!state?.settings.enabled && action !== "internal_recall") {
-      return { error: "Memory is off in Starfall settings, so nothing was saved." };
+    if (!state?.settings.enabled
+      && ["internal_remember", "internal_forget", "internal_forget_everything"].includes(action)) {
+      return { error: "Memory is off, so nothing was saved. Say turn memory on and I will enable it." };
     }
     if (action === "internal_remember") {
       const fact = extractDurableFact(text);
@@ -691,32 +1577,20 @@ export default function App() {
         : "Nothing remembered about that yet." };
     }
     if (action === "internal_forget") {
-      // Broad/multi forget confirms with the list first — never bulk-delete.
       const found = recallMemories(state?.records ?? [], text, 20);
-      const plan = planForgetWithRecent(text, found, visibleRecords(state?.records ?? [])[0] ?? null);
-      if (plan.action === "none") return { result: "Nothing matched that to forget." };
-      if (plan.action === "confirm") {
-        setPendingForget({ ids: plan.targets.map((t) => t.id),
-          label: plan.targets.map((t) => t.text).join("; ") });
-        const msg = `Forget ${plan.targets.length} memor${plan.targets.length === 1 ? "y" : "ies"}: ${plan.targets.map((t) => t.text).join("; ")}? Say yes to forget, no to keep.`;
-        log(`Forget needs confirm (${plan.reason}): ${plan.targets.length} matched.`, "memory");
-        return { needs_confirmation: true, message: msg };
-      }
       let next = state!;
-      for (const r of plan.targets) next = await deleteMemory(r.id);
-      touchMemory(next);
-      return { result: `Forgot: ${plan.targets[0].text}` };
+      for (const r of found) next = await deleteMemory(r.id);
+      if (found.length) touchMemory(next);
+      return { result: found.length ? `Forgot ${found.length} memories.` : "Nothing matched that to forget." };
     }
     if (action === "internal_forget_everything") {
-      if (!pendingRef.current) {
-        // First ask: park as pending confirm via a synthetic pending call is
-        // overkill; require explicit second yes in words.
-        if (!/yes.*forget everything|forget everything.*yes/i.test(text)) {
-          return { needs_confirmation: true, message: "Forget everything I remember? Say: yes, forget everything." };
-        }
+      if (intent.args?._confirmed !== true
+        && !/yes.*forget everything|forget everything.*yes/i.test(text)) {
+        pendingInternalRef.current = { action, intent, label: "forget everything I remember" };
+        return { needs_confirmation: true, message: "Forget everything I remember? Say yes to confirm." };
       }
       touchMemory(await forgetEverything());
-      log("Forgot everything (tombstones sync the forget to cloud).", "memory");
+      log("Forgot everything across your devices.", "memory");
       return { result: "All memories forgotten." };
     }
     if (action === "internal_schedule") {
@@ -739,27 +1613,162 @@ export default function App() {
 
   executeInternalRef.current = executeInternal;
 
-  const stopLive = useCallback((message = "Paused.") => {
+  const stopLive = useCallback((message = "Paused. Tap the mic when you are ready.") => {
     liveRef.current?.close();
     liveRef.current = null;
     setLiveState("off");
-    setSpeaking(false);
     wakeLockRef.current?.release();
     wakeLockRef.current = null;
     setStatus(message);
   }, []);
 
+  const sendAttachmentsAndText = useCallback(async (
+    rawText: string,
+    items: PendingAttachment[],
+    mode: "live" | "demo" | "not-live",
+  ) => {
+    const text = rawText.trim();
+    if (!text && items.length === 0) return;
+
+    if (items.length === 0) {
+      pushMessage("user", text);
+      if (mode === "live") {
+        liveRef.current?.sendText(text);
+        log(`You: “${text}”`, "you");
+      } else if (mode === "not-live") {
+        // Typed with a key: Decision 2 operates the app/connectors right
+        // away; pure conversation auto-starts Live and sends the text.
+        log(`You: “${text}”`, "you");
+        const outcome = await getDispatcher().run({ text, source: "typed", heardAt: Date.now() });
+        if (outcome.waiting) {
+          pendingTypedRef.current = text;
+          void startLiveRef.current();
+        } else if (outcome.result) {
+          pushMessage("assistant", String(outcome.result));
+        }
+      } else {
+        void handleDemoGoalRef.current(text);
+      }
+      return;
+    }
+
+    const payload = await buildContextPayload(text, items, { liveOpen: mode === "live" });
+    const fileNames = items.map((a) => a.name).join(", ");
+    const fileSummary = `${items.length} file${items.length === 1 ? "" : "s"}: ${fileNames}`;
+    let failedCount = payload.failedImageCount;
+
+    if (mode === "live") {
+      // Send downscaled image frames before the accompanying text context.
+      const sendFailedNames = new Set<string>();
+      for (const img of payload.images) {
+        const ok = liveRef.current?.sendImage(img.data, img.mimeType) ?? false;
+        if (!ok) {
+          failedCount += 1;
+          sendFailedNames.add(img.name);
+        }
+      }
+      const meta = sendFailedNames.size
+        ? payload.threadMeta.map((m) =>
+            m.kind === "image" && sendFailedNames.has(m.name)
+              ? { ...m, note: "Could not send" }
+              : m,
+          )
+        : payload.threadMeta;
+      pushMessage("user", text, meta);
+      liveRef.current?.sendText(payload.combinedText);
+      // Privacy: log names/count only, never file contents or base64.
+      log(text ? `You: “${text}” (${fileSummary})` : `You sent ${fileSummary}.`, "you");
+      if (failedCount > 0) {
+        setFileMessage(
+          failedCount === 1
+            ? "Could not send that image."
+            : `Could not send ${failedCount} images.`,
+          true,
+        );
+        playUiSound("error");
+      }
+    } else if (mode === "not-live") {
+      // Show attachments in the thread right away with an honest status so
+      // nothing is silently lost when Live isn't open yet.
+      pushMessage("user", text, payload.threadMeta);
+      log(text ? `Waiting to send: “${text}” (${fileSummary})` : `Waiting to send ${fileSummary}.`, "you");
+      const imageCount = items.filter((a) => a.kind === "image").length;
+      if (imageCount === 1) {
+        setFileMessage("Tap the mic to start voice chat. Your image was not sent yet.", false);
+      } else if (imageCount > 1) {
+        setFileMessage("Tap the mic to start voice chat. Your images were not sent yet.", false);
+      } else {
+        setFileMessage("Tap the mic to start voice chat, then send again. Your files are shown above, not sent yet.", false);
+      }
+    } else {
+      pushMessage("user", text, payload.threadMeta);
+      log(text ? `You: “${text}” (${fileSummary})` : `You shared ${fileSummary}.`, "you");
+      void handleDemoGoalRef.current(payload.combinedText);
+    }
+  }, [getDispatcher, log, pushMessage, setFileMessage]);
+
+  const onPickFiles = (files: FileList | null) => {
+    const picked = Array.from(files ?? []);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    if (!picked.length) return;
+    const { accepted, error } = validateAndBuildAttachments(picked, attachmentsRef.current);
+    if (accepted.length) {
+      for (const item of accepted) trackUrl(item.previewUrl);
+      if (attachStripRef.current && !isReducedMotion()) {
+        animateLayout(
+          attachStripRef.current,
+          () => { flushSync(() => setAttachments((prev) => [...prev, ...accepted])); },
+          { duration: shadeTokens.Time["3x"] / 1000, ease: easeOutBack },
+        );
+      } else {
+        setAttachments((prev) => [...prev, ...accepted]);
+      }
+      playUiSound("chipAdd");
+    }
+    if (error) {
+      setFileMessage(error, true);
+      playUiSound("error");
+    } else if (fileStatus && status === fileStatus.text) {
+      setFileStatus(null);
+      if (liveState === "off" && !demoListening) setStatus("Ready when you are.");
+    }
+  };
+
+  const removeAttachment = (id: string) => {
+    const target = attachmentsRef.current.find((a) => a.id === id);
+    if (target) revokeUrl(target.previewUrl);
+    if (attachStripRef.current && attachmentsRef.current.length > 1 && !isReducedMotion()) {
+      animateLayout(
+        attachStripRef.current,
+        () => { flushSync(() => setAttachments((prev) => prev.filter((a) => a.id !== id))); },
+        { duration: shadeTokens.Time["2x"] / 1000, ease: easeInBack },
+      );
+    } else {
+      setAttachments((prev) => prev.filter((a) => a.id !== id));
+    }
+    playUiSound("chipRemove");
+    if (fileStatus && status === fileStatus.text) {
+      setFileStatus(null);
+      if (liveState === "off" && !demoListening) setStatus("Ready when you are.");
+    }
+  };
+
   const startLive = useCallback(async () => {
     const key = keyRef.current;
-    if (!key) return;
+    if (!key || liveRef.current) return;
+    const serverToken = key === SERVER_KEY ? await fetchLiveToken() : undefined;
+    if (key === SERVER_KEY && !serverToken) {
+      setStatus("Voice could not connect. Tap the mic to try again.");
+      return;
+    }
     preloadMcpSdk();
     setLiveState("connecting");
     setUserText(""); setAgentText("");
     userTextRef.current = ""; agentTextRef.current = "";
     const memState = memoryRef.current;
-    // Live gets ONE function: propose_action. Decision 2 dispatcher
-    // decides + executes MCP/memory/schedule in parallel.
-    const declarations = buildProposeDeclaration(toolCandidates());
+    // Live calls tools directly: propose_action for the long tail plus
+    // a compact core set with typed schemas (never all MCP schemas).
+    const declarations = buildLiveDeclarations(toolCandidates());
     const handCount = toolCandidates().length;
     const summary = memState?.settings.enabled
       ? memorySummary(memState.records) : "";
@@ -770,32 +1779,24 @@ export default function App() {
         setUserText(userTextRef.current);
       },
       onOutputTranscript: (text) => {
-        setSpeaking(true);
         agentTextRef.current += text;
         setAgentText(agentTextRef.current);
       },
       onTurnComplete: () => {
-        setSpeaking(false);
         const spoken = userTextRef.current.trim();
-        if (spoken) log(`You: “${spoken}”`, "you");
+        if (spoken) {
+          pushMessage("user", spoken);
+          log(`You: “${spoken}”`, "you");
+        }
         if (spoken) {
           const mem = memoryRef.current;
           if (mem?.settings.enabled && mem.settings.autoSave) {
             if (isForgetRequest(spoken) && !/everything|all/.test(spoken.toLowerCase())) {
               void (async () => {
-                const found = recallMemories(mem.records, spoken, 20);
-                const plan = planForgetWithRecent(spoken, found, visibleRecords(mem.records)[0] ?? null);
-                if (plan.action === "delete") {
-                  let next = mem;
-                  for (const r of plan.targets) next = await deleteMemory(r.id);
-                  touchMemory(next);
-                  log(`Forgot: ${plan.targets[0].text}`, "memory");
-                } else if (plan.action === "confirm") {
-                  setPendingForget({ ids: plan.targets.map((t) => t.id),
-                    label: plan.targets.map((t) => t.text).join("; ") });
-                  log(`Forget needs your yes first: ${plan.targets.map((t) => t.text).join("; ")}`, "memory");
-                  liveRef.current?.sendText(`(Ask plainly: forget these ${plan.targets.length} memories — ${plan.targets.map((t) => t.text).join("; ")}? Wait for yes or no.)`);
-                }
+                const found = recallMemories(mem.records, spoken, 5);
+                let next = mem;
+                for (const r of found) next = await deleteMemory(r.id);
+                if (found.length) { touchMemory(next); log(`Forgot ${found.length} memor${found.length === 1 ? "y" : "ies"}.`, "memory"); }
               })();
             } else {
               const fact = extractDurableFact(spoken);
@@ -807,75 +1808,85 @@ export default function App() {
             }
           }
         }
-        if (agentTextRef.current.trim()) log(`Starfall: “${agentTextRef.current.trim()}”`, "gemini-4-live");
+        const reply = agentTextRef.current.trim();
+        if (reply) {
+          pushMessage("assistant", reply);
+          log(`Starfall: “${reply}”`, "starfall");
+        }
         userTextRef.current = ""; agentTextRef.current = "";
+        setUserText(""); setAgentText("");
       },
-      onInterrupted: () => { setSpeaking(false); log("You interrupted — Starfall stopped talking (barge-in).", "live"); },
+      onInterrupted: () => log("You started speaking, so Starfall stopped talking.", "live"),
       onToolCall: handleLiveToolCall,
-      onToolCallCancelled: (ids) => log(`Live cancelled ${ids.length} tool call(s) after interruption.`, "live"),
+      onToolCallCancelled: (ids) => log(`Cancelled ${ids.length} pending action${ids.length === 1 ? "" : "s"}.`, "live"),
+      onBackgroundStop: () => stopLive(),
       onUsage: (total) => setUsageTokens(total),
       onClose: (reason) => {
+        if (userTextRef.current.trim()) pushMessage("user", userTextRef.current);
+        if (agentTextRef.current.trim()) pushMessage("assistant", agentTextRef.current);
+        userTextRef.current = ""; agentTextRef.current = "";
+        setUserText(""); setAgentText("");
         setLiveState("off");
         setStatus(reason);
-        log(reason, "live");
+        log(reason, "live", null); // status already popped up; history only
       },
     });
     liveRef.current = session;
     try {
-      await session.connect(key, {
+      await session.connect(key === SERVER_KEY ? "" : key, {
         voice, thinking, declarations,
         memorySummary: summary,
-      });
+      }, serverToken ?? undefined);
+      if (liveRef.current !== session) { session.close(); return; }
+      setStatus("Allow the microphone so Starfall can hear you…");
       await session.startMic();
+      if (liveRef.current !== session) { session.close(); return; }
       setLiveAuth(session.authRoute);
       setLiveState("live");
-      void acquireWakeLock().then((lock) => { wakeLockRef.current = lock; });
+      // BackgroundLiveGuard owns wake lock + Media Session from here, so
+      // Live keeps listening on another tab or minimized.
       setStatus(handCount
-        ? `Listening — ${handCount} hand tools connected. Just tell me.`
-        : "Listening. Pair a hand below and Decision 2 can act, too.");
-      log(`Live session open (ears+mouth, voice ${voice}, auth: ${session.authRoute}, propose_action only; Decision 2 dispatcher parallel, ${handCount} MCP tools).`, "live");
+        ? `Listening — ${handCount} action${handCount === 1 ? "" : "s"} ready.`
+        : "Listening. Add a connector in Connectors to control your apps.");
+      log(`Voice chat started (${handCount} action${handCount === 1 ? "" : "s"} ready).`, "live");
+      // If files were queued before Talk opened Live, keep chips visible while
+      // connecting and send their context/images once the session is open.
+      if (pendingTypedRef.current) {
+        const queuedText = pendingTypedRef.current;
+        pendingTypedRef.current = "";
+        session.sendText(queuedText);
+      }
+      if (attachmentsRef.current.length > 0) {
+        const queued = attachmentsRef.current;
+        const queuedText = typedRef.current;
+        setAttachments([]);
+        setTyped("");
+        setUserText("");
+        if (fileInputRef.current) fileInputRef.current.value = "";
+        void sendAttachmentsAndText(queuedText, queued, "live");
+      }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "could not connect";
+      if (liveRef.current !== session) { session.close(); return; }
+      const msg = voiceStartErrorMessage(err);
       session.close();
       liveRef.current = null;
       setLiveState("off");
-      setStatus(`Could not start Gemini Live: ${msg}. Check your key and connection, then try again.`);
-      log(`Live connect failed: ${msg}`, "live");
+      setStatus(msg);
+      log(msg, "live", null); // one plain popup; activity history only
+      playUiSound("error");
     }
-  }, [handleLiveToolCall, log, memoryGate, saveFact, thinking, toolCandidates, touchMemory, voice]);
+  }, [handleLiveToolCall, log, memoryGate, pushMessage, saveFact, sendAttachmentsAndText, stopLive, thinking, toolCandidates, touchMemory, voice]);
+
+  startLiveRef.current = startLive;
 
   /** No-key demo goal: local match → same trust gate → browser voice. */
   const handleDemoGoal = useCallback(async (spoken: string) => {
     const text = spoken.trim();
     if (!text || busyRef.current) return;
-    log(`You: “${text}”`, "you");
     if (/^(stop|cancel|quiet)\b/i.test(text)) {
       setPending(null);
-      setPendingForget(null);
-      setPendingAsk(null);
-      getDispatcher().cancelAll();
       window.speechSynthesis?.cancel();
       speakDemoRef.current("Okay, stopped.");
-      return;
-    }
-    if (pendingForgetRef.current && /^(yes|yeah|confirm|go ahead|do it)\b/i.test(text)) {
-      const forget = pendingForgetRef.current;
-      setPendingForget(null);
-      let next = memoryRef.current;
-      for (const id of forget.ids) next = await deleteMemory(id);
-      if (next) touchMemory(next);
-      speakDemoRef.current(`Forgot ${forget.ids.length} memor${forget.ids.length === 1 ? "y" : "ies"}.`);
-      return;
-    }
-    if (pendingForgetRef.current && /^no\b/i.test(text)) {
-      setPendingForget(null);
-      speakDemoRef.current("Okay, keeping those memories.");
-      return;
-    }
-    if (getDispatcher().pendingIntent && /^(yes|yeah|confirm|go ahead|do it|no|nope)\b/i.test(text)) {
-      const outcome = await getDispatcher().run({ text, source: "demo", heardAt: Date.now() });
-      speakDemoRef.current(outcome.error ? String(outcome.error)
-        : String(outcome.result ?? outcome.message ?? "Done."));
       return;
     }
     if (pendingRef.current && /^(yes|yeah|confirm|go ahead|do it)\b/i.test(text)) {
@@ -886,6 +1897,15 @@ export default function App() {
       speakDemoRef.current(outcome.error ? String(outcome.error) : "Done.");
       return;
     }
+    // Whole-PWA plain-words control works without a key too.
+    const appCommand = parseAppCommand(text);
+    if (appCommand && !(pendingRef.current && appCommand.action === "internal_confirm")) {
+      const outcome = await executeInternalRef.current(appCommand.action, {
+        text, args: appCommand.args, source: "demo", heardAt: Date.now(),
+      });
+      speakDemoRef.current(String(outcome.result ?? outcome.message ?? outcome.error ?? "Done."));
+      return;
+    }
     // Memory + schedule words work in demo too, same gate, no key needed.
     const mem = memoryRef.current;
     if (/what do you remember/i.test(text)) {
@@ -894,20 +1914,11 @@ export default function App() {
       return;
     }
     if (isForgetRequest(text) && !/everything|all/.test(text.toLowerCase())) {
-      const found = mem ? recallMemories(mem.records, text, 20) : [];
-      const plan = planForgetWithRecent(text, found, mem ? visibleRecords(mem.records)[0] ?? null : null);
-      if (plan.action === "none") {
-        speakDemoRef.current("Nothing matched that to forget.");
-      } else if (plan.action === "confirm") {
-        setPendingForget({ ids: plan.targets.map((t) => t.id),
-          label: plan.targets.map((t) => t.text).join("; ") });
-        speakDemoRef.current(`Forget ${plan.targets.length} memor${plan.targets.length === 1 ? "y" : "ies"}: ${plan.targets.map((t) => t.text).join("; ")}? Say yes to forget, no to keep.`);
-      } else {
-        let next = mem;
-        for (const r of plan.targets) next = await deleteMemory(r.id);
-        if (next) touchMemory(next);
-        speakDemoRef.current(`Forgot: ${plan.targets[0].text}`);
-      }
+      const found = mem ? recallMemories(mem.records, text, 5) : [];
+      let next = mem;
+      for (const r of found) next = await deleteMemory(r.id);
+      if (next) touchMemory(next);
+      speakDemoRef.current(found.length ? `Forgot ${found.length} memories.` : "Nothing matched that to forget.");
       return;
     }
     const fact = mem?.settings.enabled && mem.settings.autoSave ? extractDurableFact(text) : null;
@@ -930,24 +1941,25 @@ export default function App() {
     try {
       const tools = toolCandidates();
       if (!tools.length) {
-        speakDemoRef.current("I heard you. This is demo mode — add your free key for Gemini Live, and pair your DroidPod below so I can act.");
+        speakDemoRef.current("I heard you. Add a free AI key in Settings for full voice chat, and connect your phone or computer in Connectors so I can take actions.");
         return;
       }
       const match = matchToolLocally(text, tools);
       if (!match) {
-        speakDemoRef.current("Demo mode could not match that to a paired tool. With your free key, Gemini Live understands properly.");
+        speakDemoRef.current("I could not match that to a connected app. Add a free AI key in Settings for smarter replies.");
         return;
       }
-      log(`Demo local match: “${text}” → ${match.tool} (labelled demo fallback, Decision 2 offline)`, "demo-fallback");
-      // Mutating tools in demo park a confirm in the dispatcher — the
-      // person's yes is required here too, same as the key lane.
+      log(`Matched “${text}” to ${match.tool.replaceAll("_", " ")}.`, "starfall");
+      if ((match as { destructive?: boolean }).destructive) {
+        speakDemoRef.current("Add a free AI key in Settings before running send or delete actions.");
+        return;
+      }
       const outcome = await getDispatcher().run({
         text, suggestedTool: match.tool, source: "demo", heardAt: Date.now(),
       });
       speakDemoRef.current(outcome.error ? String(outcome.error)
-        : outcome.needs_confirmation || outcome.needs_input
-          ? String(outcome.message ?? "Just to be safe, should I go ahead? Say yes.")
-          : "Done.");
+        : outcome.needs_confirmation ? "Just to be safe, should I go ahead? Say yes."
+        : "Done.");
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -966,7 +1978,7 @@ export default function App() {
         })
       | undefined;
     if (!Ctor) {
-      speakDemoRef.current("Demo voice recognition is not available in this browser. You can type below, or add your free key for Gemini Live.");
+      speakDemoRef.current("Voice input is not supported in this browser. You can type below, or add a free AI key for voice chat.");
       return;
     }
     const rec = new Ctor();
@@ -978,8 +1990,11 @@ export default function App() {
         const r = e.results[i];
         if (r.isFinal) {
           const text = r[0].transcript.trim();
-          setUserText(text);
-          if (text) void handleDemoGoal(text);
+          setUserText("");
+          if (text) {
+            pushMessage("user", text);
+            void handleDemoGoal(text);
+          }
         } else setUserText(r[0].transcript);
       }
     };
@@ -994,7 +2009,7 @@ export default function App() {
     rec.start();
     setDemoListening(true);
     void acquireWakeLock().then((lock) => { wakeLockRef.current = lock; });
-    speakDemoRef.current("Listening — demo mode. Add your free key for real Gemini Live voice.");
+    speakDemoRef.current("Listening. Add a free AI key in Settings for full voice chat.");
   };
 
   const stopDemoVoice = () => {
@@ -1004,67 +2019,107 @@ export default function App() {
     wakeLockRef.current?.release();
     wakeLockRef.current = null;
     window.speechSynthesis?.cancel();
-    setSpeaking(false);
-    setStatus("Paused.");
+    setStatus("Paused. Tap the mic when you are ready.");
   };
 
   const listening = liveState === "live" || demoListening;
-  // One honest phase for disc + label: what Starfall is doing right now.
-  const phase = liveState === "connecting" ? "connecting"
-    : speaking ? "speaking"
-    : busy && listening ? "thinking"
-    : listening ? "listening"
-    : busy ? "working" : "idle";
-  const phaseLabel = { connecting: "Connecting…", speaking: "Speaking", thinking: "Thinking…", listening: "Listening", working: "Working…", idle: "" }[phase];
   const startTalking = () => {
-    if (keyRef.current) void startLive();
-    else startDemoVoice();
+    unlockUiSounds();
+    playUiSound("talkStart");
+    // Await the vault: tapping Talk before the saved key finished loading
+    // used to drop into demo voice asking for a key that was already saved.
+    void ensureKeyLoaded().then((key) => {
+      if (key) void startLive();
+      else startDemoVoice();
+    });
   };
   const stopTalking = () => {
+    if (liveState !== "off" || demoListening) playUiSound("talkStop");
     if (liveState !== "off") stopLive();
     if (demoListening) stopDemoVoice();
+  };
+  const stopActive = () => {
+    if (liveState !== "off" || demoListening) stopTalking();
+    if (busy) {
+      getDispatcher().cancelAll();
+      busyRef.current = false;
+      setBusy(false);
+      window.speechSynthesis?.cancel();
+      setStatus("Stopped.");
+    }
   };
 
   const sendTyped = () => {
     const text = typed.trim();
-    if (!text) return;
+    const items = attachmentsRef.current;
+    if (!text && items.length === 0) return;
+    unlockUiSounds();
+    playUiSound("send");
     setTyped("");
-    setUserText(text);
-    if (liveState === "live") {
-      liveRef.current?.sendText(text);
-      log(`You (typed): “${text}”`, "you");
-    } else if (keyRef.current) {
-      // Decision lane works typed too — voice is optional, safety is not.
-      log(`You (typed): “${text}”`, "you");
-      getDispatcher().dispatch({ text, source: "typed", heardAt: Date.now() });
-    } else {
-      void handleDemoGoal(text);
-    }
+    setUserText("");
+    setAttachments([]);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    const mode = liveState === "live"
+      ? "live"
+      : keyRef.current
+        ? "not-live"
+        : "demo";
+    void sendAttachmentsAndText(text, items, mode);
   };
 
-  /** 24/7 cloud automation opt-in: upload profile to Vercel executor. */
-  const uploadAutomation = async (enable: boolean) => {
+
+  /**
+   * 24/7 scheduling is ON by default. This uploads the executor profile
+   * (schedules + paired connectors) so Vercel runs it even when closed.
+   * Silent auto-upload never prompts for push permission; manual toggle
+   * may. Turning off disables the profile (data kept for re-enable);
+   * deleting account data is a separate explicit action.
+   */
+  const uploadAutomation = async (enable: boolean, opts: { silent?: boolean } = {}) => {
     const mem = memoryRef.current;
     if (!mem) return;
     setCloud24Busy(true);
     try {
       const secret = (await loadSyncSecret()) || syncCodeInput.trim();
       if (!secret && !githubRef.current?.user) {
-        setCloud24Msg("Generate a sync code in Memory first — it is your cloud identity.");
+        if (!opts.silent) setCloud24Msg("Sign in under Account, or create a code in Memory to keep schedules running when closed.");
         return;
       }
       const identity = await automationIdentity(secret || "github-session", Boolean(githubRef.current?.user));
       if (!enable) {
-        await fetch(identity.endpoint, { method: "DELETE", headers: identity.headers, credentials: "same-origin" });
-        touchMemory(await saveMemorySettings({ ...mem.settings, cloud24: false }));
-        setCloud24Msg("24/7 cloud automation off. Cloud profile deleted.");
-        log("24/7 cloud automation off, profile deleted.", "cloud");
+        const res = await fetch(identity.endpoint, {
+          method: "PUT", credentials: "same-origin",
+          headers: { ...identity.headers, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            enabled: false, pauseAll: true,
+            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Dhaka",
+            schedules: mem.schedules, servers: [],
+          }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        // Account settings follow the explicit opt-out too.
+        if (githubRef.current?.user) {
+          const cur = memoryRef.current;
+          if (cur) applyMemory(await saveMemorySettings({
+            ...cur.settings, cloud24: false, scheduling24ExplicitOff: true,
+          }));
+          await syncAccountMemory().catch(() => undefined);
+        } else {
+          touchMemory(await saveMemorySettings({
+            ...mem.settings, cloud24: false, scheduling24ExplicitOff: true,
+          }));
+        }
+        setCloud24Msg("Always-on schedules turned off. Your schedules stay saved.");
+        log("Always-on schedules turned off.", "cloud");
         return;
       }
       // Web Push subscription so Starfall can notify when closed.
       let pushSubscription: unknown = null;
       try {
-        if ("Notification" in window) await Notification.requestPermission();
+        if (!opts.silent && "Notification" in window) {
+          const perm = await Notification.requestPermission();
+          setNotifPerm(perm);
+        }
         const reg = await navigator.serviceWorker?.ready;
         const keyRes = await fetch("/api/push-key").then((r) => r.json()) as { configured: boolean; publicKey: string };
         if (reg && keyRes.configured && Notification.permission === "granted") {
@@ -1085,41 +2140,60 @@ export default function App() {
           pauseAll: mem.settings.schedulesPaused,
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Dhaka",
           schedules: mem.schedules,
-          servers: serversRef.current.filter((s) => s.url).map((s) => ({
+          servers: serversRef.current.filter(isCloudUploadable).map((s) => ({
             id: s.id, name: s.name, url: s.url, token: s.token, headers: s.headers,
             scopes: s.scopes, paused: s.paused, tools: s.tools,
           })),
           pushSubscription,
-          byokKey: mem.settings.cloudKeyVault ? keyRef.current : undefined,
-          clearByok: !mem.settings.cloudKeyVault,
+          keyOvernight: mem.settings.cloudKeyVault,
         }),
       });
       const data = await res.json() as { ok?: boolean; cloudSchedules?: number; error?: string };
       if (!res.ok || !data.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
-      touchMemory(await saveMemorySettings({ ...mem.settings, cloud24: true }));
-      setCloud24Msg(`24/7 cloud automation on — ${data.cloudSchedules ?? 0} cloud schedules. Runs every ~5 min even when this app is closed. Risky steps push a confirm, never run silently.`);
-      log("24/7 cloud automation profile uploaded to Vercel (secrets encrypted server-side).", "cloud");
+      const cur = memoryRef.current;
+      if (cur) applyMemory(await saveMemorySettings({
+        ...cur.settings, cloud24: true, scheduling24ExplicitOff: false,
+      }));
+      if (!opts.silent) {
+        setCloud24Msg(`Always-on schedules on (${data.cloudSchedules ?? 0} active). Runs about every 5 min even closed. Risky steps always ask first.`);
+        playUiSound("success");
+      }
+      log("Always-on schedules updated.", "cloud");
     } catch (err) {
-      setCloud24Msg(`Could not turn on 24/7: ${err instanceof Error ? err.message : "unknown"}`);
+      if (!opts.silent) {
+        setCloud24Msg(`Could not update always-on schedules: ${err instanceof Error ? err.message : "unknown"}`);
+        playUiSound("error");
+      }
     } finally { setCloud24Busy(false); }
   };
 
+  // Default-on: when a GitHub account is signed in and memory is loaded,
+  // sync the account vault and executor profile automatically. Explicit
+  // opt-outs are respected; push permission is never prompted here.
+  const autoProvisionedForRef = useRef<string>("");
+  useEffect(() => {
+    const login = github?.user?.login;
+    if (!login || !memory) return;
+    if (autoProvisionedForRef.current === login) return;
+    autoProvisionedForRef.current = login;
+    log(`Signed in as ${login}. Memory and always-on schedules sync automatically.`, "account");
+    queueCloudSync();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [github?.user?.login, Boolean(memory)]);
+
+  // Keep the 24/7 executor profile fresh when connectors/schedules change.
+  const automationTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!memory?.settings.cloud24 || memory.settings.scheduling24ExplicitOff) return;
+    if (!github?.user && !hasSyncCode) return;
+    if (automationTimerRef.current) window.clearTimeout(automationTimerRef.current);
+    automationTimerRef.current = window.setTimeout(() => {
+      queueCloudSync(["automation", "memory"]);
+    }, 2500);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [memory?.schedules, servers, github?.user?.login, hasSyncCode]);
+
   const confirmPending = async () => {
-    if (pendingForgetRef.current) {
-      const outcome = await executeInternalRef.current("internal_confirm",
-        { text: "yes", source: "typed", heardAt: Date.now() });
-      setPendingAsk(null);
-      speakDemoRef.current(String(outcome.result ?? "Done."));
-      return;
-    }
-    if (getDispatcher().pendingIntent) {
-      const outcome = await getDispatcher().confirmPending();
-      setPendingAsk(null);
-      const note = outcome.error ? String(outcome.error) : String(outcome.result ?? "Done.");
-      if (liveState === "live") liveRef.current?.sendText(`(The person tapped confirm. ${note} Tell them briefly.)`);
-      else speakDemoRef.current(note);
-      return;
-    }
     const call = pendingRef.current;
     if (!call) return;
     const outcome = await gateAndRun(call.server.id, call.tool,
@@ -1131,9 +2205,6 @@ export default function App() {
   };
   const cancelPending = () => {
     setPending(null);
-    setPendingForget(null);
-    setPendingAsk(null);
-    getDispatcher().rejectPending();
     if (liveState === "live") {
       liveRef.current?.sendText("(The person cancelled that action. Acknowledge briefly, do not run it.)");
     } else speakDemoRef.current("Okay, cancelled.");
@@ -1141,55 +2212,71 @@ export default function App() {
 
   const saveKey = async () => {
     const key = keyInput.trim();
-    if (!key) { setKeyMsg("Paste your free Gemini key first. It stays on this device."); return; }
+    if (!key) {
+      setKeyMsg("Paste your free key first.");
+      playUiSound("error");
+      return;
+    }
     setKeyBusy(true);
+    if (githubRef.current?.user) {
+      // Server cloud: tested + stored encrypted on the server only.
+      const saved = await saveServerKey(key);
+      setKeyBusy(false);
+      if (!saved.ok) {
+        setKeyMsg(saved.message);
+        playUiSound("error");
+        return;
+      }
+      await removeGeminiKey().catch(() => undefined);
+      keyRef.current = SERVER_KEY;
+      setKeyReady(true);
+      setKeyMask("Saved on server");
+      setKeyInput("");
+      setKeyMsg(saved.message);
+      setStatus("Key saved on the server. Tap the mic to start talking.");
+      playUiSound("success");
+      return;
+    }
     const test = await testGeminiKey(key);
-    if (!test.ok) { setKeyMsg(test.message); setKeyBusy(false); return; }
-    await saveGeminiKey(key);
+    if (!test.ok) {
+      setKeyMsg(test.message);
+      setKeyBusy(false);
+      playUiSound("error");
+      return;
+    }
+    try {
+      await saveGeminiKey(key);
+      const readBack = await loadGeminiKey();
+      if (readBack !== key) throw new Error("saved key could not be read back");
+    } catch {
+      setKeyMsg("Key works, but this device could not save it. Free some space or try again.");
+      setKeyBusy(false);
+      playUiSound("error");
+      return;
+    }
     keyRef.current = key;
     setKeyReady(true);
     setKeyMask(maskKey(key));
     setKeyInput("");
-    setKeyMsg(test.message);
+    setKeyMsg("Key saved on this device. Sign in with GitHub and it moves to the server.");
     setKeyBusy(false);
-    setStatus("Key saved. Tap talk to start.");
+    setStatus("Key saved. Tap the mic to start talking.");
+    playUiSound("success");
   };
 
   const removeKey = async () => {
     stopTalking();
-    await removeGeminiKey();
+    await removeServerKey();
+    await removeGeminiKey().catch(() => undefined);
     keyRef.current = null;
     setKeyReady(false);
     setKeyMask("");
-    setKeyMsg("Key removed from this device. Demo mode is on.");
-  };
-
-  const updateServer = (id: string, patch: Partial<McpServerConfig>) =>
-    setServers((list) => list.map((x) => (x.id === id ? { ...x, ...patch } : x)));
-
-  const testMcp = async (server: McpServerConfig) => {
-    if (server.paused) { log(`${server.name} is paused. Unpause to pair.`, "mcp"); return; }
-    updateServer(server.id, { status: "connecting", note: "Reaching your hands…" });
-    try {
-      const tools = await listMcpTools(server);
-      const merged = tools.map((t) => ({
-        ...t,
-        allowed: server.tools.find((old) => old.name === t.name)?.allowed ?? true,
-      }));
-      updateServer(server.id, {
-        status: "connected", tools: merged,
-        route: server.route, note: tools.length ? `${tools.length} tools (${server.route ?? "direct"}).` : "Connected, but no tools listed.",
-      });
-      log(`${server.name}: connected, ${tools.length} tools (${tools.slice(0, 6).map((t) => t.name).join(", ")}${tools.length > 6 ? "…" : ""})`, "mcp");
-      setStatus("Hands connected.");
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "unreachable";
-      updateServer(server.id, { status: /HTTPS/.test(msg) ? "needs-https" : "unreachable", tools: [], note: msg });
-      log(`${server.name}: ${msg}`, "mcp");
-    }
+    setKeyMsg("Key removed. You can still try Starfall with typed or basic voice chat.");
   };
 
   useEffect(() => {
+    // Never persist the blank presets over saved connectors before hydration.
+    if (!serversHydratedRef.current) return;
     const t = setTimeout(() => {
       void saveSecret("mcp-servers", JSON.stringify(servers.map(({ status: _status, ...rest }) => rest)));
     }, 600);
@@ -1224,16 +2311,10 @@ export default function App() {
       const server = serversRef.current.find((x) => x.id === schedule.eventServerId);
       const tool = server?.tools.find((t) => t.name === schedule.eventTool);
       if (!server || !tool || server.paused || server.status !== "connected") return;
-      const cls = classifyTool(tool.name, tool.annotations);
-      if (!cls.readOnly || !tool.allowed || !server.scopes.includes("read")) return;
-      const filled = fillToolArgs(tool.inputSchema, {}, schedule.eventCondition);
-      if (!filled.ok) {
-        log(`Event check held: ${tool.name} needs ${filled.missing.join(", ")} — not guessing.`, "schedule");
-        return;
-      }
+      if (tool.scope !== "read" || !tool.allowed || !server.scopes.includes("read")) return;
       await upsertSchedule({ ...schedule, lastRunAt: Date.now(), updatedAt: Date.now() });
       try {
-        const result = await callMcpTool(server, tool.name, filled.args, { retry: true });
+        const result = await callMcpTool(server, tool.name, {});
         const verdict = await decideDirect({
           candidates: ["schedule_action", "do_nothing"],
           state: {
@@ -1246,11 +2327,11 @@ export default function App() {
         }, keyRef.current ?? undefined);
         setCycles((c) => c + 1);
         if (verdict.action === "schedule_action" && verdict.intentNow >= 0.5) {
-          log(`Event matched (${verdict.source}): ${schedule.eventCondition}`, "schedule");
+          log(`Matched: ${schedule.eventCondition}`, "schedule");
           await runScheduleRef.current(schedule);
         }
       } catch (err) {
-        log(`Event check failed kindly: ${err instanceof Error ? err.message : "unknown"} — will retry next poll.`, "schedule");
+        log(`Could not check right now: ${err instanceof Error ? err.message : "unknown"}. Will try again later.`, "schedule");
       }
     };
     const timer = window.setInterval(tick, 20_000);
@@ -1262,7 +2343,7 @@ export default function App() {
 
   const doCloudSync = async (codeOverride?: string) => {
     const code = (codeOverride ?? syncCodeInput).trim() || (await loadSyncSecret()) || "";
-    if (!code) { setSyncMsg("Generate a sync code, or paste yours from another device."); return; }
+    if (!code) { setSyncMsg("Create a code first, or paste one from another device."); return; }
     setSyncBusy(true);
     try {
       await saveSyncSecret(code);
@@ -1270,10 +2351,12 @@ export default function App() {
       const result = await syncCloudMemory(code, { github: Boolean(github?.user) });
       applyMemory(result.state);
       setSyncCodeInput("");
-      setSyncMsg(`${result.message} Pulled ${result.pulled} cloud memories, merged with this device.`);
+      setSyncMsg(`Synced. Got ${result.pulled} saved item${result.pulled === 1 ? "" : "s"} from your other devices.`);
       log(result.message, "memory");
+      playUiSound("success");
     } catch (err) {
-      setSyncMsg(err instanceof Error ? err.message : "Cloud sync failed. Local memory is safe.");
+      setSyncMsg(err instanceof Error ? err.message : "Could not sync right now. Everything on this device is safe.");
+      playUiSound("error");
     } finally { setSyncBusy(false); }
   };
 
@@ -1287,43 +2370,43 @@ export default function App() {
     a.download = "starfall-memory.json";
     a.click();
     URL.revokeObjectURL(url);
-    log("Memory exported as one JSON file. It contains your memories in plain words — keep it safe.", "memory");
+    log("Downloaded a copy of your memory file. Keep it somewhere safe.", "memory");
   };
 
   const importMemoryFile = async (file: File) => {
     try {
       const result = await importMemory(await file.text());
       touchMemory(result.state);
-      setSyncMsg(`Imported ${result.added} memories (${result.skipped} skipped as duplicates or secrets).`);
-      log(`Memory import: ${result.added} added, ${result.skipped} skipped.`, "memory");
+      setSyncMsg(`Uploaded ${result.added} item${result.added === 1 ? "" : "s"} (${result.skipped} skipped).`);
+      log(`Uploaded copy: ${result.added} added, ${result.skipped} skipped.`, "memory");
     } catch (err) {
-      setSyncMsg(err instanceof Error ? err.message : "Import failed.");
+      setSyncMsg(err instanceof Error ? err.message : "Could not upload that file.");
     }
   };
 
   /** Optional sync through the user's own MCP memory server. */
-  const syncMcpMemory = async (direction: "pull" | "push") => {
+  const syncMcpMemory = async (direction: "pull" | "push", quiet = false) => {
     const state = memoryRef.current;
     const server = serversRef.current.find((x) => x.id === state?.settings.syncServerId);
-    if (!state || !server) { setSyncMsg("Pick a paired memory server first."); return; }
+    if (!state || !server) { if (!quiet) setSyncMsg("Choose a connected app first."); return; }
     const tools = findMemoryTools(server);
     const tool = direction === "pull" ? tools.read : tools.write;
-    if (!tool) { setSyncMsg(`No memory ${direction === "pull" ? "read" : "write"} tool found on ${server.name}. Pair & list tools first.`); return; }
-    if (direction === "pull" && !state.settings.syncRead) { setSyncMsg("Turn on MCP memory read first."); return; }
-    if (direction === "push" && !state.settings.syncWrite) { setSyncMsg("Turn on MCP memory write first."); return; }
+    if (!tool) { if (!quiet) setSyncMsg(`No ${direction === "pull" ? "view" : "save"} action found on ${server.name}. Connect it first.`); return; }
+    if (direction === "pull" && !state.settings.syncRead) { if (!quiet) setSyncMsg("Turn on Read from other app first."); return; }
+    if (direction === "push" && !state.settings.syncWrite) { if (!quiet) setSyncMsg("Turn on Save to other app first."); return; }
     if (!tool.allowed || !server.scopes.includes(tool.scope)) {
-      setSyncMsg(`Allow ${tool.name} (${tool.scope} scope) on ${server.name} first.`);
+      if (!quiet) setSyncMsg(`Allow ${tool.name.replaceAll("_", " ")} on ${server.name} first.`);
       return;
     }
     setSyncBusy(true);
     try {
       if (direction === "push") {
-        if (!(await memoryGate("save_memory", "Sync Starfall memory to my MCP memory server"))) {
-          setSyncMsg("Decision 2 held that sync."); return;
+        if (!(await memoryGate("save_memory", "Sync Starfall memory to my other app memory server"))) {
+          setSyncMsg("Held that update for safety. Try again."); return;
         }
         await callMcpTool(server, tool.name, memoryToolArgs(tool, exportMemory(state)));
-        setSyncMsg(`Memory pushed to ${server.name} via ${tool.name}.`);
-        log(`MCP memory push → ${server.name} ${tool.name}`, "memory");
+        if (!quiet) setSyncMsg(`Sent your memories to ${server.name}.`);
+        log(`Sent memories to ${server.name}.`, "memory");
       } else {
         const text = await callMcpTool(server, tool.name, memoryToolArgs(tool, "Starfall memory"));
         const incoming = parseSyncedMemory(text);
@@ -1335,831 +2418,3195 @@ export default function App() {
           if (result.record) added++;
         }
         touchMemory(next);
-        setSyncMsg(`Pulled ${added} memories from ${server.name}.`);
-        log(`MCP memory pull ← ${server.name}: ${added} added.`, "memory");
+        if (!quiet && added) setSyncMsg(`Got ${added} item${added === 1 ? "" : "s"} from ${server.name}.`);
+        log(`Got ${added} item${added === 1 ? "" : "s"} from ${server.name}.`, "memory");
       }
     } catch (err) {
-      setSyncMsg(err instanceof Error ? err.message : "MCP memory sync failed.");
+      if (quiet) throw err;
+      setSyncMsg(err instanceof Error ? err.message : "Could not sync with that app.");
     } finally { setSyncBusy(false); }
   };
 
+
+  /* ---- Auto sync engine: drains the offline queue, coalesced ---- */
+  const buildSyncedConnectors = useCallback((): SyncedConnector[] => {
+    // Before hydration the list is only presets; syncing it could tombstone
+    // saved connectors that have not loaded yet.
+    if (!serversHydratedRef.current) return [];
+    const stamps = loadConnectorStamps();
+    const now = Date.now();
+    const out: SyncedConnector[] = [];
+    const seen = new Set<string>();
+    for (const server of serversRef.current) {
+      if (!server.url) continue;
+      seen.add(server.id);
+      const hash = connectorHash(server);
+      const stamp = stamps[server.id];
+      const updatedAt = !stamp || stamp.hash !== hash || stamp.deleted ? now : stamp.updatedAt;
+      stamps[server.id] = { hash, updatedAt, url: server.url };
+      const { status: _status, ...rest } = server;
+      out.push({ ...rest, updatedAt, deviceId: deviceId() } as SyncedConnector);
+    }
+    for (const [id, stamp] of Object.entries(stamps)) {
+      if (seen.has(id) || !stamp.url) continue;
+      if (!stamp.deleted) stamps[id] = { ...stamp, deleted: true, updatedAt: now };
+      out.push({
+        id, name: "Connector", url: stamp.url, token: "", headers: "", proxyUrl: "",
+        scopes: [], paused: true, tools: [], note: "",
+        updatedAt: stamps[id].updatedAt, deleted: true, deviceId: deviceId(),
+      } as SyncedConnector);
+    }
+    saveConnectorStamps(stamps);
+    return out;
+  }, []);
+
+  const applySyncedConnectors = useCallback((synced: SyncedConnector[]) => {
+    if (!synced.length || !serversHydratedRef.current) return;
+    const stamps = loadConnectorStamps();
+    const byId = new Map(synced.map((c) => [c.id, c]));
+    const current = serversRef.current;
+    const next: McpServerConfig[] = [];
+    const reconnect: McpServerConfig[] = [];
+    for (const server of current) {
+      const remote = byId.get(server.id);
+      if (!remote) { next.push(server); continue; }
+      byId.delete(server.id);
+      if (remote.deleted) {
+        stamps[server.id] = { hash: "", updatedAt: remote.updatedAt, deleted: true, url: remote.url };
+        invalidateConnectionAttempt(server.id);
+        void disconnectMcp(server.id);
+        continue;
+      }
+      const { server: merged, needsReconnect } = mergeSyncedServer(server, remote);
+      stamps[server.id] = { hash: connectorHash(merged), updatedAt: remote.updatedAt, url: merged.url };
+      next.push(merged);
+      if (needsReconnect) reconnect.push(merged);
+    }
+    for (const remote of byId.values()) {
+      if (remote.deleted || !remote.url) continue;
+      const added = {
+        ...remote,
+        status: remote.paused ? "not-tested" as const : "connecting" as const,
+        note: remote.paused ? remote.note : "Connecting…",
+      } as McpServerConfig;
+      stamps[remote.id] = { hash: connectorHash(added), updatedAt: remote.updatedAt, url: remote.url };
+      next.push(added);
+      if (!added.paused) reconnect.push(added);
+    }
+    saveConnectorStamps(stamps);
+    replaceServers(next);
+    for (const server of reconnect) void testMcp(server, { quiet: true });
+  }, [invalidateConnectionAttempt, replaceServers, testMcp]);
+
+  const runAutoSync = useCallback(async (reason: string) => {
+    if (syncRunningRef.current) { syncRerunRef.current = true; return; }
+    const state = memoryRef.current;
+    if (!state) return;
+    if (!serversHydratedRef.current) {
+      window.setTimeout(() => void runAutoSyncRef.current(reason), 1_000);
+      return;
+    }
+    if (!acquireSyncLock(syncOwnerRef.current)) {
+      window.setTimeout(() => void runAutoSyncRef.current(reason), 10_000);
+      return;
+    }
+    syncRunningRef.current = true;
+    try {
+      const jobs = new Set(loadSyncQueue().map((j) => j.kind));
+      // Periodic/focus runs always pull, so other-device changes arrive.
+      if (reason !== "change") { jobs.add("memory"); jobs.add("automation"); jobs.add("mcp-memory"); }
+      for (const kind of jobs) {
+        try {
+          if (kind === "memory") {
+            if (!state.settings.cloudEnabled || state.settings.cloudMemoryExplicitOff) {
+              completeSyncJob(kind); continue;
+            }
+            if (githubRef.current?.user) {
+              const result = await syncAccountMemory(buildSyncedConnectors(), currentThreadAll(), buildCloudToolIndex(toolCandidates()));
+              applyMemory(result.state);
+              applySyncedConnectors(result.connectors);
+              const mergedThread = mergeThreadMessages(currentThreadAll(), result.thread);
+              if (threadSignature(mergedThread) !== threadSignature(currentThreadAll())) {
+                applyThread(mergedThread, githubRef.current?.user?.login ?? threadAccountRef.current);
+              }
+            } else {
+              const secret = await loadSyncSecret();
+              if (!secret) { completeSyncJob(kind); continue; }
+              const result = await syncCloudMemory(secret, { github: false });
+              applyMemory(result.state);
+            }
+          } else if (kind === "automation") {
+            const mem = memoryRef.current;
+            if (!mem?.settings.cloud24 || mem.settings.scheduling24ExplicitOff
+              || (!githubRef.current?.user && !(await loadSyncSecret()))) {
+              completeSyncJob(kind); continue;
+            }
+            await uploadAutomation(true, { silent: true });
+          } else if (kind === "mcp-memory") {
+            const mem = memoryRef.current;
+            if (!mem?.settings.syncServerId || (!mem.settings.syncRead && !mem.settings.syncWrite)) {
+              completeSyncJob(kind); continue;
+            }
+            if (mem.settings.syncRead) await syncMcpMemory("pull", true);
+            if (mem.settings.syncWrite) await syncMcpMemory("push", true);
+          }
+          completeSyncJob(kind);
+        } catch {
+          const retryAt = failSyncJob(kind);
+          const cur = memoryRef.current;
+          if (cur && !cur.settings.pendingSync) {
+            applyMemory(await saveMemorySettings({ ...cur.settings, pendingSync: true }));
+          }
+          log("Auto sync will retry by itself. Everything on this device is safe.", "memory");
+          window.setTimeout(() => void runAutoSyncRef.current("retry"),
+            Math.max(1_000, retryAt - Date.now()));
+        }
+      }
+      const cur = memoryRef.current;
+      if (cur?.settings.pendingSync && !loadSyncQueue().length) {
+        applyMemory(await saveMemorySettings({ ...cur.settings, pendingSync: false }));
+      }
+    } finally {
+      syncRunningRef.current = false;
+      releaseSyncLock(syncOwnerRef.current);
+      if (syncRerunRef.current) {
+        syncRerunRef.current = false;
+        window.setTimeout(() => void runAutoSyncRef.current("change"), 400);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [applyMemory, applySyncedConnectors, applyThread, buildSyncedConnectors, currentThreadAll, log]);
+  runAutoSyncRef.current = runAutoSync;
+
+  /* 24/7 triggers: minute pull while open, visible/focus/online/pagehide,
+     service-worker background-sync wakeups. Nobody taps Sync. */
+  useEffect(() => {
+    const kick = (reason: string) => void runAutoSyncRef.current(reason);
+    const interval = window.setInterval(() => kick("interval"), AUTO_SYNC_INTERVAL_MS);
+    const onVisible = () => { if (document.visibilityState === "visible") kick("visible"); };
+    const onFocus = () => kick("focus");
+    const onOnline = () => { queueCloudSync(); };
+    const onPageHide = () => {
+      enqueueSync("memory"); enqueueSync("automation"); enqueueSync("mcp-memory");
+      void registerBackgroundSync();
+    };
+    const onSwMessage = (event: MessageEvent) => {
+      if ((event.data as { type?: string })?.type === "starfall-auto-sync") kick("background");
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("pagehide", onPageHide);
+    navigator.serviceWorker?.addEventListener?.("message", onSwMessage);
+    void registerBackgroundSync();
+    const retryAt = nextSyncRetryAt();
+    const retryTimer = retryAt
+      ? window.setTimeout(() => kick("retry"), Math.max(1_000, retryAt - Date.now()))
+      : null;
+    kick("open");
+    return () => {
+      window.clearInterval(interval);
+      if (retryTimer) window.clearTimeout(retryTimer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("pagehide", onPageHide);
+      navigator.serviceWorker?.removeEventListener?.("message", onSwMessage);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /* Connector edits sync themselves (hash guard stops status-only loops). */
+  useEffect(() => {
+    if (!serversHydratedRef.current) return;
+    const signature = servers.filter((x) => x.url)
+      .map((x) => `${x.id}:${connectorHash(x)}`).join("|");
+    if (!connectorHashSeenRef.current) { connectorHashSeenRef.current = signature; return; }
+    if (signature === connectorHashSeenRef.current) return;
+    connectorHashSeenRef.current = signature;
+    queueCloudSync(["memory", "automation"]);
+  }, [servers, queueCloudSync]);
+
+  useEffect(() => {
+    if (!panelOpen) {
+      // Restore scroll + focus only after the close slide finishes
+      // (Shade Subtle-2): doing it instantly flashed the scrollbar and
+      // the menu focus ring while the rail was still moving.
+      const timer = window.setTimeout(() => {
+        document.body.style.overflow = "";
+        if (returnFocusRef.current) {
+          returnFocusRef.current = false;
+          menuBtnRef.current?.focus({ preventScroll: true });
+        }
+      }, shadeTokens.Time.Subtle[2]);
+      return () => window.clearTimeout(timer);
+    }
+    const mq = window.matchMedia("(min-width: 881px)");
+    if (mq.matches) {
+      setPanelOpen(false);
+      return;
+    }
+    // Warm the lazy Settings chunk while the drawer slides so tapping a
+    // section never reveals a blank page under the lifting scrim.
+    void loadSettings();
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    // Focus after the open slide settles: focusing mid-slide dragged the
+    // focus ring along with the rail (visible jitter/flash).
+    const raf = window.setTimeout(() => panelCloseRef.current?.focus({ preventScroll: true }), shadeTokens.Time.Subtle[2]);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        returnFocusRef.current = true;
+        playUiSound("panelClose");
+        setPanelOpen(false);
+        return;
+      }
+      if (e.key === "Tab" && sidePanelRef.current) {
+        const focusable = Array.from(
+          sidePanelRef.current.querySelectorAll<HTMLElement>(
+            'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        ).filter((el) => el.offsetParent !== null);
+        if (!focusable.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        if (e.shiftKey && (!active || active === first || !sidePanelRef.current.contains(active))) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && (!active || active === last || !sidePanelRef.current.contains(active))) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    const onMediaChange = (e: MediaQueryListEvent) => {
+      if (e.matches) {
+        returnFocusRef.current = false;
+        setPanelOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    mq.addEventListener("change", onMediaChange);
+    return () => {
+      window.clearTimeout(raf);
+      window.removeEventListener("keydown", onKeyDown);
+      mq.removeEventListener("change", onMediaChange);
+      // Overflow restore is owned by the close branch timer above (after
+      // the slide); restoring here cut the dim/scrollbar in mid-motion.
+      void prevOverflow;
+    };
+  }, [panelOpen]);
+
+  const transitionToRoute = useCallback((next: Route, source: "navigate" | "history") => {
+    const prev = routeRef.current;
+    returnFocusRef.current = false;
+    const panelWasOpen = panelOpenRef.current;
+    if (panelWasOpen && sidePanelRef.current?.contains(document.activeElement)) {
+      (document.activeElement as HTMLElement).blur();
+    }
+    const animate = canUseViewTransition();
+    const isDesktop = typeof window !== "undefined"
+      && Boolean(window.matchMedia?.("(min-width: 881px)").matches);
+    if (routesEqual(prev, next)) {
+      setPanelOpen(false);
+      return;
+    }
+
+    if (source === "navigate") {
+      unlockUiSounds();
+      playUiSound("navigate");
+    }
+
+    // ONE animateView owns every route morph. Root cause of "instant
+    // transitions": .old()/.new() alone never opted the root layer in
+    // (Motion requires .layout() on the implicit root subject), and
+    // SettingsView started a second animateView for the same tap, which
+    // interrupted/skipped the first. Now: single transition, .layout()
+    // opt-in, matched timing, blur fade in/out only — no slide/morph.
+    const applyRoute = () => {
+      setPanelOpen(false);
+      setRoute(next);
+      if (next.page === "settings") {
+        setRailSection(next.section);
+      } else {
+        setRailSection(null);
+      }
+    };
+    if (!animate || (panelWasOpen && !isDesktop)) {
+      // Navigating from the open drawer: swap the page beneath the dim
+      // scrim while rail + scrim slide/dim out together (CSS, Shade
+      // Subtle-2). The scrim masks the page swap, so there is no jump
+      // cut and no view-transition snapshot fighting the drawer — the
+      // old kill-transition + root snapshot was the flash/jitter.
+      applyRoute();
+      return;
+    }
+    const view = animateView(() => flushSync(applyRoute), { interrupt: "immediate" })
+      .layout({ duration: VIEW_IN_S, ease: MOTION_EASE })
+      .old(
+        {
+          opacity: [1, 0],
+          filter: ["blur(0px)", "blur(4px)"],
+        },
+        { duration: VIEW_OUT_S, ease: MOTION_EASE },
+      )
+      .new(
+        {
+          opacity: [0, 1],
+          filter: ["blur(4px)", "blur(0px)"],
+        },
+        { duration: VIEW_IN_S, ease: MOTION_EASE },
+      );
+    if (isDesktop) {
+      view.add(".rail").crop(false).group(false).layout({ duration: 0 });
+    }
+  }, []);
+
+  useEffect(() => {
+    const onHistoryChange = () => {
+      transitionToRoute(parseRoute(window.location.hash), "history");
+    };
+    window.addEventListener("hashchange", onHistoryChange);
+    window.addEventListener("popstate", onHistoryChange);
+    return () => {
+      window.removeEventListener("hashchange", onHistoryChange);
+      window.removeEventListener("popstate", onHistoryChange);
+      document.body.style.overflow = "";
+    };
+  }, [transitionToRoute]);
+
+  useEffect(() => {
+    const prev = prevRouteRef.current;
+    prevRouteRef.current = route;
+    if (route.page === "settings") {
+      if (!prev || prev.page !== "settings" || prev.section !== route.section) {
+        window.scrollTo({ top: 0, behavior: "auto" });
+        setExpandedServerId(null);
+        setMoreConnectorsOpen(false);
+        setAddMemoryOpen(false);
+        setOtherDeviceOpen(false);
+        setOtherAppsOpen(false);
+        setAutomaticOpen(false);
+      }
+    } else if (prev && prev.page === "settings") {
+      window.requestAnimationFrame(() => composerRef.current?.focus({ preventScroll: true }));
+    }
+  }, [route]);
+
+  const navigate = useCallback((next: Route) => {
+    const target = routeHash(next);
+    if (next.page === "main" && (!window.location.hash || window.location.hash === "#")) {
+      transitionToRoute(next, "navigate");
+      return;
+    }
+    if (window.location.hash !== target) {
+      window.history.pushState(null, "", target);
+    }
+    transitionToRoute(next, "navigate");
+  }, [transitionToRoute]);
+
+  const closePanel = (restoreFocus = false) => {
+    returnFocusRef.current = restoreFocus;
+    if (panelOpenRef.current) playUiSound("panelClose");
+    // Drop rail focus before the slide so its ring doesn't travel with
+    // the drawer; focus returns to the menu button after it settles.
+    if (sidePanelRef.current?.contains(document.activeElement)) {
+      (document.activeElement as HTMLElement).blur();
+    }
+    setPanelOpen(false);
+  };
+
+  const startNewChat = () => {
+    for (const a of attachmentsRef.current) revokeUrl(a.previewUrl);
+    for (const m of messagesRef.current) {
+      for (const a of m.attachments ?? []) revokeUrl(a.previewUrl);
+    }
+    setAttachments([]);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    setFileStatus(null);
+    const clearNow = Date.now();
+    threadTombstonesRef.current = sanitizeThread([
+      ...threadTombstonesRef.current,
+      ...messagesRef.current.map((m) => ({
+        id: m.uid, role: m.role, text: "", createdAt: m.createdAt,
+        updatedAt: clearNow, deviceId: deviceId(), deleted: true,
+      })),
+      clearThreadMarker(threadAccountRef.current, clearNow, deviceId()),
+    ]);
+    threadDirtyRef.current = true;
+    saveThreadLocal(threadAccountRef.current, threadTombstonesRef.current);
+    queueCloudSync(["memory"]);
+    setMessages([]);
+    setUserText("");
+    setAgentText("");
+    setTyped("");
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+    setCopiedMsgId(null);
+    if (liveState === "off" && !demoListening) setStatus("Ready when you are.");
+    const wasMain = route.page === "main";
+    navigate({ page: "main" });
+    if (wasMain) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      composerRef.current?.focus();
+    }
+  };
+
+  // Real GitHub avatar only — no initials/fake fallback (Shifat).
+  const avatarUrl = (() => {
+    try {
+      const u = new URL(github?.user?.avatar || "");
+      if (u.protocol !== "https:" || u.hostname !== "avatars.githubusercontent.com") return "";
+      u.searchParams.set("s", "64");
+      return u.toString();
+    } catch { return ""; }
+  })();
+  const activityItems = feed.slice(0, 20);
+  const showInstallNav = !installed && (Boolean(installEvent) || isIos());
+  const isSettings = route.page === "settings";
   const connectedCount = servers.filter((s) => s.status === "connected" && !s.paused).length;
-  const toolCount = toolCandidates().length;
-  const memRecords = memory ? visibleRecords(memory.records) : [];
-  const activeSchedules = memory ? memory.schedules.filter((x) => !x.deleted && x.enabled) : [];
-  const nextSchedule = [...activeSchedules].sort((a, b) => (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity))[0];
-  const latestFeed = feed[0];
-  const hasNow = Boolean(nextSchedule || memRecords.length || latestFeed);
-  const scopeLabel: Record<McpScope, string> = {
-    read: "Read", click: "Tap and click", type: "Type", send: "Send",
-    delete: "Delete", execute: "Run commands",
+  const hasThread = messages.length > 0 || Boolean(userText.trim()) || Boolean(agentText.trim());
+  const activeWorking = listening || liveState === "connecting" || busy;
+  // All status — outcomes anywhere, ongoing Listening/Connecting/
+  // Working on the Hello homepage only — is the stacked bottom-center
+  // popup stack (ToastStack); no top or inline status label anymore.
+
+  const copyAssistantMessage = async (id: number, text: string) => {
+    let ok = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.top = "0";
+      ta.style.left = "-9999px";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      try {
+        ta.select();
+        ok = document.execCommand("copy");
+      } catch {
+        ok = false;
+      } finally {
+        ta.remove();
+      }
+    }
+    if (ok) {
+      setCopiedMsgId(id);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => {
+        setCopiedMsgId((cur) => (cur === id ? null : cur));
+        copyTimerRef.current = null;
+      }, 1800);
+      if (status.startsWith("Could not copy")) {
+        setStatus("Ready when you are.");
+      }
+      pushToast({ key: "copy", text: "Copied.", tone: "success" });
+      playUiSound("success");
+    } else {
+      setStatus("Could not copy. Select the text to copy it.");
+      playUiSound("error");
+    }
   };
-  const scheduleExamples = [
-    "Tomorrow 7pm remind me to call home",
-    "Every weekday 9am open WhatsApp",
-    "Every day 10pm remind me to take medicine",
-  ];
-  const submitScheduleWords = () => {
-    const words = schedWords.trim();
-    if (!words) return;
-    void createScheduleFromWords(words).then((msg) => {
-      showNotice(msg);
-      // Only clear on success; a missing time keeps the words to fix.
-      if (msg.startsWith("Done.")) setSchedWords("");
+
+  const renderAttachmentIcon = (kind: AttachmentKind, name: string) => {
+    if (kind === "audio") return <FileAudio size={18} weight="regular" aria-hidden="true" />;
+    if (kind === "text") return <FileText size={18} weight="regular" aria-hidden="true" />;
+    if (name.toLowerCase().endsWith(".pdf")) return <FilePdf size={18} weight="regular" aria-hidden="true" />;
+    return <FileIcon size={18} weight="regular" aria-hidden="true" />;
+  };
+  const savedMemoryCount = memory ? visibleRecords(memory.records).length : 0;
+  const activeScheduleCount = memory ? memory.schedules.filter((x) => !x.deleted && x.enabled).length : 0;
+
+  const requestNotifications = async () => {
+    const perm = readNotifPermission();
+    setNotifPerm(perm);
+    if (perm === "unsupported") {
+      setNotifMsg("This browser doesn't support notifications.");
+      return;
+    }
+    if (perm === "granted") {
+      setNotifMsg("Notifications are on.");
+      return;
+    }
+    if (perm === "denied") {
+      setNotifMsg("Blocked in browser settings. Allow notifications there to get alerts.");
+      return;
+    }
+    try {
+      const next = await Notification.requestPermission();
+      setNotifPerm(next);
+      if (next === "granted") setNotifMsg("Notifications turned on.");
+      else if (next === "denied") setNotifMsg("Notifications blocked. Allow them in browser settings anytime.");
+      else setNotifMsg("Notification prompt dismissed.");
+    } catch {
+      setNotifMsg("Could not ask for notification permission.");
+    }
+  };
+
+  // Snapshot for Decision 2 context (no secrets, ever).
+  appStateRef.current =
+    `screen=${route.page === "main" ? "home" : `settings/${route.section ?? "list"}`}; ` +
+    `theme=${themeMode}/${resolvedTheme}; sounds=${soundsOn ? "on" : "off"}; voice=${voice}; ` +
+    `account=${github?.user ? `signed in as ${github.user.login}` : "not signed in"}; ` +
+    `aiKey=${keyReady ? "ready" : "missing"}; upsy=${upsyConnected ? "connected" : "not connected"}; ` +
+    `connectors=${servers.map((x) => `${x.name}:${x.paused ? "paused" : x.status}:${x.tools.length} actions`).join(", ") || "none"}; ` +
+    `memory=${memory ? `${memory.settings.enabled ? "on" : "off"}, cloud ${memory.settings.cloudEnabled ? "on" : "off"}, ${savedMemoryCount} saved` : "loading"}; ` +
+    `schedules=${activeScheduleCount} active, always-on ${memory?.settings.cloud24 ? "on" : "off"}, paused ${memory?.settings.schedulesPaused ? "yes" : "no"}; ` +
+    `thread=${messages.length} messages saved per account; ` +
+    `installed=${installed ? "yes" : "no"}; notifications=${notifPerm}`;
+
+  /**
+   * Whole-PWA executor: Decision 2 (or typed/demo plain words) operates
+   * every Starfall setting/connector/account action on demand. Risky
+   * changes park for a spoken yes; identity/secret/permission steps are
+   * opened for the person's own tap and said plainly. No manual setup.
+   */
+  const executeAppAction = async (
+    action: string, intent: DispatchIntent,
+  ): Promise<Record<string, unknown>> => {
+    const baseActions = [
+      "internal_remember", "internal_recall", "internal_forget", "internal_forget_everything",
+      "internal_schedule", "internal_schedules_list", "internal_schedule_cancel",
+      "internal_confirm", "internal_cancel",
+    ];
+    if (baseActions.includes(action)) return executeInternal(action, intent);
+    const text = intent.text;
+    const args = intent.args ?? {};
+    const t = text.toLowerCase();
+    const confirmed = args._confirmed === true;
+    const park = (label: string) => {
+      pendingInternalRef.current = { action, intent, label };
+      return { needs_confirmation: true, message: `Just to be safe: ${label}. Say yes to confirm.` };
+    };
+    const findServer = () => {
+      const wanted = argString(args, "connector", "server", "name").toLowerCase();
+      const pool = serversRef.current;
+      if (wanted) {
+        return pool.find((x) => x.name.toLowerCase() === wanted)
+          ?? pool.find((x) => x.name.toLowerCase().includes(wanted) || wanted.includes(x.name.toLowerCase()));
+      }
+      return pool.find((x) => x.name.length > 2 && t.includes(x.name.toLowerCase()));
+    };
+    const ensureUpsy = ensureUpsyServer;
+    const statusText = () => {
+      const connected = serversRef.current.filter((x) => x.status === "connected" && !x.paused);
+      return [
+        github?.user ? `Signed in as ${github.user.login}.` : "Not signed in (this device only).",
+        keyReady ? "AI key ready." : "AI key missing — say get my key and I will open it.",
+        connected.length
+          ? `Connectors ready: ${connected.map((x) => `${x.name} (${x.tools.length} actions)`).join(", ")}.`
+          : "No connector connected yet.",
+        memory
+          ? `Memory ${memory.settings.enabled ? "on" : "off"}, ${savedMemoryCount} saved, cloud sync ${memory.settings.cloudEnabled ? "on" : "off"}.`
+          : "Memory loading.",
+        `${activeScheduleCount} schedules active, always-on ${memory?.settings.cloud24 ? "on" : "off"}.`,
+        `${themeMode} theme, sounds ${soundsOn ? "on" : "off"}${installed ? ", installed as app" : ""}.`,
+      ].join(" ");
+    };
+
+    switch (action) {
+      case "internal_navigate": {
+        const section = sectionFrom(text, args);
+        if (!section) return { error: "Which screen? Home, settings, connectors, memory, schedules, account…" };
+        if (section === "home") navigate({ page: "main" });
+        else if (section === "settings") navigate({ page: "settings", section: null });
+        else navigate({ page: "settings", section });
+        return { result: section === "home" ? "Home." : `Opened ${section === "key" ? "AI key" : section}.` };
+      }
+      case "internal_new_chat":
+        startNewChat();
+        return { result: "New chat. Ready when you are." };
+      case "internal_sidebar": {
+        const open = argBool(args, text, "open") ?? !panelOpen;
+        setPanelOpen(open);
+        return { result: open ? "Menu open." : "Menu closed." };
+      }
+      case "internal_status":
+        return { result: statusText() };
+      case "internal_help":
+        return { result: "Just tell me what you want. I can talk and act through your connected apps and Upsy, remember things, set schedules that run even when closed, and operate Starfall itself — theme, sounds, name, voice, connectors, memory, account, install. You never need to find a setting. Risky things always ask your yes first." };
+      case "internal_setup": {
+        const done: string[] = [];
+        const left: string[] = [];
+        const mem = memoryRef.current;
+        if (mem && (!mem.settings.enabled || !mem.settings.cloudEnabled || !mem.settings.cloud24)) {
+          touchMemory(await saveMemorySettings({
+            ...mem.settings, enabled: true, cloudEnabled: true, cloud24: true,
+            cloudMemoryExplicitOff: false, scheduling24ExplicitOff: false,
+          }));
+          done.push("memory, cloud sync and always-on schedules on");
+        } else done.push("memory and always-on schedules already on");
+        const upsy = await ensureUpsy();
+        const targets = serversRef.current.filter((x) => x.url && !x.paused);
+        for (const server of targets) await testMcp(server);
+        if (targets.length) done.push(`reconnected ${targets.map((x) => x.name).join(", ")}`);
+        if (!upsy) left.push("Upsy sign-in (say connect Upsy)");
+        if (github?.user) {
+          try {
+            const r = await syncAccountMemory();
+            applyMemory(r.state);
+            await uploadAutomation(true, { silent: true });
+            done.push("account memory synced");
+          } catch { left.push("account sync when back online"); }
+        } else left.push("GitHub sign-in for cloud memory (say sign me in)");
+        if (!keyReady) left.push("free AI key paste (say get my key)");
+        if (notifPerm === "default") left.push("notification permission (say turn on notifications)");
+        log(`Auto-setup: ${done.join("; ")}${left.length ? `. Left: ${left.join("; ")}` : ""}.`, "starfall");
+        return { result: `Setup done: ${done.join("; ")}.${left.length ? ` Only your own tap is left for: ${left.join("; ")}.` : " Everything is ready."}` };
+      }
+      case "internal_theme": {
+        const theme = themeFrom(text, args);
+        if (!theme) return { error: "Light, dark, or system theme?" };
+        setThemeMode(theme);
+        return { result: `${theme === "system" ? "System" : theme === "light" ? "Light" : "Dark"} theme on.` };
+      }
+      case "internal_sounds": {
+        const enabled = argBool(args, text, "enabled", "on") ?? !soundsOn;
+        setSoundsOn(enabled);
+        setSoundsEnabled(enabled);
+        if (enabled) { unlockUiSounds(); playUiSound("success"); }
+        return { result: enabled ? "Sounds on." : "Sounds off." };
+      }
+      case "internal_name": {
+        const name = (argString(args, "name", "firstName")
+          || text.replace(/.*\b(?:call me|my name is|name is)\b/i, "").trim())
+          .split(/\s+/)[0]?.replace(/[^A-Za-z'-]/g, "") ?? "";
+        if (!name) return { error: "What name should I greet you with?" };
+        const pretty = name.charAt(0).toUpperCase() + name.slice(1);
+        setPreferredName(pretty);
+        try { localStorage.setItem(STORAGE_KEYS.preferredName, pretty); } catch { /* private mode */ }
+        return { result: `Hello, ${pretty}! Name saved.` };
+      }
+      case "internal_voice": {
+        const wanted = argString(args, "voice").toLowerCase()
+          || LIVE_VOICES.find((v) => t.includes(v.toLowerCase()))?.toLowerCase() || "";
+        const voiceName = LIVE_VOICES.find((v) => v.toLowerCase() === wanted);
+        if (!voiceName) return { error: `Pick a voice like ${LIVE_VOICES.slice(0, 6).join(", ")}.` };
+        setVoice(voiceName);
+        try { localStorage.setItem(STORAGE_KEYS.voice, voiceName); } catch { /* private mode */ }
+        return { result: `Voice set to ${voiceName}${liveState === "live" ? " from your next talk" : ""}.` };
+      }
+      case "internal_thinking": {
+        const level = /low|deep|smart/.test(`${argString(args, "level")} ${t}`) ? "LOW" : "MINIMAL";
+        setThinking(level as ThinkingLevel);
+        try { localStorage.setItem(STORAGE_KEYS.thinking, level); } catch { /* private mode */ }
+        return { result: level === "LOW" ? "Deeper thinking on." : "Fast thinking on." };
+      }
+      case "internal_memory_settings": {
+        const mem = memoryRef.current;
+        if (!mem) return { error: "Memory is still loading." };
+        const setting = `${argString(args, "setting")} ${t}`;
+        const enabled = argBool(args, text, "enabled", "on");
+        const key = /cloud|sync/.test(setting) ? "cloudEnabled"
+          : /auto/.test(setting) ? "autoSave" : "enabled";
+        const next = enabled ?? !mem.settings[key];
+        if (!next && !confirmed) return park(`turn ${key === "enabled" ? "memory" : key === "cloudEnabled" ? "cloud sync" : "auto-remember"} off`);
+        touchMemory(await saveMemorySettings({
+          ...mem.settings, [key]: next,
+          ...(key === "cloudEnabled" ? { cloudMemoryExplicitOff: !next } : {}),
+        }));
+        return { result: `${key === "enabled" ? "Memory" : key === "cloudEnabled" ? "Cloud sync" : "Auto-remember"} ${next ? "on" : "off"}.` };
+      }
+      case "internal_memory_sync":
+      case "internal_account_sync": {
+        queueCloudSync();
+        await runAutoSyncRef.current("voice");
+        const mem = memoryRef.current;
+        return { result: mem?.settings.pendingSync
+          ? "Sync is queued and will retry automatically. Everything on this device is safe."
+          : "Everything syncs automatically in the background — memory, connectors and schedules are up to date." };
+      }
+      case "internal_memory_export":
+        exportMemoryFile();
+        return { result: "Memory copy downloaded. Keep it somewhere safe." };
+      case "internal_memory_edit": {
+        const mem = memoryRef.current;
+        const match = argString(args, "match", "old");
+        const replacement = argString(args, "text", "new", "replacement");
+        const found = mem ? recallMemories(mem.records, match || text, 1)[0] : undefined;
+        if (!found) return { error: "No saved memory matched that." };
+        if (!replacement) return { error: `Found: ${found.text}. What should it say instead?` };
+        touchMemory(await updateMemory(found.id, replacement));
+        return { result: `Updated memory: ${replacement}` };
+      }
+      case "internal_memory_undo": {
+        if (!lastSavedId) return { error: "Nothing just remembered to undo." };
+        touchMemory(await deleteMemory(lastSavedId));
+        setLastSavedId(null);
+        return { result: "Undone. I forgot that." };
+      }
+      case "internal_schedules_settings": {
+        const mem = memoryRef.current;
+        if (!mem) return { error: "Schedules are still loading." };
+        const setting = `${argString(args, "setting")} ${t}`;
+        const enabled = argBool(args, text, "enabled", "on");
+        if (/notif/.test(setting)) {
+          await requestNotifications();
+          return { result: notifMsg || `Notifications: ${readNotifPermission()}.` };
+        }
+        if (/always|24|overnight|closed/.test(setting) && !/key/.test(setting)) {
+          const next = enabled ?? !mem.settings.cloud24;
+          if (!next && !confirmed) return park("turn always-on schedules off");
+          await uploadAutomation(next);
+          return { result: cloud24Msg || `Always-on schedules ${next ? "on" : "off"}.` };
+        }
+        if (/key/.test(setting)) {
+          const next = enabled ?? !mem.settings.cloudKeyVault;
+          if (next && !confirmed) return park("keep your AI key in the encrypted cloud vault for overnight actions");
+          touchMemory(await saveMemorySettings({ ...mem.settings, cloudKeyVault: next }));
+          if (mem.settings.cloud24) await uploadAutomation(true, { silent: true });
+          return { result: `AI key overnight ${next ? "on" : "off"}.` };
+        }
+        const paused = /pause/.test(setting) ? (enabled ?? true) : !(enabled ?? !mem.settings.schedulesPaused);
+        touchMemory(await saveMemorySettings({ ...mem.settings, schedulesPaused: paused }));
+        return { result: paused ? "All schedules paused." : "Schedules resumed." };
+      }
+      case "internal_schedule_update": {
+        const mem = memoryRef.current;
+        const match = argString(args, "match", "schedule", "title");
+        const change = `${argString(args, "change", "action")} ${t}`;
+        const schedule = (mem?.schedules ?? []).filter((x) => !x.deleted).find((x) =>
+          (match && `${x.title} ${x.actionText}`.toLowerCase().includes(match.toLowerCase()))
+          || x.title.toLowerCase().split(" ").some((w) => w.length > 3 && t.includes(w))
+          || x.actionText.toLowerCase().split(" ").some((w) => w.length > 4 && t.includes(w)));
+        if (!schedule) return { error: "No schedule matched that. Say list my schedules." };
+        if (/delete|remove|cancel/.test(change)) {
+          if (!confirmed) return park(`delete schedule “${schedule.title}”`);
+          announceDeletedSchedule(schedule);
+          await upsertSchedule({ ...schedule, deleted: true, enabled: false, updatedAt: Date.now() });
+          return { result: `Deleted schedule: ${schedule.title}.` };
+        }
+        if (/run|now/.test(change)) {
+          await runScheduleRef.current(schedule, confirmed);
+          return { result: `Running: ${schedule.title}.` };
+        }
+        if (/trust/.test(change)) {
+          const next = argBool(args, text, "enabled", "trusted") ?? !schedule.trusted;
+          if (next && !confirmed) return park(`trust “${schedule.title}” to send/delete without asking`);
+          await upsertSchedule({ ...schedule, trusted: next, updatedAt: Date.now() });
+          return { result: `${schedule.title} ${next ? "trusted" : "will ask first again"}.` };
+        }
+        if (/always|cloud|device/.test(change)) {
+          const cloud = !/device|only here/.test(change);
+          await upsertSchedule({ ...schedule, cloud, updatedAt: Date.now() });
+          return { result: `${schedule.title}: ${cloud ? "always-on" : "this device only"}.` };
+        }
+        if (/snooze/.test(change)) {
+          await upsertSchedule({ ...schedule, nextRunAt: Date.now() + 30 * 60_000, updatedAt: Date.now() });
+          return { result: `Snoozed 30 minutes: ${schedule.title}.` };
+        }
+        const enabled = /resume|unpause|enable/.test(change) ? true
+          : /pause|disable/.test(change) ? false : !schedule.enabled;
+        await upsertSchedule({
+          ...schedule, enabled, updatedAt: Date.now(),
+          nextRunAt: enabled ? computeNextRun({ ...schedule, enabled: true }) : schedule.nextRunAt,
+        });
+        return { result: `${schedule.title} ${enabled ? "resumed" : "paused"}.` };
+      }
+      case "internal_event_schedule": {
+        const condition = argString(args, "condition", "when");
+        const actionText = argString(args, "action", "then", "do");
+        const server = findServer() ?? serversRef.current.find((x) => x.status === "connected" && x.tools.some((tool) => tool.scope === "read" && tool.allowed));
+        const toolName = argString(args, "tool")
+          || server?.tools.find((tool) => tool.scope === "read" && tool.allowed)?.name || "";
+        if (!condition || !actionText || !server || !toolName) {
+          return { error: "I need a connected app to check, what to watch for, and what to do. Connect one first, or say it like: when new mail from my bank, remind me to check it." };
+        }
+        await upsertSchedule(makeEventSchedule({
+          title: actionText, actionText, serverId: server.id, tool: toolName,
+          condition, pollMinutes: 15,
+        }));
+        return { result: `Automatic schedule set: when ${condition}, then ${actionText}.` };
+      }
+      case "internal_connectors_list": {
+        const list = serversRef.current.filter((x) => x.url || x.status === "connected");
+        return { result: list.length
+          ? list.map((x) => `${x.name}: ${x.paused ? "paused" : plainServerStatus(x)}, ${x.tools.length} actions`).join("; ")
+          : "No connectors yet. Say connect Upsy, or give me a connector link." };
+      }
+      case "internal_connector_connect": {
+        if (/upsy/.test(t) || argString(args, "connector").toLowerCase() === "upsy") {
+          const upsy = await ensureUpsy();
+          if (!upsy) return executeAppAction("internal_upsy_connect", intent);
+          await testMcp(upsy);
+          const after = serversRef.current.find((x) => x.id === "upsy-mcp");
+          return { result: after?.status === "connected" ? `Upsy connected, ${after.tools.length} actions ready.` : "Upsy could not connect. Say connect Upsy to sign in again." };
+        }
+        const server = findServer();
+        const targets = server ? [server] : serversRef.current.filter((x) => x.url && !x.paused);
+        if (!targets.length) return { error: "No saved connector link yet. Give me a link, or say connect Upsy." };
+        for (const target of targets) await testMcp({ ...target, paused: false });
+        const ready = serversRef.current.filter((x) => targets.some((y) => y.id === x.id) && x.status === "connected");
+        return { result: ready.length
+          ? `Connected: ${ready.map((x) => `${x.name} (${x.tools.length} actions)`).join(", ")}.`
+          : "Could not connect. Check the connector is awake, then say connect again." };
+      }
+      case "internal_connector_pause": {
+        const server = findServer();
+        if (!server) return { error: "Which connector? Say list connectors." };
+        const paused = argBool(args, text, "paused") ?? (/resume|unpause/.test(t) ? false : true);
+        updateServer(server.id, { paused });
+        if (paused) void disconnectMcp(server.id);
+        else void testMcp({ ...server, paused: false });
+        return { result: `${server.name} ${paused ? "paused" : "resumed and connecting"}.` };
+      }
+      case "internal_connector_add": {
+        const url = urlFrom(text, args);
+        if (!url) return { error: "Give me the connector link and I will add and connect it." };
+        const name = argString(args, "name", "connector") || "New connector";
+        const created = { ...newMcpServer(), name, url };
+        updateServers((list) => [...list, created]);
+        await testMcp(created);
+        const after = serversRef.current.find((x) => x.id === created.id);
+        return { result: after?.status === "connected"
+          ? `${name} added and connected, ${after.tools.length} actions ready.`
+          : `${name} added, but it did not answer yet. Say connect ${name} to retry.` };
+      }
+      case "internal_connector_remove": {
+        const server = findServer();
+        if (!server) return { error: "Which connector should I remove?" };
+        if (!confirmed) return park(`remove connector ${server.name}`);
+        invalidateConnectionAttempt(server.id);
+        void disconnectMcp(server.id);
+        updateServers((list) => list.filter((x) => x.id !== server.id));
+        if (server.id !== "upsy-mcp") removeConnectorFromServer(server.id);
+        if (server.id === "upsy-mcp") {
+          await fetch(UPSY_DISCONNECT_PATH, { method: "POST", credentials: "same-origin" })
+            .catch(() => undefined);
+          upsyStatusCacheRef.current = { at: Date.now(), connected: false };
+          setUpsyConnected(false);
+        }
+        return { result: `${server.name} removed.` };
+      }
+      case "internal_connector_permissions": {
+        const server = findServer();
+        const scope = scopeFrom(text, args) as McpScope;
+        if (!server || !scope) return { error: "Which connector and permission: view, tap, type, send, or delete?" };
+        const enabled = argBool(args, text, "enabled", "allow") ?? !server.scopes.includes(scope);
+        if (enabled && (scope === "send" || scope === "delete") && !confirmed) {
+          return park(`allow ${plainScopeLabel(scope).toLowerCase()} on ${server.name} (still asks before each risky action)`);
+        }
+        updateServer(server.id, {
+          scopes: enabled
+            ? [...new Set([...server.scopes, scope])]
+            : server.scopes.filter((x) => x !== scope),
+        });
+        return { result: `${server.name}: ${plainScopeLabel(scope)} ${enabled ? "allowed" : "blocked"}.` };
+      }
+      case "internal_connector_tool": {
+        const server = findServer();
+        const wanted = argString(args, "tool", "action").toLowerCase();
+        const tool = server?.tools.find((x) =>
+          x.name.toLowerCase() === wanted
+          || x.name.toLowerCase().replaceAll("_", " ") === wanted
+          || (wanted && x.name.toLowerCase().includes(wanted.replaceAll(" ", "_"))));
+        if (!server || !tool) return { error: "Which connector action should I switch?" };
+        const enabled = argBool(args, text, "enabled", "allow") ?? !tool.allowed;
+        if (enabled && (tool.scope === "send" || tool.scope === "delete") && !confirmed) {
+          return park(`turn on ${tool.name.replaceAll("_", " ")} on ${server.name}`);
+        }
+        updateServer(server.id, {
+          tools: server.tools.map((x) => x.name === tool.name ? { ...x, allowed: enabled } : x),
+          scopes: enabled ? [...new Set([...server.scopes, tool.scope])] : server.scopes,
+        });
+        return { result: `${tool.name.replaceAll("_", " ")} on ${server.name} ${enabled ? "on" : "off"}.` };
+      }
+      case "internal_upsy_connect": {
+        const upsy = await ensureUpsy();
+        if (upsy) {
+          await testMcp(upsy);
+          const after = serversRef.current.find((x) => x.id === "upsy-mcp");
+          if (after?.status === "connected") return { result: `Upsy connected, ${after.tools.length} actions ready.` };
+        }
+        navigate({ page: "settings", section: "upsy" });
+        window.location.href = UPSY_CONNECT_PATH;
+        return { result: "Opening Upsy sign-in. Approve there and I will finish connecting automatically." };
+      }
+      case "internal_upsy_test": {
+        const upsy = await ensureUpsy();
+        if (!upsy) return { error: "Upsy is not signed in yet. Say connect Upsy." };
+        await testMcp(upsy);
+        const after = serversRef.current.find((x) => x.id === "upsy-mcp");
+        return { result: after?.status === "connected" ? `Upsy works, ${after.tools.length} actions ready.` : "Upsy did not answer. Say connect Upsy to sign in again." };
+      }
+      case "internal_upsy_disconnect": {
+        if (!confirmed) return park("disconnect Upsy");
+        await fetch(UPSY_DISCONNECT_PATH, { method: "POST", credentials: "same-origin" }).catch(() => undefined);
+        upsyStatusCacheRef.current = { at: Date.now(), connected: false };
+        invalidateConnectionAttempt("upsy-mcp");
+        void disconnectMcp("upsy-mcp");
+        updateServers((list) => list.filter((x) => x.id !== "upsy-mcp"));
+        setUpsyConnected(false);
+        return { result: "Upsy disconnected." };
+      }
+      case "internal_account_status":
+        return { result: github?.user && github.owner
+          ? "Your cloud is ready. Computer, memory and 24/7 jobs are on."
+          : "Your cloud is not set up yet. Tap Connect Vercel in Settings — free, about a minute." };
+      case "internal_account_sign_in":
+        if (github?.user) return { result: `Already signed in as ${github.user.login}.` };
+        if (!github?.configured) return { error: "Sign-in is off on this deployment. Everything stays on this device." };
+        window.location.assign("/api/auth/github");
+        return { result: "Opening GitHub sign-in. Approve there and I will finish setup automatically." };
+      case "internal_account_sign_out": {
+        if (!github?.user) return { result: "Already signed out." };
+        if (!confirmed) return park("sign out of your account");
+        await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
+        setCachedGreeting(null);
+        try { localStorage.removeItem(STORAGE_KEYS.greetingName); } catch { /* private mode */ }
+        setGithub({ configured: true, user: null });
+        return { result: "Signed out. This device keeps its local memory." };
+      }
+      case "internal_account_delete": {
+        if (!confirmed) return park("delete your account cloud data");
+        await deleteAccountData();
+        clearLocalThread();
+        const cur = memoryRef.current;
+        if (cur) applyMemory(await saveMemorySettings({
+          ...cur.settings, cloudEnabled: false, cloudMemoryExplicitOff: true,
+          cloud24: false, scheduling24ExplicitOff: true,
+        }));
+        log("Account cloud data deleted by you.", "account");
+        return { result: "Cloud data deleted. Local memory stays." };
+      }
+      case "internal_key_status":
+        return { result: keyReady
+          ? "AI key ready. Voice and smart actions are on."
+          : "No AI key yet. Say get my key and I will open the free key page." };
+      case "internal_key_open":
+        navigate({ page: "settings", section: "key" });
+        window.open("https://aistudio.google.com/apikey", "_blank", "noopener,noreferrer");
+        return { result: "Opened the free key page and AI key settings. Paste the key there only — never in chat — and I will check and save it." };
+      case "internal_key_remove":
+        if (!keyReady) return { result: "No AI key saved." };
+        if (!confirmed) return park("remove your AI key");
+        await removeKey();
+        return { result: "AI key removed." };
+      case "internal_install": {
+        if (installed) return { result: "Starfall is already installed." };
+        if (installEvent) {
+          await installEvent.prompt();
+          const choice = await installEvent.userChoice.catch(() => null);
+          return { result: choice?.outcome === "accepted" ? "Installing Starfall." : "Install dismissed. Say install anytime." };
+        }
+        navigate({ page: "settings", section: "install" });
+        return { result: "Opened install help for this browser." };
+      }
+      case "internal_update":
+        if (!confirmed) return park(updateReady ? "reload to apply the Starfall update" : "reload Starfall to check for updates");
+        window.location.reload();
+        return { result: "Reloading Starfall." };
+      case "internal_activity":
+        return { result: feed.length
+          ? feed.slice(0, 8).map((x) => `${x.at}: ${x.text}`).join("; ")
+          : "No activity yet." };
+      case "internal_activity_clear":
+        setFeed([]);
+        return { result: "Activity cleared." };
+      case "internal_copy_reply": {
+        const last = [...messagesRef.current].reverse().find((m) => m.role === "assistant");
+        if (!last) return { error: "No reply to copy yet." };
+        await copyAssistantMessage(last.id, last.text);
+        return { result: "Copied my last reply." };
+      }
+      case "internal_attach":
+        navigate({ page: "main" });
+        fileInputRef.current?.click();
+        return { result: "Choose files from this device." };
+      case "internal_talk": {
+        const start = argBool(args, text, "start") ?? !/stop|pause|quiet/.test(t);
+        if (start) startTalking();
+        else stopTalking();
+        return { result: start ? "Listening." : "Paused." };
+      }
+      case "internal_notifications":
+        await requestNotifications();
+        return { result: notifMsg || `Notifications: ${readNotifPermission()}.` };
+      case "internal_run_code": {
+        if (!confirmed) return park("run code in the cloud sandbox");
+        const code = argString(args, "code", "script");
+        if (!code) return { error: "What code should I run?" };
+        const language = /python/.test(argString(args, "language", "lang").toLowerCase())
+          ? "python" : "javascript";
+        try {
+          const res = await fetch("/api/sandbox", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ language, code }),
+          });
+          const data = await res.json().catch(() => null) as
+            { stdout?: string; stderr?: string; exitCode?: number; error?: string } | null;
+          if (!res.ok || !data) return { error: data?.error || "Cloud sandbox could not run that." };
+          const out = [data.stdout, data.stderr].filter(Boolean).join("\n").trim();
+          return { result: out || `Ran with exit code ${data.exitCode ?? 0}. No output.` };
+        } catch {
+          return { error: "Cloud sandbox could not run that. Check connection and try again." };
+        }
+      }
+      case "computer_list_files":
+      case "computer_read_file":
+      case "computer_write_file":
+      case "computer_run":
+      case "computer_snapshot":
+      case "computer_export":
+      case "computer_delete":
+      case "computer_restore":
+      case "computer_reset":
+      case "browser_open":
+      case "browser_read":
+      case "browser_screenshot":
+      case "browser_click":
+      case "browser_type": {
+        // Starfall Computer + cloud browser: one server-side internal
+        // hand. Destructive/run actions park for the spoken yes first;
+        // the server enforces the same gate again.
+        const risky: Record<string, string> = {
+          computer_run: "run that on the cloud computer",
+          computer_delete: "delete that file from the computer",
+          computer_restore: "restore that computer snapshot",
+          computer_reset: "reset the computer workspace",
+        };
+        if (risky[action] && !confirmed) return park(risky[action]);
+        const apiAction = action.replace(/^computer_/, "").replace(/_files$/, "")
+          .replace(/^read_file$/, "read").replace(/^write_file$/, "write");
+        const payload: Record<string, unknown> = {
+          action: action.startsWith("browser_") ? action : apiAction,
+          confirmed,
+          path: argString(args, "path", "file"),
+          text: typeof args.text === "string" ? args.text : argString(args, "content"),
+          command: argString(args, "command", "cmd"),
+          label: argString(args, "label", "name"),
+          id: argString(args, "id", "snapshot"),
+          url: argString(args, "url", "link"),
+          target: argString(args, "target", "selector", "ref", "element"),
+        };
+        if (action === "browser_type") payload.text = String(args.text ?? "");
+        try {
+          const res = await fetch("/api/computer", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          const data = await res.json().catch(() => null) as Record<string, unknown> | null;
+          if (data?.needs_confirmation && !confirmed) {
+            return park(action.startsWith("browser_")
+              ? "do that in the cloud browser" : "do that on the cloud computer");
+          }
+          if (!res.ok || !data) {
+            return { error: String(data?.error ?? "The cloud computer could not do that right now.") };
+          }
+          if (action === "computer_list_files") {
+            const files = (data.files as { path: string }[] | undefined) ?? [];
+            return { result: files.length
+              ? `On my computer: ${files.map((f) => f.path).join(", ")}.`
+              : "My computer workspace is empty." };
+          }
+          if (action === "computer_read_file") {
+            const file = data.file as { path: string; text: string; binary: boolean } | undefined;
+            return { result: file?.binary
+              ? `${file.path} is a binary file.`
+              : file?.text || "That file is empty." };
+          }
+          if (action === "computer_run") {
+            const out = [data.stdout, data.stderr].filter(Boolean).join("\n").trim();
+            return { result: out || `Ran with exit code ${String(data.exitCode ?? 0)}. Files saved on my computer.` };
+          }
+          if (action === "computer_export") {
+            const blob = new Blob([JSON.stringify(data.export, null, 2)],
+              { type: "application/json" });
+            const href = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = href; a.download = "starfall-computer-export.json"; a.click();
+            URL.revokeObjectURL(href);
+            return { result: "Downloaded a copy of my computer workspace." };
+          }
+          if (action.startsWith("browser_")) {
+            const page = String(data.page ?? "").trim();
+            const shot = String(data.screenshotPath ?? "");
+            return { result: [
+              shot ? `Screenshot saved on my computer at ${shot}.` : "",
+              page ? page.slice(0, 4000) : "Done in the cloud browser.",
+            ].filter(Boolean).join("\n") };
+          }
+          const status = data.status as { files?: number; snapshots?: unknown[] } | undefined;
+          return { result: `Done. My computer has ${status?.files ?? 0} files and ${status?.snapshots?.length ?? 0} snapshots.` };
+        } catch {
+          return { error: "The cloud computer could not be reached. Check connection and try again." };
+        }
+      }
+      default:
+        return { error: "I cannot do that inside Starfall yet. Say what can you do." };
+    }
+  };
+  executeInternalRef.current = executeAppAction;
+
+  // Upsy signed in from Settings/OAuth joins the connector list and
+  // connects itself — no extra Connect tap, no manual setup.
+  const upsyAutoJoinedRef = useRef(false);
+  useEffect(() => {
+    if (!upsyConnected) { upsyAutoJoinedRef.current = false; return; }
+    if (upsyAutoJoinedRef.current) return;
+    if (serversRef.current.some((x) => x.id === "upsy-mcp" && x.status === "connected")) {
+      upsyAutoJoinedRef.current = true;
+      return;
+    }
+    upsyAutoJoinedRef.current = true;
+    void executeInternalRef.current("internal_upsy_test", {
+      text: "connect upsy", source: "event", heardAt: Date.now(),
     });
-  };
+  }, [upsyConnected]);
+
 
   return (
-    <LazyMotion features={domAnimation} strict><MotionConfig reducedMotion="user" transition={spring}>
-    <div className="app" data-view={view} data-theme={themeMode}>
-      <aside className="sidebar">
-        <div className="side-brand"><motion.span className="brand-mark" aria-hidden animate={listening ? { scale: [1, 1.18, 1] } : { scale: 1 }} transition={listening ? { duration: 1.6, repeat: Infinity, ease: "easeInOut" } : spring}>✦</motion.span><span className="brand-word">Starfall</span></div>
-        <p className="side-section">Workspace</p><nav className="side-nav" aria-label="Main">
-          {([["talk", Mic, "Talk"], ["activity", History, "Activity"], ["memory", Brain, "Memory"], ["schedules", CalendarClock, "Schedules"], ["hands", Hand, "Connectors"], ["key", KeyRound, "Keys"], ["settings", Settings, "Settings"]] as const).map(([id, Icon, label]) => (
-            <motion.button key={id} {...tap} className={view === id ? "active" : ""} onClick={() => go(id)} aria-current={view === id ? "page" : undefined}>
-              {view === id && <motion.span className="nav-pill" layoutId="side-nav-pill" transition={spring} aria-hidden />}
-              <span className="nav-label"><Icon size={16} /> {label}</span>
-            </motion.button>
-          ))}
-        </nav>
-        <div className="side-foot">
-          <p className="foot-state"><span className={`foot-dot ${keyReady ? "on" : ""}`} aria-hidden /><span><strong>{keyReady ? "Gemini voice" : "Demo mode"}</strong><small>{connectedCount ? `${connectedCount} device${connectedCount === 1 ? "" : "s"} connected` : keyReady ? "Real voice on" : "Browser voice"}</small></span></p>
-          <button className="foot-account" onClick={() => { if (github?.user) { go("account"); } else { openAuth("login"); go("login"); } }}>
-            {github?.user?.avatar
-              ? <img className="foot-avatar" src={github.user.avatar} alt="" />
-              : <span className="foot-avatar foot-avatar-empty"><UserRound size={15} /></span>}
-            <span><strong>{github?.user ? github.user.login : "Log in"}</strong><small>{github?.user ? "Account" : "or create an account"}</small></span>
-          </button>
-          {!installed && installEvent && (
-            <button className="btn ghost small" onClick={() => { void installEvent.prompt(); void installEvent.userChoice.then(() => setInstallEvent(null)); }}>
-              Install
-            </button>
+    <MotionConfig transition={gentleSpring}>
+    <div className="shell">
+      <div
+        className={`panel-scrim ${panelOpen ? "is-open" : ""}`}
+        aria-hidden="true"
+        onClick={() => closePanel(true)}
+      />
+
+      <aside
+        id="side-panel"
+        ref={sidePanelRef}
+        className={`rail ${panelOpen ? "is-open" : ""}`}
+        role={panelOpen ? "dialog" : undefined}
+        aria-modal={panelOpen ? true : undefined}
+        aria-label="Sidebar"
+      >
+        <div className="rail-head">
+          <div className="logo">
+            <svg
+              className="brand-star"
+              width="23"
+              height="23"
+              viewBox="0 0 100 100"
+              fill="currentColor"
+              aria-hidden="true"
+            >
+              <path d="M50 8 L60 40 L92 50 L60 60 L50 92 L40 60 L8 50 L40 40 Z" />
+            </svg>
+            <span className="brand-name">Starfall Agent</span>
+          </div>
+          <Button transition={gentleSpring} 
+            ref={panelCloseRef}
+            type="button"
+            variant="tertiary"
+            size="M"
+            customRadius="full"
+            customColor="var(--shade-base-content-2)"
+            className="panel-close"
+            onClick={() => closePanel(true)}
+            aria-label="Close sidebar"
+            title="Close sidebar"
+          >
+            {/* Static icon: morphing on panelOpen ran scale/rotate during
+                the drawer slide and read as jitter. */}
+            <SidebarSimple size={20} weight="fill" aria-hidden="true" />
+          </Button>
+        </div>
+
+        <Button transition={gentleSpring} 
+          type="button"
+          variant="tertiary"
+          size="M"
+          customRadius={shadeTokens.Radius.L}
+          customFill={route.page === "main" ? "var(--shade-base-surface-2)" : undefined}
+          customColor={route.page === "main" ? "var(--shade-base-content-1)" : "var(--shade-base-content-2)"}
+          className="rail-btn"
+          style={{ width: "100%", ...BTN_M_STYLE }}
+          aria-current={route.page === "main" ? "page" : undefined}
+          onClick={startNewChat}
+          {...ROW_NO_SCALE}
+        >
+          <span className="rail-btn-inner">
+            <span className="rail-icon-box">
+              <NotePencil className="rail-icon" size={20} weight="regular" aria-hidden="true" />
+            </span>
+            <span className="rail-label">New chat</span>
+          </span>
+        </Button>
+
+        <nav className="rail-nav" aria-label="Sections">
+          <a
+            className={`rail-item ${route.page === "settings" && (route.section === "connectors" || route.section === "upsy") ? "active" : ""}`}
+            href="#/settings/connectors"
+            aria-current={route.page === "settings" && (route.section === "connectors" || route.section === "upsy") ? "page" : undefined}
+            onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "connectors" }); }}
+          >
+            {(railSection === "connectors" || railSection === "upsy") && (
+              <motion.span layout="position" layoutId="rail-active-bg" className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
+            )}
+            <span className="rail-icon-box">
+              <MorphIcon
+                iconKey={`connectors-${route.page === "settings" && (route.section === "connectors" || route.section === "upsy") ? "active" : "idle"}`}
+                size={20}
+               
+                rotate={8}
+              >
+                <McpIcon className="rail-icon" size={20} weight={route.page === "settings" && (route.section === "connectors" || route.section === "upsy") ? "fill" : "regular"} aria-hidden="true" />
+              </MorphIcon>
+            </span>
+            <span className="rail-label">Connectors</span>
+          </a>
+          <a
+            className={`rail-item ${route.page === "settings" && route.section === "appearance" ? "active" : ""}`}
+            href="#/settings/appearance"
+            aria-current={route.page === "settings" && route.section === "appearance" ? "page" : undefined}
+            onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "appearance" }); }}
+          >
+            {railSection === "appearance" && (
+              <motion.span layout="position" layoutId="rail-active-bg" className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
+            )}
+            <span className="rail-icon-box">
+              <MorphIcon
+                iconKey={`appearance-${route.page === "settings" && route.section === "appearance" ? "active" : "idle"}`}
+                size={20}
+               
+                rotate={8}
+              >
+                <SunDim className="rail-icon" size={20} weight={route.page === "settings" && route.section === "appearance" ? "fill" : "regular"} aria-hidden="true" />
+              </MorphIcon>
+            </span>
+            <span className="rail-label">Appearance</span>
+          </a>
+          <a
+            className={`rail-item ${route.page === "settings" && route.section === "memory" ? "active" : ""}`}
+            href="#/settings/memory"
+            aria-current={route.page === "settings" && route.section === "memory" ? "page" : undefined}
+            onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "memory" }); }}
+          >
+            {railSection === "memory" && (
+              <motion.span layout="position" layoutId="rail-active-bg" className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
+            )}
+            <span className="rail-icon-box">
+              <MorphIcon
+                iconKey={`memory-${route.page === "settings" && route.section === "memory" ? "active" : "idle"}`}
+                size={20}
+               
+                rotate={8}
+              >
+                <Brain className="rail-icon" size={20} weight={route.page === "settings" && route.section === "memory" ? "fill" : "regular"} aria-hidden="true" />
+              </MorphIcon>
+            </span>
+            <span className="rail-label">Memory</span>
+          </a>
+          <a
+            className={`rail-item ${route.page === "settings" && route.section === "schedules" ? "active" : ""}`}
+            href="#/settings/schedules"
+            aria-current={route.page === "settings" && route.section === "schedules" ? "page" : undefined}
+            onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "schedules" }); }}
+          >
+            {railSection === "schedules" && (
+              <motion.span layout="position" layoutId="rail-active-bg" className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
+            )}
+            <span className="rail-icon-box">
+              <MorphIcon
+                iconKey={`schedules-${route.page === "settings" && route.section === "schedules" ? "active" : "idle"}`}
+                size={20}
+               
+                rotate={8}
+              >
+                <Clock className="rail-icon" size={20} weight={route.page === "settings" && route.section === "schedules" ? "fill" : "regular"} aria-hidden="true" />
+              </MorphIcon>
+            </span>
+            <span className="rail-label">Schedules</span>
+          </a>
+          <a
+            className={`rail-item ${route.page === "settings" && route.section === "key" ? "active" : ""}`}
+            href="#/settings/key"
+            aria-current={route.page === "settings" && route.section === "key" ? "page" : undefined}
+            onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "key" }); }}
+          >
+            {railSection === "key" && (
+              <motion.span layout="position" layoutId="rail-active-bg" className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
+            )}
+            <span className="rail-icon-box">
+              <MorphIcon
+                iconKey={`key-${route.page === "settings" && route.section === "key" ? "active" : "idle"}`}
+                size={20}
+               
+                rotate={8}
+              >
+                <Key className="rail-icon" size={20} weight={route.page === "settings" && route.section === "key" ? "fill" : "regular"} aria-hidden="true" />
+              </MorphIcon>
+            </span>
+            <span className="rail-label">AI key</span>
+          </a>
+          <a
+            className={`rail-item ${route.page === "settings" && route.section === "activity" ? "active" : ""}`}
+            href="#/settings/activity"
+            aria-current={route.page === "settings" && route.section === "activity" ? "page" : undefined}
+            onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "activity" }); }}
+          >
+            {railSection === "activity" && (
+              <motion.span layout="position" layoutId="rail-active-bg" className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
+            )}
+            <span className="rail-icon-box">
+              <MorphIcon
+                iconKey={`activity-${route.page === "settings" && route.section === "activity" ? "active" : "idle"}`}
+                size={20}
+               
+                rotate={8}
+              >
+                <ClockCounterClockwise className="rail-icon" size={20} weight={route.page === "settings" && route.section === "activity" ? "fill" : "regular"} aria-hidden="true" />
+              </MorphIcon>
+            </span>
+            <span className="rail-label">Activity</span>
+          </a>
+          {showInstallNav && (
+            <a
+              className={`rail-item ${route.page === "settings" && route.section === "install" ? "active" : ""}`}
+              href="#/settings/install"
+              aria-current={route.page === "settings" && route.section === "install" ? "page" : undefined}
+              onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "install" }); }}
+            >
+              {railSection === "install" && (
+                <motion.span layout="position" layoutId="rail-active-bg" className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
+              )}
+              <span className="rail-icon-box">
+                <MorphIcon
+                  iconKey={`install-${route.page === "settings" && route.section === "install" ? "active" : "idle"}`}
+                  size={20}
+                 
+                  rotate={8}
+                >
+                  <DownloadSimple className="rail-icon" size={20} weight={route.page === "settings" && route.section === "install" ? "fill" : "regular"} aria-hidden="true" />
+                </MorphIcon>
+              </span>
+              <span className="rail-label">Install</span>
+            </a>
           )}
+        </nav>
+
+        <div className="rail-bottom">
+          <a
+            className={`rail-item rail-account ${github?.user ? "" : github?.configured ? "" : "rail-local"} ${route.page === "settings" && route.section === "account" ? "active" : ""}`}
+            href="#/settings/account"
+            aria-current={route.page === "settings" && route.section === "account" ? "page" : undefined}
+            onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "account" }); }}
+          >
+            {railSection === "account" && (
+              <motion.span layout="position" layoutId="rail-active-bg" className="rail-active-bg" data-layout="position" data-layout-id="rail-active-bg" aria-hidden="true" />
+            )}
+            {github?.user ? (
+              <>
+                {avatarUrl && (
+                  <span className="account-avatar">
+                    <img src={avatarUrl} alt={`${github.user.login} GitHub avatar`} width={24} height={24} referrerPolicy="no-referrer" />
+                  </span>
+                )}
+                <span className="rail-account-label">{github.user.name || github.user.login}</span>
+              </>
+            ) : (
+              <>
+                <span className="rail-icon-box">
+                  <MorphIcon
+                    iconKey={`account-${route.page === "settings" && route.section === "account" ? "active" : "idle"}`}
+                    size={20}
+                   
+                    rotate={8}
+                  >
+                    <UserCircle className="rail-icon" size={20} weight={route.page === "settings" && route.section === "account" ? "fill" : "regular"} aria-hidden="true" />
+                  </MorphIcon>
+                </span>
+                <span className="rail-label">{github?.configured ? "Sign in" : "Account"}</span>
+              </>
+            )}
+          </a>
         </div>
       </aside>
-      <div className="main">
-      <header className="topbar">
-        <span className="topbar-brand"><span className="brand-mark" aria-hidden>✦</span> Starfall <span className="crumb-sep">/</span> <span className="crumb-page">{({talk:"Talk",activity:"Activity",memory:"Memory",schedules:"Schedules",hands:"Connectors",key:"Keys",settings:"Settings",account:"Account",login:"Log in",signup:"Create account"} as Record<string,string>)[view] || view}</span></span>
-        {phase !== "idle" && <span className="topbar-status"><motion.span className="dot on" aria-hidden animate={{ scale: [1, 1.7, 1], opacity: [1, .55, 1] }} transition={{ duration: 1.4, repeat: Infinity }} />{phaseLabel}</span>}
-      </header>
 
-      {updateReady && (
-        <div className="banner" role="status">A new version is available.
-          <button className="btn small" onClick={() => window.location.reload()}>Refresh</button>
-        </div>
-      )}
-      {!installed && !installEvent && isIos() && (
-        <div className="banner">On iPhone: tap Share, then “Add to Home Screen” to install Starfall Agent.</div>
-      )}
-
-      <motion.section className={`hero voice-home ${hasNow ? "" : "solo"}`} id="talk" data-page="talk" aria-label="Talk to Starfall Agent" {...fadeUp} transition={{ ...spring, delay: .02 }}>
-        <div className="stage">
-          <header className="call-head">
-            <Presence state={phase === "connecting" ? "working" : phase} />
-            <div className="call-who">
-              <h1>What should I do?</h1>
-              <div className="talk-state" aria-live="polite">
-                {phaseLabel
-                  ? <p className="phase-line" role="status"><span className="phase-dot" aria-hidden />{phaseLabel}{phase === "listening" ? " — speak naturally, interrupt anytime" : phase === "thinking" ? " — deciding what to do" : phase === "speaking" ? " — interrupt anytime, just speak" : ""}</p>
-                  : <p className="phase-line is-idle">{liveState === "live" ? "Gemini Live" : keyReady ? "Gemini Live ready" : "Demo mode · browser voice"}</p>}
-                {status && status !== agentText && <p className="status-line" role="status">{status}</p>}
-                {listening && <p className="stage-hint">Screen stays awake while listening.</p>}
-              </div>
-            </div>
-            <dl className="call-meta">
-              <div><dt>Hands</dt><dd>{connectedCount ? `${connectedCount} connected · ${toolCount} tools` : "None paired"}</dd></div>
-              <div><dt>Memory</dt><dd>{memRecords.length} remembered</dd></div>
-              {(usageTokens > 0 || cycles > 0 || (liveState === "live" && liveAuth)) && <div><dt>Session</dt><dd>{[liveState === "live" && liveAuth ? `auth ${liveAuth}` : "", usageTokens > 0 ? `${usageTokens.toLocaleString()} tokens` : "", cycles > 0 ? `${cycles} decision checks` : ""].filter(Boolean).join(" · ")}</dd></div>}
-            </dl>
-          </header>
-
-          <div className="props" aria-label="Voice settings">
-            <label className="prop"><span>Voice</span>
-              <select value={voice} disabled={listening || liveState === "connecting"} aria-label="Live voice" onChange={(e) => { setVoice(e.target.value); showNotice(`Voice: ${e.target.value}`); }}>{LIVE_VOICES.map((v) => <option key={v} value={v}>{v}</option>)}</select>
-            </label>
-            <div className="prop"><span>Thinking</span>
-              <div className="segmented" role="group" aria-label="Thinking level">
-                <button type="button" aria-pressed={thinking === "MINIMAL"} disabled={listening || liveState === "connecting"} onClick={() => { setThinking("MINIMAL"); showNotice("Thinking: Fast"); }}>Fast</button>
-                <button type="button" aria-pressed={thinking === "LOW"} disabled={listening || liveState === "connecting"} onClick={() => { setThinking("LOW"); showNotice("Thinking: Deep"); }}>Deep</button>
-              </div>
-            </div>
+      <div className={`app ${isSettings ? "is-settings" : ""}`}>
+        <h1 className="sr-only">Starfall Agent</h1>
+        <header className="topbar">
+          <div className="topbar-left">
+            <Button transition={gentleSpring} 
+              ref={menuBtnRef}
+              type="button"
+              variant="tertiary"
+              size="M"
+              customRadius="full"
+              customColor="var(--shade-base-content-2)"
+              className="menu-btn"
+              onClick={() => { unlockUiSounds(); setPanelOpen(true); playUiSound("panelOpen"); }}
+              aria-label="Open sidebar"
+              title="Open sidebar"
+              aria-expanded={panelOpen}
+              aria-controls="side-panel"
+            >
+              <SidebarSimple size={20} weight="regular" aria-hidden="true" />
+            </Button>
           </div>
+        </header>
 
-          <div className="captions" aria-live="polite">
-            {userText || agentText ? (<>
-              {userText && <motion.p key="u" className="caption you" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}><span>You</span>{userText}</motion.p>}
-              {agentText && <motion.p key="a" className="caption agent" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}><span>Starfall</span>{agentText}</motion.p>}
-            </>) : (<>
-              <p className="block-label">Try saying</p>
-              {["Remind me tomorrow at 7pm", "What can you do?", "Remember that I like tea"].map((x) => (
-                <button key={x} type="button" className="say-row" onClick={() => { setTyped(x); typedRef.current?.focus(); }}><Mic size={15} aria-hidden />{x}</button>
-              ))}
-            </>)}
-          </div>
-
-          <AnimatePresence>{(pending || pendingForget || pendingAsk) && (
-            <motion.div className="confirm-bar stage-confirm" role="alert" initial={{ opacity: 0, y: 14, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8, scale: .98 }} transition={spring}>
-              <span>{pending
-                ? <>Run <strong>{pending.tool.replaceAll("_", " ")}</strong> on {pending.server.name}?</>
-                : pendingForget
-                  ? <>Forget <strong>{pendingForget.label}</strong>?</>
-                  : <>{pendingAsk} — go ahead?</>}</span>
-              <span className="row">
-                <button className="btn small" onClick={() => void confirmPending()}>Yes, go ahead</button>
-                <button className="btn ghost small" onClick={cancelPending}>Cancel</button>
-              </span>
-            </motion.div>
-          )}</AnimatePresence>
-
-          <div className="stage-foot">
-            <div className="type-fallback">
-              <input ref={typedRef} type="text" value={typed} placeholder="Type what you need"
-                onChange={(e) => setTyped(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") sendTyped(); }}
-                aria-label="Type what you need" />
-              {typed.trim() && <motion.button {...tap} className="send-text" onClick={sendTyped}>Send</motion.button>}
-              <motion.button {...tap} className="talk-btn" aria-pressed={listening} aria-label={listening ? "Stop listening" : "Tap to talk"} onClick={listening || liveState === "connecting" ? stopTalking : startTalking}>{listening ? <><Square size={14} /> Stop</> : liveState === "connecting" ? "Connecting…" : <><Mic size={16} /> Talk</>}</motion.button>
-            </div>
-          </div>
-        </div>
-
-        {hasNow && (
-        <aside className="now-panel" aria-label="Now">
-          {nextSchedule && (
-            <button className="now-row" onClick={() => go("schedules")}>
-              <CalendarClock size={18} className="now-icon" aria-hidden />
-              <span className="now-text"><strong>{describeSchedule(nextSchedule)}</strong><small>Next reminder</small></span>
-            </button>
-          )}
-          {memRecords.length > 0 && (
-            <button className="now-row" onClick={() => go("memory")}>
-              <Brain size={18} className="now-icon" aria-hidden />
-              <span className="now-text"><strong>{memRecords.length} remembered</strong><small>Memory stays on this device</small></span>
-            </button>
-          )}
-          {latestFeed && (
-            <button className="now-row" onClick={() => go("activity")}>
-              <History size={18} className="now-icon" aria-hidden />
-              <span className="now-text"><strong className="now-latest">{latestFeed.text}</strong><small>{latestFeed.label} · {latestFeed.at}</small></span>
-            </button>
-          )}
-        </aside>
-        )}
-      </motion.section>
-
-      <motion.div key={`grid-${view}`} className="grid" {...fadeUp} transition={spring}>
-        <div className="stack">
-          <section className="card" id="key" data-page="key" aria-label="Your free key">
-            <h2 tabIndex={-1}>Keys</h2>
-            <p className="sub">One free Gemini key powers voice and decisions. It stays encrypted on this device.</p>
-            {keyReady ? (
-              <>
-                <p className="status">Key saved · <span className="ok">{keyMask}</span></p>
-                <div className="row" style={{ marginTop: 8 }}>
-                  <button className="btn ghost small danger" onClick={() => armOrRun("remove-key", "remove your key", () => { void removeKey(); showNotice("Key removed. Demo mode is on."); })}>{confirmAction === "remove-key" ? "Tap again to remove" : "Remove key"}</button>
-                </div>
-              </>
-            ) : (<>
-              <label className="field-label" htmlFor="gemini-key">Gemini API key</label>
-              <div className="row">
-                <input id="gemini-key" type="password" value={keyInput} placeholder="Paste your Gemini key…"
-                  onChange={(e) => setKeyInput(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter") void saveKey(); }}
-                  aria-label="Gemini API key" autoComplete="off" />
-                <button className="btn" disabled={keyBusy || !keyInput.trim()} onClick={() => void saveKey()}>{keyBusy ? "Checking…" : "Save key"}</button>
-              </div></>
-            )}
-            {keyMsg && <p className="mono" style={{ marginTop: 8 }} role="status">{keyMsg}</p>}
-            <details className="section-details"><summary>Privacy and free tier</summary>
-              <p>Your key is encrypted on this device and sent only to Google. A short-lived token is tried first so the key stays out of the voice connection address. No key? Demo mode still works.</p>
-              <p>Free key: $0, but Google may use free-tier data to improve its products. Paid key: Google does not. Get one free at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">aistudio.google.com/apikey</a>.</p>
-              <p>Honest status: no live session has run in this build yet. Your first talk with your key is the real test, and errors will say so plainly.</p>
-            </details>
-          </section>
-
-
-          <section className="card" id="memory" data-page="memory" aria-label="Memory">
-            <h2 tabIndex={-1}>Memory</h2>
-            <p className="sub">On this device.</p>
-            {!memory ? <p className="mono">Loading memory…</p> : (
-              <>
-                <div className="settings-list mem-switches">
-                  <div className="setting-row">
-                    <div><h3>Memory</h3><p>{memory.settings.enabled ? `${visibleRecords(memory.records).length} ${visibleRecords(memory.records).length === 1 ? "thing" : "things"} remembered${memory.settings.pendingSync ? " · cloud sync pending" : ""}.` : "Starfall is not remembering anything new."}</p></div>
-                    <button className="switch" role="switch" aria-checked={memory.settings.enabled} aria-label={`Memory ${memory.settings.enabled ? "on" : "off"}`}
-                      onClick={() => void saveMemorySettings({ ...memory.settings, enabled: !memory.settings.enabled }).then(touchMemory)}>
-                      <span className="switch-track"><span className="switch-dot" /></span>{memory.settings.enabled ? "On" : "Off"}
-                    </button>
-                  </div>
-                  <div className="setting-row">
-                    <div><h3>Auto-remember</h3><p>Save durable facts from what you say, without asking each time.</p></div>
-                    <button className="switch" role="switch" aria-checked={memory.settings.autoSave} aria-label={`Auto-remember ${memory.settings.autoSave ? "on" : "off"}`}
-                      onClick={() => void saveMemorySettings({ ...memory.settings, autoSave: !memory.settings.autoSave }).then(touchMemory)}>
-                      <span className="switch-track"><span className="switch-dot" /></span>{memory.settings.autoSave ? "On" : "Off"}
-                    </button>
-                  </div>
-                </div>
-                <details className="section-details"><summary>What is never saved</summary><p>Secrets are never saved: no keys, codes or passwords. Transcripts are not stored, only durable facts you can edit or forget below.</p></details>
-                {lastSavedId && visibleRecords(memory.records).some((r) => r.id === lastSavedId) && (
-                  <div className="row" style={{ marginTop: 8 }}>
-                    <span className="pill">just remembered</span>
-                    <button className="btn ghost small" onClick={() => {
-                      void deleteMemory(lastSavedId).then(touchMemory);
-                      setLastSavedId(null);
-                    }}>Undo</button>
-                  </div>
-                )}
-                <label className="field-label" htmlFor="new-memory">Add something to remember</label>
-                <div className="row">
-                  <input id="new-memory" type="text" value={newMemText} placeholder="e.g. I like short answers"
-                    aria-label="New memory"
-                    onChange={(e) => setNewMemText(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && newMemText.trim()) {
-                        void saveFact(newMemKind, newMemText).then(() => setNewMemText(""));
-                      }
-                    }} />
-                  <button className="btn" disabled={!newMemText.trim()} onClick={() => {
-                    if (newMemText.trim()) void saveFact(newMemKind, newMemText).then(() => { setNewMemText(""); showNotice("Remembered."); });
-                  }}>Remember</button>
-                </div>
-                <div className="row mem-kind-row">
-                  <span className="src">Kind</span>
-                  <select value={newMemKind} aria-label="Memory kind"
-                    onChange={(e) => setNewMemKind(e.target.value as MemoryKind)}>
-                    {MEMORY_KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
-                  </select>
-                </div>
-                <div className="mem-list">
-                  {visibleRecords(memory.records).map((r) => (
-                    <div className="mem-row" key={r.id}>
-                      <p className="mem-meta">{MEMORY_KINDS.find((k) => k.id === r.kind)?.label ?? r.kind} · {r.source === "you said" ? "You told Starfall" : r.source === "starfall" ? "Starfall noticed" : r.source === "imported" ? "Imported" : "Synced"}</p>
-                      {editMemId === r.id ? (
-                        <div className="row" style={{ marginTop: 6 }}>
-                          <input type="text" value={editMemText} aria-label="Edit memory"
-                            onChange={(e) => setEditMemText(e.target.value)} />
-                          <button className="btn small" onClick={() => {
-                            void updateMemory(r.id, editMemText).then(touchMemory);
-                            setEditMemId(null);
-                          }}>Save</button>
-                          <button className="btn ghost small" onClick={() => setEditMemId(null)}>Cancel</button>
+        <main
+          className={`main-stage ${isSettings ? "is-settings" : hasThread ? "has-thread" : "is-empty"}`}
+        >
+          {!isSettings ? (
+          <motion.div layout="position" className={`stage-canvas ${hasThread ? "has-thread" : "is-empty"}`}>
+            <motion.section layout="position" className={`thread-area ${hasThread ? "has-thread" : "is-empty"}`} aria-label="Conversation">
+              {!hasThread ? (
+                <HomeGreeting user={{ name: preferredName.trim() || github?.user?.name || cachedGreeting?.firstName, login: github?.user?.login }} />
+              ) : (
+                <motion.div layout="position" className="thread" role="log" aria-live="polite">
+                  {messages.map((m) => (
+                    <motion.div layout="position" key={m.id} className={`msg ${m.role}`} initial={reducedMotion ? false : { scale: 0.98, y: 8 }} animate={{ scale: 1, y: 0, transition: appearTransition }} exit={{ scale: 0.98, y: 8, transition: departTransition }}>
+                      {m.attachments && m.attachments.length > 0 && (
+                        <div className="msg-attachments">
+                          {m.attachments.map((a, idx) => (
+                            <div key={`${m.id}-att-${idx}`} className="msg-attach-chip">
+                              {a.kind === "image" && a.previewUrl ? (
+                                <img className="msg-attach-thumb" src={a.previewUrl} alt={a.name} />
+                              ) : (
+                                <span className="attach-icon" aria-hidden="true">
+                                  {renderAttachmentIcon(a.kind, a.name)}
+                                </span>
+                              )}
+                              <span className="attach-meta">
+                                <span className="attach-name" title={a.name}>{a.name}</span>
+                                <span className="attach-size">
+                                  {formatFileSize(a.size)}{a.note ? ` · ${a.note}` : ""}
+                                </span>
+                              </span>
+                            </div>
+                          ))}
                         </div>
-                      ) : (
-                        <>
-                          <p className="mem-text">{r.text}</p>
-                          <div className="row">
-                            <button className="btn ghost small" onClick={() => { setEditMemId(r.id); setEditMemText(r.text); }}>Edit</button>
-                            <button className="btn ghost small danger" onClick={() => armOrRun(`forget-${r.id}`, "forget this memory", () => { void deleteMemory(r.id).then(touchMemory); showNotice("Forgotten."); })}>{confirmAction === `forget-${r.id}` ? "Tap again to forget" : "Forget"}</button>
-                          </div>
-                        </>
                       )}
-                    </div>
+                      {m.text && <div className="msg-text">{m.text}</div>}
+                      {m.role === "assistant" && m.text && (
+                        <div className="msg-actions">
+                          <Button transition={gentleSpring} 
+                            type="button"
+                            variant="tertiary"
+                            size="M"
+                            customRadius="full"
+                            customColor={copiedMsgId === m.id ? "var(--shade-success-content-1)" : "var(--shade-base-content-2)"}
+                            className="msg-action-btn"
+                            onClick={() => void copyAssistantMessage(m.id, m.text)}
+                            aria-label={copiedMsgId === m.id ? "Copied" : "Copy"}
+                            title={copiedMsgId === m.id ? "Copied" : "Copy"}
+                          >
+                            <MorphIcon iconKey={copiedMsgId === m.id ? "check" : "copy"} size={16}>
+                              {copiedMsgId === m.id
+                                ? <Check size={16} weight="regular" aria-hidden="true" />
+                                : <Copy size={16} weight="regular" aria-hidden="true" />}
+                            </MorphIcon>
+                          </Button>
+                          <span className="sr-only" role="status" aria-live="polite">
+                            {copiedMsgId === m.id ? "Copied." : ""}
+                          </span>
+                        </div>
+                      )}
+                    </motion.div>
                   ))}
-                  {visibleRecords(memory.records).length === 0 && (
-                    <div className="empty-state mem-empty"><Brain size={22} aria-hidden /><strong>Nothing remembered yet</strong><span>Say “remember that…” while talking, or add one above.</span></div>
+                  {userText.trim() && (
+                    <motion.div layout="position" className="msg user streaming">{userText}</motion.div>
                   )}
-                </div>
-                <details className="section-details"><summary>Sync across devices</summary><h3 className="subhead">GitHub sign-in</h3>
-                <p className="sub">
-                  {github?.user
-                    ? `Signed in as ${github.user.login}. Memory and schedules follow this GitHub account. The sync code below is still the key that can read them.`
-                    : github?.configured
-                      ? "Sign in with GitHub so memory and schedules follow you across devices. The sync code stays the key that can read them."
-                      : "GitHub sign-in needs a one-time setup: create a GitHub OAuth App (callback /api/auth/callback) and add GITHUB_CLIENT_ID + GITHUB_CLIENT_SECRET in Vercel. Until then, the sync code below works on its own."}
-                </p>
-                <div className="row">
-                  {github?.user ? (
-                    <button className="btn ghost small" onClick={() => void fetch("/api/auth/logout", { method: "POST" }).then(() => setGithub({ configured: true, user: null }))}>Sign out</button>
-                  ) : github?.configured ? (
-                    <a className="btn small" href="/api/auth/github">Sign in with GitHub</a>
-                  ) : null}
-                </div>
-                <h3 className="subhead">Cloud memory (your Vercel)</h3>
-                <p className="sub">
-                  One sync code joins your devices. Generate it here, keep it safe,
-                  paste it on your other device. The code never leaves your devices;
-                  Vercel stores only encrypted memory.
-                </p>
-                <div className="row">
-                  <input type="password" value={syncCodeInput} placeholder="Paste sync code from another device…"
-                    aria-label="Sync code" autoComplete="off"
-                    onChange={(e) => setSyncCodeInput(e.target.value)} />
-                </div>
-                <div className="row" style={{ marginTop: 8 }}>
-                  <button className="btn small" disabled={syncBusy} onClick={() => {
-                    const code = generateSyncCode();
-                    setSyncCodeInput(code);
-                    setSyncMsg(`Your sync code: ${code} — save it somewhere safe, then tap Sync now.`);
-                  }}>Generate sync code</button>
-                  <button className="btn small" disabled={syncBusy} onClick={() => void doCloudSync()}>
-                    {syncBusy ? "Syncing…" : hasSyncCode && !syncCodeInput ? "Sync now" : "Join + sync"}
-                  </button>
-                  {hasSyncCode && (
-                    <button className="btn ghost small" disabled={syncBusy} onClick={() => {
-                      void (async () => {
-                        const secret = await loadSyncSecret();
-                        if (secret) await deleteCloudMemory(secret, { github: Boolean(github?.user) }).catch(() => {});
-                        await removeSyncSecret();
-                        setHasSyncCode(false);
-                        const cur = memoryRef.current;
-                        if (cur) applyMemory(await saveMemorySettings({ ...cur.settings, cloudEnabled: false, pendingSync: false }));
-                        setSyncMsg("Cloud copy deleted and this device unpaired. Local memory stays.");
-                      })();
-                    }}>Forget cloud copy</button>
+                  {agentText.trim() && (
+                    <motion.div layout="position" className="msg assistant streaming">{agentText}</motion.div>
                   )}
-                </div>
-                {memory.settings.lastSyncAt && (
-                  <p className="mono" style={{ marginTop: 6 }}>
-                    Last cloud sync: {new Date(memory.settings.lastSyncAt).toLocaleString()}
-                  </p>
-                )}
-                </details><details className="section-details"><summary>Backup and MCP memory</summary>
-                <div className="row">
-                  <button className="btn ghost small" onClick={exportMemoryFile}>Export memory file</button>
-                  <label className="btn ghost small" style={{ display: "inline-flex", alignItems: "center" }}>
-                    Import memory file
-                    <input type="file" accept="application/json,.json" style={{ display: "none" }}
-                      aria-label="Import memory file"
-                      onChange={(e) => { const f = e.target.files?.[0]; if (f) void importMemoryFile(f); e.target.value = ""; }} />
-                  </label>
-                </div>
-                <div className="row" style={{ marginTop: 8 }}>
-                  <select value={memory.settings.syncServerId} aria-label="MCP memory server"
-                    onChange={(e) => void saveMemorySettings({ ...memory.settings, syncServerId: e.target.value }).then(touchMemory)}>
-                    <option value="">No MCP memory server</option>
-                    {servers.filter((x) => hasMemoryTools(x)).map((x) => (
-                      <option key={x.id} value={x.id}>{x.name}</option>
-                    ))}
-                  </select>
-                  <button className={`btn small ${memory.settings.syncRead ? "" : "ghost"}`} aria-pressed={memory.settings.syncRead}
-                    onClick={() => void saveMemorySettings({ ...memory.settings, syncRead: !memory.settings.syncRead }).then(touchMemory)}>MCP read {memory.settings.syncRead ? "on" : "off"}</button>
-                  <button className={`btn small ${memory.settings.syncWrite ? "" : "ghost"}`} aria-pressed={memory.settings.syncWrite}
-                    onClick={() => void saveMemorySettings({ ...memory.settings, syncWrite: !memory.settings.syncWrite }).then(touchMemory)}>MCP write {memory.settings.syncWrite ? "on" : "off"}</button>
-                </div>
-                <div className="row" style={{ marginTop: 8 }}>
-                  <button className="btn ghost small" disabled={syncBusy || !memory.settings.syncServerId} onClick={() => void syncMcpMemory("pull")}>Pull from MCP</button>
-                  <button className="btn ghost small" disabled={syncBusy || !memory.settings.syncServerId} onClick={() => void syncMcpMemory("push")}>Push to MCP</button>
-                </div>
-                {syncMsg && <p className="mono" style={{ marginTop: 8 }} role="status">{syncMsg}</p>}
-                </details>
-                <div className="row" style={{ marginTop: 12 }}>
-                  {!confirmForgetAll
-                    ? <button className="btn ghost small" onClick={() => setConfirmForgetAll(true)}>Forget everything</button>
-                    : (<>
-                        <span className="pill">forget all memories everywhere?</span>
-                        <button className="btn small" onClick={() => {
-                          void forgetEverything().then(touchMemory);
-                          setConfirmForgetAll(false);
-                          log("Forgot everything. The forget syncs to cloud too.", "memory");
-                        }}>Yes, forget all</button>
-                        <button className="btn ghost small" onClick={() => setConfirmForgetAll(false)}>Keep my memory</button>
-                      </>)}
-                </div>
-              </>
-            )}
-          </section>
-        </div>
+                </motion.div>
+              )}
 
-        <div className="stack">
-
-          <section className="card" id="schedules" data-page="schedules" aria-label="Schedules">
-            <h2 tabIndex={-1}>Schedules</h2>
-            <p className="sub">Reminders and routines.</p>
-            {!memory ? <p className="mono">Loading schedules…</p> : (
-              <>
-                {/* Human order: make one first, see yours, settings last. */}
-                <div className="create-schedule">
-                  <label className="field-label" htmlFor="new-schedule">New reminder</label>
+              {pending && (
+                <motion.div layout="position" className="confirm-bar" role="alert" initial={reducedMotion ? false : { scale: 0.96, y: 8 }} animate={{ scale: 1, y: 0, transition: appearTransition }} exit={{ scale: 0.96, y: 8, transition: departTransition }}>
+                  <span>Allow <strong>{pending.tool.replaceAll("_", " ")}</strong> on {pending.server.name}?</span>
                   <div className="row">
-                    <input ref={schedInputRef} id="new-schedule" type="text" value={schedWords} placeholder="Tomorrow 7pm, remind me…"
-                      aria-label="New reminder in plain words"
-                      onChange={(e) => setSchedWords(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === "Enter") submitScheduleWords(); }} />
-                    <button className="btn" disabled={!schedWords.trim()} onClick={submitScheduleWords}>Add</button>
+                    <Button transition={gentleSpring}  variant="primary" size="M" customRadius={shadeTokens.Radius.XL - shadeTokens.Space.M} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => void confirmPending()}>Allow</Button>
+                    <Button transition={gentleSpring}  variant="outline" size="M" customRadius={shadeTokens.Radius.XL - shadeTokens.Space.M} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={cancelPending}>Cancel</Button>
                   </div>
-                  <div className="example-chips" aria-label="Examples">
-                    {scheduleExamples.map((example) => (
-                      <button key={example} type="button" className="example-chip"
-                        onClick={() => { setSchedWords(example); schedInputRef.current?.focus(); }}>
-                        {example}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                </motion.div>
+              )}
+              <div ref={threadEndRef} />
+            </motion.section>
 
-                {pendingSchedRun && (
-                  <div className="confirm-bar" role="alert" style={{ marginTop: 16 }}>
-                    <span>Run now: <strong>{pendingSchedRun.actionText}</strong>?</span>
-                    <span className="row">
-                      <button className="btn small" onClick={() => {
-                        const run = pendingSchedRun;
-                        setPendingSchedRun(null);
-                        void runScheduleRef.current(run, true);
-                      }}>Yes, go ahead</button>
-                      <button className="btn ghost small" onClick={() => setPendingSchedRun(null)}>Not now</button>
+            <motion.div layout="position" className="composer-wrap">
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept={FILE_ACCEPT}
+                style={{ display: "none" }}
+                aria-hidden="true"
+                tabIndex={-1}
+                onChange={(e) => onPickFiles(e.target.files)}
+              />
+              {attachments.length > 0 && (
+                <motion.div layout="position" ref={attachStripRef} className="attach-strip" role="list" aria-label="Attached files">
+                  {attachments.map((a) => (
+                    <motion.div layout="position" key={a.id} className="attach-chip" role="listitem" data-layout="position">
+                      {a.kind === "image" && a.previewUrl ? (
+                        <img className="attach-thumb" src={a.previewUrl} alt="" />
+                      ) : (
+                        <span className="attach-icon" aria-hidden="true">
+                          {renderAttachmentIcon(a.kind, a.name)}
+                        </span>
+                      )}
+                      <span className="attach-meta">
+                        <span className="attach-name" title={a.name}>{a.name}</span>
+                        <span className="attach-size">{formatFileSize(a.size)}</span>
+                      </span>
+                      <Button transition={gentleSpring} 
+                        type="button"
+                        variant="tertiary"
+                        size="S"
+                        customRadius="full"
+                        customColor="var(--shade-base-content-2)"
+                        className="attach-remove"
+                        onClick={() => removeAttachment(a.id)}
+                        aria-label={`Remove ${a.name}`}
+                        title={`Remove ${a.name}`}
+                      >
+                        <X size={14} weight="regular" aria-hidden="true" />
+                      </Button>
+                    </motion.div>
+                  ))}
+                </motion.div>
+              )}
+              <motion.div layout="position" className="composer">
+                <div className="composer-add-slot">
+                  <Button transition={gentleSpring} 
+                    type="button"
+                    variant="tertiary"
+                    size="M"
+                    customRadius="full"
+                    customColor="var(--shade-base-content-2)"
+                    className="composer-add"
+                    onClick={() => fileInputRef.current?.click()}
+                    aria-label="Add files"
+                    title="Add files"
+                  >
+                    <motion.span
+                      aria-hidden="true"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        width: 20,
+                        height: 20,
+                        flex: "none",
+                        pointerEvents: "none",
+                      }}
+                      animate={reducedMotion ? { rotate: 0, scale: 1 } : { rotate: attachments.length * 90, scale: attachments.length > 0 ? 1.06 : 1 }}
+                      transition={reducedMotion ? { duration: 0 } : gentleSpring}
+                    >
+                      <Plus size={20} weight="regular" aria-hidden="true" />
+                    </motion.span>
+                  </Button>
+                </div>
+                <div className={`composer-input-wrap ${composerOverflow ? "has-scroll-fade" : ""}`}>
+                  <textarea
+                    ref={composerRef}
+                    rows={1}
+                    value={typed}
+                    placeholder="Speak or type…"
+                    onChange={(e) => setTyped(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        sendTyped();
+                      }
+                    }}
+                    aria-label="Speak or type"
+                  />
+                </div>
+                <div className="composer-action-slot">
+                  {!activeWorking && typed.trim() && (
+                    <Button transition={gentleSpring}  type="button" variant="tertiary" size="M" customRadius="full" customColor="var(--shade-base-content-2)" className="composer-btn-mic" onClick={startTalking} aria-label="Talk" title="Talk">
+                      <Microphone size={18} weight="fill" aria-hidden="true" />
+                    </Button>
+                  )}
+                  <MagneticGlowButton
+                    type="button"
+                    className="composer-btn"
+                    onClick={activeWorking ? stopActive : typed.trim() ? sendTyped : startTalking}
+                    aria-label={activeWorking ? "Stop" : typed.trim() ? "Send" : "Talk"}
+                    title={activeWorking ? "Stop" : typed.trim() ? "Send" : "Talk"}
+                  >
+                    <MorphIcon iconKey={activeWorking ? "stop" : typed.trim() ? "send" : "mic"} size={20}>
+                      {activeWorking
+                        ? <Stop size={20} weight="fill" aria-hidden="true" />
+                        : typed.trim()
+                          ? <ArrowUp size={20} weight="regular" aria-hidden="true" />
+                          : <Microphone size={20} weight="fill" aria-hidden="true" />}
+                    </MorphIcon>
+                  </MagneticGlowButton>
+                </div>
+              </motion.div>
+            </motion.div>
+          </motion.div>
+          ) : (
+          <Suspense fallback={null}>
+          <SettingsView
+            initialDetail={route.section}
+            themeMode={themeMode}
+            resolvedTheme={resolvedTheme}
+            onChangeThemeMode={setThemeMode}
+            onCloseSettings={() => navigate({ page: "main" })}
+            onSelectDetail={(next) => navigate({ page: "settings", section: next })}
+            onUpsyConnectionChange={handleUpsyConnectionChange}
+            onTestUpsy={async () => {
+              const upsy = await ensureUpsyServer();
+              return upsy ? testMcp(upsy) : false;
+            }}
+            onNotify={notifyFromSettings}
+            upsyConnected={upsyConnected}
+            upsyServerStatus={servers.find((x) => x.id === "upsy-mcp")?.status}
+            summaries={{
+              connectors: connectedCount ? `${connectedCount} connected` : "None",
+              memory: memory?.settings.enabled ? `${savedMemoryCount} saved` : "Off",
+              schedules: !memory
+                ? "0 active"
+                : memory.settings.schedulesPaused
+                  ? "Paused"
+                  : `${activeScheduleCount} active`,
+              key: keyReady ? "Saved" : "Not set",
+              account: github?.user
+                ? (github.user.name || github.user.login)
+                : github?.configured
+                  ? "Signed out"
+                  : "This device",
+              activity: `${activityItems.length} recent`,
+              showInstall: showInstallNav,
+            }}
+            renderSectionContent={(section) => {
+              const btnRadius = shadeTokens.Radius.L;
+              const isBuilderPreset = (_s: McpServerConfig) => false;
+              const upsyServer = servers.find((s) => s.id === "upsy-mcp");
+              const upsyStatusLabel = upsyDisplayStatus(upsyConnected, upsyServer?.status);
+              const upsyStatusTone = upsyStatusLabel === "Connected"
+                ? "is-connected"
+                : upsyStatusLabel === "Connecting…"
+                  ? "is-connecting"
+                  : upsyStatusLabel === "Can't reach"
+                    ? "is-error"
+                    : "";
+              // Upsy has its canonical row/detail above; do not render a second
+              // upsy-mcp row whose pill can disagree with it.
+              const startConnectVercel = () => {
+                if (!github?.deployOwn) return;
+                try { localStorage.setItem(STORAGE_KEYS.connectVercelStarted, "1"); } catch { /* private mode */ }
+                setConnectStarted(true);
+                window.open(github.deployOwn, "_blank", "noopener,noreferrer");
+              };
+              const connectVercelButton = (
+                <Button transition={gentleSpring}
+                  type="button"
+                  variant="primary"
+                  size="M"
+                  customRadius={btnRadius}
+                  className="btn-tap"
+                  style={{ width: "100%", ...BTN_M_STYLE }}
+                  onClick={startConnectVercel}
+                >
+                  {connectStarted ? "Open Vercel again" : "Connect Vercel"}
+                </Button>
+              );
+              const cloudSetupCard = (
+                <section className="settings-card" aria-label="Your Starfall cloud">
+                  <div className="settings-card-head">
+                    <h3 className="settings-card-title">Your Starfall cloud</h3>
+                    <span className="settings-status-pill" role="status">
+                      {connectStarted ? "Almost done" : "Free"}
                     </span>
                   </div>
-                )}
-
-                {memory.schedules.filter((x) => !x.deleted).length === 0 ? (
-                  <div className="empty-state sched-empty">
-                    <CalendarClock size={22} aria-hidden />
-                    <strong>No reminders yet</strong>
-                    <span>Add one above, or just tell Starfall by voice.</span>
-                  </div>
-                ) : (
-                  <div className="sched-list">
-                    {[...memory.schedules].filter((x) => !x.deleted)
-                      .sort((a, b) => (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity))
-                      .map((schedule) => {
-                        const when = describeSchedule(schedule).split(" — ")[0];
-                        const action = schedule.actionText.charAt(0).toUpperCase() + schedule.actionText.slice(1);
-                        return (
-                          <div className="sched-row" key={schedule.id}>
-                            <div className="sched-when">
-                              <strong>{when}</strong>
-                              {!schedule.enabled && <span className="pill">Paused</span>}
-                              {schedule.cloud && <span className="pill">24/7</span>}
-                            </div>
-                            <p className="sched-action">{action}</p>
-                            {(schedule.recurrence !== "once" || schedule.kind === "event" || schedule.lastRunAt) && (
-                            <p className="sched-next">
-                              {schedule.kind === "time" && schedule.nextRunAt && schedule.recurrence !== "once"
-                                ? `Next ${new Date(schedule.nextRunAt).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`
-                                : schedule.kind === "event"
-                                  ? `Checks every ${schedule.pollMinutes} min while Starfall is open`
-                                  : "No next run"}
-                              {schedule.lastRunAt ? `${schedule.recurrence !== "once" || schedule.kind === "event" ? " · " : ""}last ran ${new Date(schedule.lastRunAt).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : ""}
-                            </p>
-                            )}
-                            <div className="row sched-actions">
-                              <button className="btn ghost small" onClick={() => void runScheduleRef.current(schedule)}>Run now</button>
-                              <button className="btn ghost small" onClick={() => void upsertSchedule({
-                                ...schedule, enabled: !schedule.enabled, updatedAt: Date.now(),
-                                nextRunAt: !schedule.enabled ? computeNextRun({ ...schedule, enabled: true }) : schedule.nextRunAt,
-                              })}>{schedule.enabled ? "Pause" : "Resume"}</button>
-                              <button className="btn ghost small" onClick={() => void upsertSchedule({
-                                ...schedule, nextRunAt: Date.now() + 30 * 60_000, updatedAt: Date.now(),
-                              })}>Snooze 30 min</button>
-                              <button className="btn ghost small danger" onClick={() => armOrRun(`del-sched-${schedule.id}`, "delete this schedule", () => { void upsertSchedule({ ...schedule, deleted: true, enabled: false, updatedAt: Date.now() }); showNotice("Schedule deleted."); })}>{confirmAction === `del-sched-${schedule.id}` ? "Tap again to delete" : "Delete"}</button>
-                            </div>
-                            <div className="row sched-toggles">
-                              <button className="quiet-toggle" aria-pressed={schedule.trusted}
-                                onClick={() => void upsertSchedule({ ...schedule, trusted: !schedule.trusted, updatedAt: Date.now() })}>
-                                Trusted routine {schedule.trusted ? "on" : "off"}
-                              </button>
-                              <span aria-hidden>·</span>
-                              <button className="quiet-toggle" aria-pressed={Boolean(schedule.cloud)}
-                                onClick={() => void upsertSchedule({ ...schedule, cloud: !schedule.cloud, updatedAt: Date.now() })}>
-                                24/7 cloud {schedule.cloud ? "on" : "off"}
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                  </div>
-                )}
-
-                {/* Quiet secondary: pause, notifications, cloud, events. */}
-                <h3 className="quiet-head">Settings</h3>
-                <div className="settings-list">
-                  <div className="setting-row">
-                    <div><h3>Pause everything</h3><p>{memory.settings.schedulesPaused ? "All schedules are paused right now." : "Stop every reminder and routine for a while."}</p></div>
-                    <button className={`btn small ${memory.settings.schedulesPaused ? "" : "ghost"}`}
-                      aria-pressed={memory.settings.schedulesPaused}
-                      onClick={() => void saveMemorySettings({ ...memory.settings, schedulesPaused: !memory.settings.schedulesPaused }).then(touchMemory)}>
-                      {memory.settings.schedulesPaused ? "Resume all" : "Pause all"}
-                    </button>
-                  </div>
-                  <div className="setting-row">
-                    <div><h3>Notifications</h3><p>Get reminded even when Starfall is in the background.</p></div>
-                    <button className="btn ghost small" onClick={() => {
-                      if ("Notification" in window) void Notification.requestPermission();
-                    }}>Allow</button>
-                  </div>
-                </div>
-                <details className="section-details"><summary>Run while the app is closed (24/7 cloud)</summary>
-                  <div className="row" style={{ marginTop: 8 }}>
-                    <button className={`btn small ${memory.settings.cloud24 ? "" : "ghost"}`}
-                      aria-pressed={memory.settings.cloud24} disabled={cloud24Busy}
-                      onClick={() => void uploadAutomation(!memory.settings.cloud24)}>
-                      24/7 cloud automation {memory.settings.cloud24 ? "on" : "off"}
-                    </button>
-                    <button className={`btn small ${memory.settings.cloudKeyVault ? "" : "ghost"}`}
-                      aria-pressed={memory.settings.cloudKeyVault}
-                      onClick={() => void saveMemorySettings({
-                        ...memory.settings, cloudKeyVault: !memory.settings.cloudKeyVault,
-                      }).then(touchMemory)}>
-                      Cloud key vault for Decision 2 {memory.settings.cloudKeyVault ? "on" : "off"}
-                    </button>
-                  </div>
-                  <p className="mono" style={{ marginTop: 6 }}>
-                    Cloud key vault: your free Gemini key, encrypted in your Vercel
-                    cloud, lets Decision 2 decide server-side at 3am. Off = safe
-                    actions only in cloud. Mark each schedule “24/7 cloud” above.
+                  <p className="settings-card-helper">
+                    {connectStarted
+                      ? "Open your new Starfall from Vercel and sign in. That's it."
+                      : "Computer, memory and 24/7 jobs — free on your Vercel. Nothing to copy."}
                   </p>
-                  {cloud24Msg && <p className="mono" style={{ marginTop: 6 }} role="status">{cloud24Msg}</p>}
-                  <p>With 24/7 on, cloud schedules run every ~5 minutes even when this app or phone is closed, with a push notification. Risky steps push a confirm, never run silently. Quiet hours 9:30 PM to 6:30 AM hold reminders.</p>
-                </details>
-                <details className="section-details"><summary>When something happens (event schedules)</summary>
-                  <p className="sub">
-                    Pick a paired read tool — new mail, a notification, a calendar check.
-                    Starfall polls gently while open, Decision 2 checks if it truly
-                    matches, then acts. Risky actions still ask your voice.
-                  </p>
-                  <div className="row">
-                    <select value={eventServerId} aria-label="Event server"
-                      onChange={(e) => { setEventServerId(e.target.value); setEventTool(""); }}>
-                      <option value="">Choose paired hand…</option>
-                      {servers.filter((x) => x.status === "connected").map((x) => (
-                        <option key={x.id} value={x.id}>{x.name}</option>
-                      ))}
-                    </select>
-                    <select value={eventTool} aria-label="Event tool"
-                      onChange={(e) => setEventTool(e.target.value)}>
-                      <option value="">Choose read tool…</option>
-                      {(servers.find((x) => x.id === eventServerId)?.tools ?? [])
-                        .filter((t) => classifyTool(t.name, t.annotations).readOnly && t.allowed)
-                        .map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
-                    </select>
-                  </div>
-                  <div className="row" style={{ marginTop: 6 }}>
-                    <input type="text" value={eventCondition} placeholder="When… new mail from my bank"
-                      aria-label="Event condition" onChange={(e) => setEventCondition(e.target.value)} />
-                  </div>
-                  <div className="row" style={{ marginTop: 6 }}>
-                    <input type="text" value={eventAction} placeholder="Then… remind me to check it"
-                      aria-label="Event action" onChange={(e) => setEventAction(e.target.value)} />
-                    <button className="btn small" disabled={!eventServerId || !eventTool || !eventCondition.trim() || !eventAction.trim()} onClick={() => {
-                      if (!eventServerId || !eventTool || !eventCondition.trim() || !eventAction.trim()) {
-                        log("Event schedule needs a hand, a read tool, a when, and a then.", "schedule");
-                        return;
-                      }
-                      void upsertSchedule(makeEventSchedule({
-                        title: eventAction.trim(), actionText: eventAction.trim(),
-                        serverId: eventServerId, tool: eventTool,
-                        condition: eventCondition.trim(), pollMinutes: 15,
-                      })).then(() => {
-                        log(`Event schedule set: when ${eventCondition.trim()} — ${eventAction.trim()}`, "schedule");
-                        setEventCondition(""); setEventAction("");
-                      });
-                    }}>Set event schedule</button>
-                  </div>
-                  <p>Timezone follows this device. Send, delete and pay schedules ask every run unless marked Trusted routine.</p>
-                </details>
-              </>
-            )}
-          </section>
-          <section className="card" id="hands" data-page="hands" aria-label="Connectors">
-            <h2 tabIndex={-1}>Connectors</h2>
-            <p className="sub">Phone, computer and apps Starfall can use.</p>
-            <div className="connector-list">
-            {servers.map((server) => {
-              const open = openServerId === server.id;
-              const status = server.paused ? "Paused" : server.status === "connected" ? "Connected" : server.status === "connecting" ? "Connecting…" : server.status === "not-tested" ? "Not paired" : "Unreachable";
-              const allowedTools = server.tools.filter((t) => t.allowed).length;
-              return (
-              <div className={`connector ${open ? "open" : ""}`} key={server.id}>
-                <button className="connector-head" aria-expanded={open}
-                  onClick={() => setOpenServerId(open ? null : server.id)}>
-                  <span className={`status-dot ${server.status === "connected" && !server.paused ? "on" : ""}`} aria-hidden />
-                  <span className="connector-title">
-                    <strong>{server.name.replace(/ — .*$/, "")}</strong>
-                    <small>{server.name.includes(" — ") ? server.name.split(" — ")[1] : "MCP server"}{server.tools.length ? ` · ${allowedTools} of ${server.tools.length} tools allowed` : ""}</small>
-                  </span>
-                  <span className={`connector-status ${server.status === "connected" && !server.paused ? "ok" : ""}`}>{status}</span>
-                </button>
-                {open && (
-                <div className="connector-body">
-                  <p className="connector-note">{server.note}</p>
-                  <label className="field-label" htmlFor={`addr-${server.id}`}>Address</label>
-                  <input id={`addr-${server.id}`} type="text" value={server.url} placeholder="https://…/mcp"
-                    aria-label={`${server.name} MCP address`}
-                    onChange={(e) => updateServer(server.id, { url: e.target.value })} />
-                  <label className="field-label" htmlFor={`tok-${server.id}`}>Pairing token</label>
-                  <input id={`tok-${server.id}`} type="password" value={server.token} placeholder="Encrypted on this device"
-                    aria-label={`${server.name} pairing token`} autoComplete="off"
-                    onChange={(e) => updateServer(server.id, { token: e.target.value })} />
-                  <div className="row connector-actions">
-                    <button className="btn" disabled={!server.url.trim()} onClick={() => void testMcp(server)}>Pair & list tools</button>
-                    <button className="btn ghost" onClick={() => {
-                      void startOAuth(server.id, server.url).catch((err) =>
-                        log(err instanceof Error ? err.message : "OAuth unavailable", "mcp"));
-                    }}>OAuth sign-in</button>
-                  </div>
-                  <h3 className="quiet-head">What Starfall may do</h3>
-                  <p className="src">Anything beyond reading asks you first, every time.</p>
-                  <div className="scope-list" role="group" aria-label={`${server.name} permissions`}>
-                    {ALL_SCOPES.map((scope: McpScope) => (
-                      <button key={scope} className="switch scope-switch" role="switch"
-                        aria-checked={server.scopes.includes(scope)}
-                        aria-label={`${scopeLabel[scope]} ${server.scopes.includes(scope) ? "on" : "off"}`}
-                        onClick={() => updateServer(server.id, {
-                          scopes: server.scopes.includes(scope)
-                            ? server.scopes.filter((x) => x !== scope)
-                            : [...server.scopes, scope],
-                        })}>
-                        <span className="scope-name">{scopeLabel[scope]}</span>
-                        <span className="switch-track"><span className="switch-dot" /></span>
-                      </button>
-                    ))}
-                  </div>
-                  {server.tools.length > 0 && (
-                    <>
-                      <h3 className="quiet-head">Tools</h3>
-                      <div className="tool-list">
-                        {server.tools.map((tool) => {
-                          const c = classifyTool(tool.name, tool.annotations);
-                          return (
-                          <label key={tool.name} className="tool-row">
-                            <input type="checkbox" checked={tool.allowed}
-                              onChange={(e) => updateServer(server.id, {
-                                tools: server.tools.map((t) => t.name === tool.name ? { ...t, allowed: e.target.checked } : t),
-                              })} />
-                            <span className="tool-name">{tool.name.replaceAll("_", " ")}</span>
-                            <span className="src">{scopeLabel[c.scope]}{c.requiresConfirm ? " · asks first" : ""}</span>
-                          </label>
-                          );
-                        })}
-                      </div>
-                    </>
+                  {!connectStarted && (
+                    <ol className="cloud-steps" aria-label="Setup steps">
+                      <li><span>1</span>Deploy</li>
+                      <li><span>2</span>Open your Starfall</li>
+                      <li><span>3</span>Sign in</li>
+                    </ol>
                   )}
-                  <details className="advanced"><summary>Advanced</summary>
-                    <label className="field-label">Custom headers</label>
-                    <input type="text" value={server.headers} placeholder="Name: value"
-                      aria-label={`${server.name} custom headers`} autoComplete="off"
-                      onChange={(e) => updateServer(server.id, { headers: e.target.value })} />
-                    <label className="field-label">Proxy</label>
-                    <input type="text" value={server.proxyUrl} placeholder="Only if CORS blocks direct calls"
-                      aria-label={`${server.name} proxy`} autoComplete="off"
-                      onChange={(e) => updateServer(server.id, { proxyUrl: e.target.value })} />
-                  </details>
-                  <div className="row connector-danger">
-                    <button className="quiet-toggle" onClick={() => updateServer(server.id, { paused: !server.paused })}>
-                      {server.paused ? "Unpause" : "Pause"}
-                    </button>
-                    <button className="quiet-toggle danger-text" onClick={() => armOrRun(`revoke-${server.id}`, `unpair ${server.name}`, () => {
-                      void disconnectMcp(server.id);
-                      setServers((list) => list.filter((x) => x.id !== server.id));
-                      log(`${server.name} unpaired (revoked).`, "mcp");
-                      showNotice(`${server.name} unpaired.`);
-                    })}>{confirmAction === `revoke-${server.id}` ? "Tap again to unpair" : "Unpair"}</button>
-                  </div>
-                </div>
-                )}
-              </div>
+                  {connectVercelButton}
+                </section>
               );
-            })}
-            </div>
-            <button className="btn ghost add-connector" onClick={() => {
-              const next = newMcpServer();
-              setServers((list) => [...list, next]);
-              setOpenServerId(next.id);
-              showNotice("New connector added. Paste its address, then Pair.");
-            }}>
-              + Add any MCP server
-            </button>
-            <details className="section-details"><summary>How connectors work</summary>
-              <p>Paste any HTTPS MCP address. Tokens stay encrypted on this device. Starfall only uses tools you allow, and anything beyond reading asks you first. DroidPod pairing is untested-live until you pair it.</p>
-            </details>
-          </section>
+              const primaryServers = servers.filter((s) => s.id !== "upsy-mcp" && !isBuilderPreset(s));
+              const builderServers = servers.filter((s) => s.id !== "upsy-mcp" && isBuilderPreset(s));
 
-          <section className="card" id="settings" data-page="settings" aria-label="Settings">
-            <h2 tabIndex={-1}>Settings</h2>
-            <p className="sub">Voice, thinking, app and account. Keys, memory, schedules and connectors keep their own pages.</p>
-            <div className="settings-list">
-              <div className="setting-row"><div><h3>Appearance</h3><p>Light or dark. Saved on this device.</p></div>
-                <div className="segmented"><button type="button" aria-pressed={themeMode==="light"} onClick={() => setThemeMode("light")}>Light</button><button type="button" aria-pressed={themeMode==="dark"} onClick={() => setThemeMode("dark")}>Dark</button></div></div>
-              <div className="setting-row"><div><h3>Voice</h3><p>The Gemini Live voice Starfall speaks with.</p></div>
-                <select value={voice} disabled={listening} aria-label="Live voice" onChange={(e) => { setVoice(e.target.value); showNotice(`Voice: ${e.target.value}`); }}>{LIVE_VOICES.map((v) => <option key={v} value={v}>{v}</option>)}</select></div>
-              <div className="setting-row"><div><h3>Thinking</h3><p>Fast answers sooner. Deep thinks longer before acting.</p></div>
-                <select value={thinking} disabled={listening} aria-label="Thinking level" onChange={(e) => { setThinking(e.target.value as ThinkingLevel); showNotice(e.target.value === "MINIMAL" ? "Thinking: Fast" : "Thinking: Deep"); }}><option value="MINIMAL">Fast</option><option value="LOW">Deep</option></select></div>
-              <div className="setting-row"><div><h3>Gemini key</h3><p>{keyReady ? `Saved as ${keyMask}.` : "No key saved. Demo mode is active."}</p></div>
-                <button className="btn ghost small" onClick={() => go("key")}>Manage keys</button></div>
-              <div className="setting-row"><div><h3>Connectors</h3><p>{connectedCount ? `${connectedCount} connected · ${toolCount} tools available.` : "No phone, computer or MCP connector paired yet."}</p></div>
-                <button className="btn ghost small" onClick={() => go("hands")}>Manage connectors</button></div>
-              <div className="setting-row"><div><h3>Memory</h3><p>{memory?.settings.enabled ? "On" : "Off"}{memory?.settings.cloudEnabled ? " · encrypted cloud sync" : " · this device"} · {memRecords.length} remembered.</p></div>
-                <button className="btn ghost small" onClick={() => go("memory")}>Manage memory</button></div>
-              <div className="setting-row"><div><h3>Schedules</h3><p>{activeSchedules.length ? `${activeSchedules.length} active.` : "No schedules yet."}</p></div>
-                <button className="btn ghost small" onClick={() => go("schedules")}>Manage schedules</button></div>
-              <div className="setting-row"><div><h3>Activity</h3><p>What Starfall did for you, newest first.</p></div>
-                <button className="btn ghost small" onClick={() => go("activity")}>View activity</button></div>
-              <div className="setting-row"><div><h3>Account</h3><p>{github?.user ? `Signed in as ${github.user.login}.` : "Log in or create an account so memory and schedules follow you."}</p></div>
-                <button className="btn ghost small" onClick={() => { if (github?.user) { go("account"); } else { openAuth("login"); go("login"); } }}>{github?.user ? "Manage account" : "Log in"}</button></div>
-              <div className="setting-row"><div><h3>Install app</h3><p>{installed ? "Starfall is installed on this device." : "Install Starfall for a full-screen voice app."}</p></div>
-                {installed ? <span className="pill"><strong>Installed</strong></span> : installEvent ? <button className="btn small" onClick={() => { void installEvent.prompt(); void installEvent.userChoice.then(() => setInstallEvent(null)); }}>Install</button> : <span className="pill">Browser menu</span>}</div>
-            </div>
-          </section>
+              const renderConnectorItem = (server: McpServerConfig) => {
+                const isConnected = server.status === "connected";
+                const isPairing = server.status === "connecting";
+                const isExpanded = expandedServerId === server.id;
+                const showOAuth = !isConnected && (oauthReadyIds.includes(server.id) || needsServerAuth(server));
+                const routeLabel = plainRouteLabel(server.route);
+                const showNote = Boolean(server.note) && !(server.status === "not-tested" && DEFAULT_PRESET_NOTES.has(server.note));
+                const statusTone = isConnected
+                  ? "is-connected"
+                  : isPairing
+                    ? "is-connecting"
+                    : (server.status === "unreachable" || server.status === "needs-https")
+                      ? "is-error"
+                      : "";
+                return (
+                  <li className="settings-row-item" key={server.id}>
+                    <button
+                      type="button"
+                      className="settings-row-btn"
+                      aria-expanded={isExpanded}
+                      onClick={() => setExpandedServerId((cur) => (cur === server.id ? null : server.id))}
+                    >
+                      <span className="settings-row-lead">
+                        <span className="settings-row-text">
+                          <span className="settings-row-label">{server.name}</span>
+                          {isConnected && server.tools.length > 0 ? (
+                            <span className="settings-row-helper">
+                              {server.tools.length} action{server.tools.length === 1 ? "" : "s"} ready
+                            </span>
+                          ) : DEFAULT_PRESET_NOTES.has(server.note) ? (
+                            <span className="settings-row-helper">{server.note}</span>
+                          ) : null}
+                        </span>
+                      </span>
+                      <span className="settings-row-trail">
+                        <span className={`settings-status-pill ${statusTone}`}>
+                          {plainServerStatus(server)}{routeLabel ? ` · ${routeLabel}` : ""}
+                        </span>
+                        <CaretDown
+                          size={16}
+                          aria-hidden="true"
+                          className={`settings-chevron ${isExpanded ? "is-open" : ""}`}
+                        />
+                      </span>
+                    </button>
+                    <AccordionBody open={isExpanded} className="settings-disclosure-body connector-body">
+                        {showNote && <p className="settings-card-helper">{server.note}</p>}
+                        <p className="settings-card-helper">{cloudLabel(server)}</p>
+                        {(() => { const catalog = catalogForServer(server); return catalog ? (
+                          <div className="settings-subblock">
+                            {catalog.instructions.map((line) => (
+                              <p className="settings-card-helper" key={line}>{line}</p>
+                            ))}
+                            <p className="settings-card-helper">
+                              {catalog.links.map((link, i) => (
+                                <span key={link.url}>{i > 0 ? " · " : ""}
+                                  <a href={link.url} target="_blank" rel="noreferrer">{link.label}</a>
+                                </span>
+                              ))}
+                            </p>
+                          </div>
+                        ) : null; })()}
+                        <div className="settings-input-row">
+                          <input
+                            type="text"
+                            className="settings-input"
+                            value={server.url}
+                            placeholder="Paste connector link (https://…)"
+                            aria-label={`${server.name} link`}
+                            onChange={(e) => updateServer(server.id, { url: e.target.value })}
+                            onPaste={(e) => {
+                              const pasted = e.clipboardData.getData("text").trim();
+                              if (pasted.startsWith("https://")) {
+                                e.preventDefault();
+                                const next = { ...server, url: pasted };
+                                updateServer(server.id, { url: pasted });
+                                window.setTimeout(() => void testMcp(next), 50);
+                              }
+                            }}
+                          />
+                        </div>
+                        <div className="settings-card-actions connector-actions">
+                          {!isConnected ? (
+                            <>
+                              <Button transition={gentleSpring} 
+                                type="button"
+                                variant="primary"
+                                size="M"
+                                customRadius={btnRadius}
+                                className="btn-auto btn-tap"
+                                style={BTN_M_STYLE}
+                                disabled={isPairing}
+                                onClick={() => void testMcp(server)}
+                              >
+                                <LabelSlot active={isPairing ? "Connecting…" : "Connect"} candidates={["Connect", "Connecting…"]} />
+                              </Button>
+                              {showOAuth && (
+                                <Button transition={gentleSpring} 
+                                  type="button"
+                                  variant="outline"
+                                  size="M"
+                                  customRadius={btnRadius}
+                                  className="btn-auto btn-tap"
+                                  style={BTN_M_STYLE}
+                                  onClick={() => {
+                                    void startOAuth(server.id, server.url).catch((err) => {
+                                      const msg = err instanceof Error ? err.message : "Sign-in unavailable.";
+                                      updateServer(server.id, { note: msg });
+                                      log(msg, "mcp");
+                                    });
+                                  }}
+                                >
+                                  Sign in
+                                </Button>
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              <Button transition={gentleSpring} 
+                                type="button"
+                                variant="secondary"
+                                size="M"
+                                customRadius={btnRadius}
+                                className="btn-auto btn-tap"
+                                style={BTN_M_STYLE}
+                                onClick={() => updateServer(server.id, { paused: !server.paused })}
+                              >
+                                <MorphIcon iconKey={server.paused ? "play" : "pause"} size={16}>
+                                  {server.paused
+                                    ? <Play size={16} weight="regular" aria-hidden="true" />
+                                    : <Pause size={16} weight="regular" aria-hidden="true" />}
+                                </MorphIcon>
+                                <LabelSlot active={server.paused ? "Resume" : "Pause"} candidates={["Pause", "Resume"]} />
+                              </Button>
+                              <Button transition={gentleSpring} 
+                                type="button"
+                                variant="destructive"
+                                size="M"
+                                customRadius={btnRadius}
+                                className="btn-auto btn-tap"
+                                style={BTN_M_STYLE}
+                                onClick={() => {
+                                  invalidateConnectionAttempt(server.id);
+                                  void disconnectMcp(server.id);
+                                  updateServers((list) => list.filter((x) => x.id !== server.id));
+                                  if (server.id !== "upsy-mcp") removeConnectorFromServer(server.id);
+                                  if (server.id === "upsy-mcp") {
+                                    void fetch(UPSY_DISCONNECT_PATH,
+                                      { method: "POST", credentials: "same-origin" }).catch(() => undefined);
+                                    upsyStatusCacheRef.current = { at: Date.now(), connected: false };
+                                    setUpsyConnected(false);
+                                  }
+                                  setExpandedServerId((cur) => (cur === server.id ? null : cur));
+                                  log(`${server.name} disconnected.`, "mcp");
+                                }}
+                              >
+                                Disconnect
+                              </Button>
+                            </>
+                          )}
+                        </div>
+                        <MoreDisclosure label="More options">
+                            <div className="settings-input-row">
+                              <input
+                                type="password"
+                                className="settings-input"
+                                value={server.token}
+                                placeholder={server.serverSide ? "Saved on server — paste to replace" : "Access code (if needed)"}
+                                aria-label={`${server.name} access code`}
+                                autoComplete="off"
+                                onChange={(e) => updateServer(server.id, { token: e.target.value })}
+                              />
+                            </div>
+                            <div className="settings-input-row" style={{ marginTop: shadeTokens.Space.S }}>
+                              <input
+                                type="text"
+                                className="settings-input"
+                                value={server.headers}
+                                placeholder="Extra settings (optional, builders)"
+                                aria-label={`${server.name} extra settings`}
+                                autoComplete="off"
+                                onChange={(e) => updateServer(server.id, { headers: e.target.value })}
+                              />
+                            </div>
+                            <div className="settings-input-row" style={{ marginTop: shadeTokens.Space.S }}>
+                              <input
+                                type="text"
+                                className="settings-input"
+                                value={server.proxyUrl}
+                                placeholder="Relay link (optional, builders)"
+                                aria-label={`${server.name} relay link`}
+                                autoComplete="off"
+                                onChange={(e) => updateServer(server.id, { proxyUrl: e.target.value })}
+                              />
+                            </div>
+                            {isConnected && (
+                              <div className="settings-card-actions" style={{ marginTop: shadeTokens.Space.M }} role="group" aria-label={`${server.name} permissions`}>
+                                {ALL_SCOPES.map((scope: McpScope) => (
+                                  <Button transition={gentleSpring} 
+                                    type="button"
+                                    key={scope}
+                                    variant={server.scopes.includes(scope) ? "secondary" : "outline"}
+                                    size="M"
+                                    customRadius={btnRadius}
+                                    className="btn-auto btn-tap"
+                                    style={BTN_M_STYLE}
+                                    aria-pressed={server.scopes.includes(scope)}
+                                    onClick={() => updateServer(server.id, {
+                                      scopes: server.scopes.includes(scope)
+                                        ? server.scopes.filter((x) => x !== scope)
+                                        : [...server.scopes, scope],
+                                    })}
+                                  >
+                                    {plainScopeLabel(scope)}
+                                  </Button>
+                                ))}
+                              </div>
+                            )}
+                        </MoreDisclosure>
+                        {isConnected && server.tools.length > 0 && (
+                          <MoreDisclosure label={`${server.tools.length} actions`} bodyClassName="tool-list">
+                              {server.tools.map((tool) => (
+                                <label key={tool.name} className="tool-row">
+                                  <input
+                                    type="checkbox"
+                                    checked={tool.allowed}
+                                    onChange={(e) => updateServer(server.id, {
+                                      tools: server.tools.map((t) => t.name === tool.name ? { ...t, allowed: e.target.checked } : t),
+                                    })}
+                                  />
+                                  <span className="mono">{tool.name.replaceAll("_", " ")}</span>
+                                  <span className="pill">{plainScopeLabel(tool.scope)}{isDestructive(tool.scope) ? " · asks first" : ""}</span>
+                                </label>
+                              ))}
+                          </MoreDisclosure>
+                        )}
+                    </AccordionBody>
+                  </li>
+                );
+              };
+
+              return (
+                <div className="settings-body" ref={settingsContentRef}>
+                  {section === "connectors" && (
+                    <section className="settings-section" id="connectors" aria-labelledby="connectors-heading">
+                      <h2 id="connectors-heading" className="sr-only">Connectors</h2>
+                      <div className="settings-detail-stack">
+                        <p className="settings-card-helper">Upsy and your pods by default. Upsy runs in the cloud even when your machine is off; pods need their machine on. Starfall asks before anything risky.</p>
+                        <div className="settings-group">
+                          <ul className="settings-row-list">
+                            <li className="settings-row-item">
+                              <button
+                                type="button"
+                                className="settings-row-btn"
+                                onClick={() => navigate({ page: "settings", section: "upsy" })}
+                              >
+                                <span className="settings-row-lead">
+                                  <span className="settings-row-text">
+                                    <span className="settings-row-label">Upsy</span>
+                                    <span className="settings-row-helper">Your apps and memory — runs in the cloud.</span>
+                                  </span>
+                                </span>
+                                <span className="settings-row-trail">
+                                  <span className={`settings-status-pill ${upsyStatusTone}`}>
+                                    {upsyStatusLabel}
+                                  </span>
+                                  <CaretRight size={16} aria-hidden="true" />
+                                </span>
+                              </button>
+                            </li>
+                            {primaryServers.map(renderConnectorItem)}
+                          </ul>
+                        </div>
+
+                        <motion.section layout="position" className="settings-card" data-layout="position" aria-label="Starfall Computer">
+                          <div className="settings-card-head">
+                            <h3 className="settings-card-title">Computer</h3>
+                            <span className="settings-status-pill" role="status">
+                              {github?.owner ? "Ready" : "Not set up"}
+                            </span>
+                          </div>
+                          <p className="settings-card-helper">
+                            {github?.owner
+                              ? `Your cloud computer and browser. ${computerStatus ? `${computerStatus.files} files, ${computerStatus.snapshots.length} snapshots.` : "Files stay between sessions."} Just ask.`
+                              : connectStarted
+                                ? "Almost done — open your new Starfall from Vercel and sign in."
+                                : "Free on your Vercel, with private storage included. Nothing to copy."}
+                          </p>
+                          {!github?.owner && github?.deployOwn ? connectVercelButton : null}
+                        </motion.section>
+
+                        <motion.section layout="position" className="settings-card settings-disclosure" data-layout="position">
+                          <button
+                            type="button"
+                            className="settings-disclosure-trigger"
+                            aria-expanded={moreConnectorsOpen}
+                            onClick={() => setMoreConnectorsOpen((prev) => !prev)}
+                          >
+                            <span className="settings-row-text">
+                              <span className="settings-row-label">Custom connectors</span>
+                              <span className="settings-row-helper">Add any other connector by its link.</span>
+                            </span>
+                            <CaretDown
+                              size={16}
+                              aria-hidden="true"
+                              className={`settings-chevron ${moreConnectorsOpen ? "is-open" : ""}`}
+                            />
+                          </button>
+                          <AccordionBody open={moreConnectorsOpen}>
+                              {builderServers.length > 0 && (
+                                <ul className="settings-row-list">
+                                  {builderServers.map(renderConnectorItem)}
+                                </ul>
+                              )}
+                              <div className="settings-card-actions">
+                                <Button transition={gentleSpring} 
+                                  type="button"
+                                  variant="outline"
+                                  size="M"
+                                  customRadius={btnRadius}
+                                  className="btn-auto btn-tap"
+                                  style={BTN_M_STYLE}
+                                  onClick={() => {
+                                    const created = newMcpServer();
+                                    updateServers((list) => [...list, created]);
+                                    setExpandedServerId(created.id);
+                                  }}
+                                >
+                                  <Plus size={16} weight="regular" aria-hidden="true" />
+                                  <span>Add custom connector</span>
+                                </Button>
+                              </div>
+                              <div className="settings-subblock">
+                                <h3 className="settings-card-title">For builders</h3>
+                                <p className="settings-card-helper">
+                                  Connect your own tools or agents using the Starfall link: <span className="mono">/api/mcp-server</span>.
+                                </p>
+                              </div>
+                          </AccordionBody>
+                        </motion.section>
+                      </div>
+                    </section>
+                  )}
+
+                  {section === "memory" && (
+                    <section className="settings-section" id="memory" aria-labelledby="memory-heading">
+                      <h2 id="memory-heading" className="sr-only">Memory</h2>
+                      <div className="settings-detail-stack">
+                        <p className="settings-card-helper">Saved facts stay private. Your chat thread syncs to your account; passwords and secrets are never saved.</p>
+                        {!memory ? <p className="hint">Loading memory…</p> : (
+                          <>
+                            <div className="settings-row-list" role="group" aria-label="Memory switches">
+                              <SwitchRow
+                                label="Memory"
+                                description="Save helpful facts across conversations."
+                                checked={memory.settings.enabled}
+                                onToggle={() => void saveMemorySettings({ ...memory.settings, enabled: !memory.settings.enabled }).then(touchMemory)}
+                              />
+                              <SwitchRow
+                                label="Cloud sync"
+                                description="Keep an encrypted backup across your devices."
+                                checked={memory.settings.cloudEnabled && !memory.settings.cloudMemoryExplicitOff}
+                                onToggle={() => {
+                                  const on = !(memory.settings.cloudEnabled && !memory.settings.cloudMemoryExplicitOff);
+                                  void saveMemorySettings({
+                                    ...memory.settings, cloudEnabled: on, cloudMemoryExplicitOff: !on,
+                                  }).then((state) => { applyMemory(state); if (on) queueCloudSync(); });
+                                }}
+                              />
+                              <SwitchRow
+                                label="Auto-remember"
+                                description="Save key preferences automatically as you chat."
+                                checked={memory.settings.autoSave}
+                                onToggle={() => void saveMemorySettings({ ...memory.settings, autoSave: !memory.settings.autoSave }).then(touchMemory)}
+                              />
+                            </div>
 
 
-          <section className="card auth-page" id="account" data-page="account" aria-label="Account">
-            {github?.user && (<>
-              <h2 tabIndex={-1}>Account</h2>
-              <p className="sub">Signed in with GitHub. Memory and schedules follow this account.</p>
-              <div className="auth-user">
-                {github.user.avatar && <img className="auth-avatar" src={github.user.avatar} alt="" />}
-                <span><strong>{github.user.name || github.user.login}</strong><small>@{github.user.login}</small></span>
-              </div>
-              <div className="row auth-actions">
-                <button className="btn" onClick={() => go("talk")}>Back to Talk</button>
-                <button className="btn ghost" onClick={() => void signOut()}>Log out</button>
-              </div>
-            </>)}
-          </section>
+                            <motion.section layout="position" className="settings-card settings-disclosure" data-layout="position">
+                              <button
+                                type="button"
+                                className="settings-disclosure-trigger"
+                                aria-expanded={addMemoryOpen}
+                                onClick={() => setAddMemoryOpen((prev) => !prev)}
+                              >
+                                <span className="settings-row-text">
+                                  <span className="settings-row-label">Add a memory</span>
+                                  <span className="settings-row-helper">Save a preference, person, or note.</span>
+                                </span>
+                                <CaretDown
+                                  size={16}
+                                  aria-hidden="true"
+                                  className={`settings-chevron ${addMemoryOpen ? "is-open" : ""}`}
+                                />
+                              </button>
+                              <AccordionBody open={addMemoryOpen}>
+                                  <div className="field-row">
+                                    <select
+                                      value={newMemKind}
+                                      aria-label="Memory kind"
+                                      onChange={(e) => setNewMemKind(e.target.value as MemoryKind)}
+                                    >
+                                      {MEMORY_KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
+                                    </select>
+                                    <input
+                                      type="text"
+                                      className="settings-input"
+                                      value={newMemText}
+                                      placeholder="Remember that…"
+                                      aria-label="New memory"
+                                      onChange={(e) => setNewMemText(e.target.value)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter" && newMemText.trim()) {
+                                          void saveFact(newMemKind, newMemText).then((msg) => {
+                                            setNewMemText("");
+                                            playUiSound(msg.startsWith("I will remember") ? "success" : "error");
+                                          });
+                                        }
+                                      }}
+                                    />
+                                    <Button transition={gentleSpring} 
+                                      type="button"
+                                      variant={newMemText.trim() ? "primary" : "secondary"}
+                                      size="M"
+                                      customRadius={btnRadius}
+                                      className="btn-auto btn-tap btn-row-action"
+                                      style={BTN_M_STYLE}
+                                      enableSuccess={Boolean(newMemText.trim())}
+                                      successLabel="Saved"
+                                      onClick={() => {
+                                        if (newMemText.trim()) {
+                                          void saveFact(newMemKind, newMemText).then((msg) => {
+                                            setNewMemText("");
+                                            playUiSound(msg.startsWith("I will remember") ? "success" : "error");
+                                          });
+                                        }
+                                      }}
+                                    >
+                                      <Check size={16} weight="regular" aria-hidden="true" />
+                                      <span>Save</span>
+                                    </Button>
+                                  </div>
+                              </AccordionBody>
+                            </motion.section>
 
-          {/* v37: separate login and sign-up pages. Split screen on
-              desktop (form + presence panel, Mobbin split pattern),
-              single column on mobile. Each page has one job and one
-              primary action; the switch is a plain link to the
-              other page, never a toggle inside the same form. */}
-          {(["login", "signup"] as const).map((mode) => (
-          <section key={mode} className="auth-split" id={mode} data-page={mode}
-            aria-label={mode === "login" ? "Log in" : "Create account"}>
-            <div className="auth-form-side">
-              <button className="auth-back" onClick={() => go("talk")}>✦ Starfall</button>
-              <h2 tabIndex={-1}>{mode === "login" ? "Welcome back" : "Create your account"}</h2>
-              <p className="sub">{mode === "login"
-                ? "Log in so your memory and reminders follow you across devices."
-                : "One account, and Starfall remembers you on every device."}</p>
-              <a className="btn auth-github" href="/api/auth/github"><GithubMark /> Continue with GitHub</a>
-              <p className="auth-divider"><span>or with email</span></p>
-              <form className="auth-form" onSubmit={(e) => { e.preventDefault(); setAuthMode(mode); submitAuth(); }} noValidate>
-                {mode === "signup" && (<>
-                  <label className="field-label" htmlFor="signup-name">Name</label>
-                  <input id="signup-name" type="text" value={authName} placeholder="Your name"
-                    onChange={(e) => setAuthName(e.target.value)} autoComplete="name" />
-                </>)}
-                <label className="field-label" htmlFor={`${mode}-email`}>Email</label>
-                <input id={`${mode}-email`} type="email" value={authEmail} placeholder="you@example.com"
-                  onChange={(e) => setAuthEmail(e.target.value)} autoComplete="email" inputMode="email" />
-                <label className="field-label" htmlFor={`${mode}-password`}>Password</label>
-                <div className="auth-password">
-                  <input id={`${mode}-password`} type={authShow ? "text" : "password"} value={authPassword}
-                    placeholder={mode === "signup" ? "At least 8 characters" : "Your password"}
-                    onChange={(e) => setAuthPassword(e.target.value)}
-                    autoComplete={mode === "signup" ? "new-password" : "current-password"} />
-                  <button type="button" className="auth-eye" onClick={() => setAuthShow((v) => !v)}
-                    aria-label={authShow ? "Hide password" : "Show password"} aria-pressed={authShow}>
-                    {authShow ? <EyeOff size={18} /> : <Eye size={18} />}
-                  </button>
+                            <div className="settings-group">
+                              <h3 className="settings-group-heading">Saved memories</h3>
+                              {visibleRecords(memory.records).length === 0 ? (
+                                <div className="settings-card">
+                                  <p className="settings-card-helper">
+                                    Nothing saved yet. Tap &ldquo;Add a memory&rdquo; or say &ldquo;Remember that I prefer morning reminders.&rdquo;
+                                  </p>
+                                </div>
+                              ) : (
+                                <ul className="settings-row-list">
+                                  {visibleRecords(memory.records).map((r) => (
+                                    <li className="settings-row-item settings-record-item" key={r.id}>
+                                      <div className="settings-record-head">
+                                        <span className="pill">{MEMORY_KINDS.find((k) => k.id === r.kind)?.label ?? r.kind}</span>
+                                        <span className="hint">{r.source}</span>
+                                      </div>
+                                      {editMemId === r.id ? (
+                                        <div className="field-row">
+                                          <input
+                                            type="text"
+                                            className="settings-input"
+                                            value={editMemText}
+                                            aria-label="Edit memory"
+                                            onChange={(e) => setEditMemText(e.target.value)}
+                                          />
+                                          <div className="row btn-row-action">
+                                            <Button transition={gentleSpring} 
+                                              type="button"
+                                              variant={editMemText.trim() && editMemText.trim() !== r.text.trim() ? "primary" : "secondary"}
+                                              size="M"
+                                              customRadius={btnRadius}
+                                              className="btn-auto btn-tap"
+                                              style={BTN_M_STYLE}
+                                              onClick={() => {
+                                                void updateMemory(r.id, editMemText).then(touchMemory);
+                                                setEditMemId(null);
+                                              }}
+                                            >
+                                              <Check size={16} weight="regular" aria-hidden="true" />
+                                              <span>Save</span>
+                                            </Button>
+                                            <Button transition={gentleSpring} 
+                                              type="button"
+                                              variant="tertiary"
+                                              size="M"
+                                              customRadius={btnRadius}
+                                              className="btn-auto btn-tap"
+                                              style={BTN_M_STYLE}
+                                              onClick={() => setEditMemId(null)}
+                                            >
+                                              Cancel
+                                            </Button>
+                                          </div>
+                                        </div>
+                                      ) : (
+                                        <>
+                                          <p className="settings-record-text">{r.text}</p>
+                                          <div className="settings-card-actions settings-record-actions">
+                                            <Button transition={gentleSpring} 
+                                              type="button"
+                                              variant="secondary"
+                                              size="M"
+                                              customRadius={btnRadius}
+                                              className="btn-auto btn-tap"
+                                              style={BTN_M_STYLE}
+                                              onClick={() => { setEditMemId(r.id); setEditMemText(r.text); }}
+                                            >
+                                              <PencilSimple size={16} weight="regular" aria-hidden="true" />
+                                              <span>Edit</span>
+                                            </Button>
+                                            <Button transition={gentleSpring} 
+                                              type="button"
+                                              variant="destructive"
+                                              size="M"
+                                              customRadius={btnRadius}
+                                              className="btn-auto btn-tap"
+                                              style={BTN_M_STYLE}
+                                              onClick={() => void deleteMemory(r.id).then(touchMemory)}
+                                            >
+                                              <Trash size={16} weight="regular" aria-hidden="true" />
+                                              <span>Forget</span>
+                                            </Button>
+                                          </div>
+                                        </>
+                                      )}
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </div>
+
+                            <motion.section layout="position" className="settings-card settings-disclosure" data-layout="position">
+                              <button
+                                type="button"
+                                className="settings-disclosure-trigger"
+                                aria-expanded={otherDeviceOpen}
+                                onClick={() => setOtherDeviceOpen((prev) => !prev)}
+                              >
+                                <span className="settings-row-text">
+                                  <span className="settings-row-label">Use on another device</span>
+                                  <span className="settings-row-helper">Sync encrypted memory with a device code.</span>
+                                </span>
+                                <CaretDown
+                                  size={16}
+                                  aria-hidden="true"
+                                  className={`settings-chevron ${otherDeviceOpen ? "is-open" : ""}`}
+                                />
+                              </button>
+                              <AccordionBody open={otherDeviceOpen}>
+                                  <p className="settings-card-helper">Only your devices can read this copy.</p>
+                                  <div className="settings-input-row">
+                                    <input
+                                      type="password"
+                                      className="settings-input"
+                                      value={syncCodeInput}
+                                      placeholder="Paste code from another device…"
+                                      aria-label="Device code"
+                                      autoComplete="off"
+                                      onChange={(e) => setSyncCodeInput(e.target.value)}
+                                    />
+                                  </div>
+                                  <div className="settings-card-actions">
+                                    <Button transition={gentleSpring} 
+                                      type="button"
+                                      variant="secondary"
+                                      size="M"
+                                      customRadius={btnRadius}
+                                      className="btn-auto btn-tap"
+                                      style={BTN_M_STYLE}
+                                      disabled={syncBusy}
+                                      onClick={() => {
+                                        const code = generateSyncCode();
+                                        setSyncCodeInput(code);
+                                        setSyncMsg(`Your code: ${code} — save it somewhere safe, then tap Use code.`);
+                                      }}
+                                    >
+                                      Create code
+                                    </Button>
+                                    <Button transition={gentleSpring} 
+                                      type="button"
+                                      variant="secondary"
+                                      size="M"
+                                      customRadius={btnRadius}
+                                      className="btn-auto btn-tap"
+                                      style={BTN_M_STYLE}
+                                      disabled={syncBusy}
+                                      onClick={() => void doCloudSync()}
+                                    >
+                                      <ArrowsClockwise size={16} weight="regular" aria-hidden="true" />
+                                      <LabelSlot
+                                        active={syncBusy ? "Connecting…" : "Use code"}
+                                        candidates={["Connecting…", "Use code"]}
+                                      />
+                                    </Button>
+                                    {hasSyncCode && (
+                                      <Button transition={gentleSpring} 
+                                        type="button"
+                                        variant="destructive"
+                                        size="M"
+                                        customRadius={btnRadius}
+                                        className="btn-auto btn-tap"
+                                        style={BTN_M_STYLE}
+                                        disabled={syncBusy}
+                                        onClick={() => {
+                                          void (async () => {
+                                            const secret = await loadSyncSecret();
+                                            if (secret) await deleteCloudMemory(secret, { github: Boolean(github?.user) }).catch(() => {});
+                                            await removeSyncSecret();
+                                            setHasSyncCode(false);
+                                            const cur = memoryRef.current;
+                                            if (cur) applyMemory(await saveMemorySettings({ ...cur.settings, pendingSync: false }));
+                                            setSyncMsg("Cloud copy deleted.");
+                                          })();
+                                        }}
+                                      >
+                                        Delete cloud copy
+                                      </Button>
+                                    )}
+                                  </div>
+                                  <p className="hint" role="status">
+                                    {memory.settings.pendingSync
+                                      ? "Waiting to sync — retries automatically when you are back online."
+                                      : memory.settings.lastSyncAt
+                                        ? `Syncs automatically · last synced ${new Date(memory.settings.lastSyncAt).toLocaleString()}`
+                                        : "Syncs automatically in the background."}
+                                  </p>
+                              </AccordionBody>
+                            </motion.section>
+
+                            <motion.section layout="position" className="settings-card settings-disclosure" data-layout="position">
+                              <button
+                                type="button"
+                                className="settings-disclosure-trigger"
+                                aria-expanded={otherAppsOpen}
+                                onClick={() => setOtherAppsOpen((prev) => !prev)}
+                              >
+                                <span className="settings-row-text">
+                                  <span className="settings-row-label">Other apps</span>
+                                  <span className="settings-row-helper">Download, upload, or sync with a connected app.</span>
+                                </span>
+                                <CaretDown
+                                  size={16}
+                                  aria-hidden="true"
+                                  className={`settings-chevron ${otherAppsOpen ? "is-open" : ""}`}
+                                />
+                              </button>
+                              <AccordionBody open={otherAppsOpen}>
+                                  <div className="settings-card-actions">
+                                    <Button transition={gentleSpring} 
+                                      type="button"
+                                      variant="outline"
+                                      size="M"
+                                      customRadius={btnRadius}
+                                      className="btn-auto btn-tap"
+                                      style={BTN_M_STYLE}
+                                      onClick={exportMemoryFile}
+                                    >
+                                      <Export size={16} weight="regular" aria-hidden="true" />
+                                      <span>Download copy</span>
+                                    </Button>
+                                    <input
+                                      ref={importFileRef}
+                                      type="file"
+                                      accept="application/json,.json"
+                                      style={{ display: "none" }}
+                                      aria-label="Upload memory file"
+                                      onChange={(e) => { const f = e.target.files?.[0]; if (f) void importMemoryFile(f); e.target.value = ""; }}
+                                    />
+                                    <Button transition={gentleSpring} 
+                                      type="button"
+                                      variant="outline"
+                                      size="M"
+                                      customRadius={btnRadius}
+                                      className="btn-auto btn-tap"
+                                      style={BTN_M_STYLE}
+                                      onClick={() => importFileRef.current?.click()}
+                                    >
+                                      <DownloadSimple size={16} weight="regular" aria-hidden="true" />
+                                      <span>Upload copy</span>
+                                    </Button>
+                                  </div>
+                                  <div className="settings-input-row">
+                                    <select
+                                      value={memory.settings.syncServerId}
+                                      aria-label="Other app memory"
+                                      onChange={(e) => void saveMemorySettings({ ...memory.settings, syncServerId: e.target.value }).then(touchMemory)}
+                                    >
+                                      <option value="">None</option>
+                                      {servers.filter((x) => hasMemoryTools(x)).map((x) => (
+                                        <option key={x.id} value={x.id}>{x.name}</option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                  <div className="settings-row-list" role="group" aria-label="Other app memory switches">
+                                    <SwitchRow
+                                      label="Read from other app"
+                                      description="Load saved facts from the chosen app."
+                                      checked={memory.settings.syncRead}
+                                      onToggle={() => void saveMemorySettings({ ...memory.settings, syncRead: !memory.settings.syncRead }).then(touchMemory)}
+                                    />
+                                    <SwitchRow
+                                      label="Save to other app"
+                                      description="Send new facts to the chosen app."
+                                      checked={memory.settings.syncWrite}
+                                      onToggle={() => void saveMemorySettings({ ...memory.settings, syncWrite: !memory.settings.syncWrite }).then(touchMemory)}
+                                    />
+                                  </div>
+                                  <p className="hint" role="status">
+                                    Syncs automatically — no button to tap.
+                                  </p>
+                              </AccordionBody>
+                            </motion.section>
+
+                            {syncMsg.startsWith("Your code:") && <p className="hint" role="status">{syncMsg}</p>}
+
+                            <div className="settings-danger-row">
+                              {!confirmForgetAll ? (
+                                <Button transition={gentleSpring} 
+                                  type="button"
+                                  variant="tertiary"
+                                  size="M"
+                                  customRadius={btnRadius}
+                                  className="btn-auto btn-tap"
+                                  style={BTN_M_STYLE}
+                                  onClick={() => setConfirmForgetAll(true)}
+                                >
+                                  Forget everything
+                                </Button>
+                              ) : (
+                                <div className="row">
+                                  <span className="pill">Forget all memories?</span>
+                                  <Button transition={gentleSpring} 
+                                    type="button"
+                                    variant="destructive"
+                                    size="M"
+                                    customRadius={btnRadius}
+                                    className="btn-auto btn-tap"
+                                    style={BTN_M_STYLE}
+                                    onClick={() => {
+                                      void forgetEverything().then(touchMemory);
+                                      setConfirmForgetAll(false);
+                                      log("Forgot everything on this device and your synced devices.", "memory");
+                                    }}
+                                  >
+                                    Yes, forget all
+                                  </Button>
+                                  <Button transition={gentleSpring} 
+                                    type="button"
+                                    variant="tertiary"
+                                    size="M"
+                                    customRadius={btnRadius}
+                                    className="btn-auto btn-tap"
+                                    style={BTN_M_STYLE}
+                                    onClick={() => setConfirmForgetAll(false)}
+                                  >
+                                    Keep
+                                  </Button>
+                                </div>
+                              )}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    </section>
+                  )}
+
+                  {section === "schedules" && (
+                    <section className="settings-section" id="schedules" aria-labelledby="schedules-heading">
+                      <h2 id="schedules-heading" className="sr-only">Schedules</h2>
+                      <div className="settings-detail-stack">
+                        <p className="settings-card-helper">Quiet 9:30 PM–6:30 AM. Risky steps ask first.</p>
+                        {!memory ? <p className="hint">Loading schedules…</p> : (
+                          <>
+                            <section className="settings-card">
+                              <h3 className="settings-card-title">Add a schedule</h3>
+                              <div className="field-row">
+                                <input
+                                  type="text"
+                                  className="settings-input"
+                                  value={schedWords}
+                                  placeholder="Every weekday 9am open WhatsApp…"
+                                  aria-label="New schedule in plain words"
+                                  onChange={(e) => setSchedWords(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter" && schedWords.trim()) {
+                                      void createScheduleFromWords(schedWords).then((msg) => { log(msg, "schedule"); setSchedWords(""); });
+                                    }
+                                  }}
+                                />
+                                <Button transition={gentleSpring} 
+                                  type="button"
+                                  variant={schedWords.trim() ? "primary" : "secondary"}
+                                  size="M"
+                                  customRadius={btnRadius}
+                                  className="btn-auto btn-tap btn-row-action"
+                                  style={BTN_M_STYLE}
+                                  onClick={() => {
+                                    if (schedWords.trim()) void createScheduleFromWords(schedWords).then((msg) => { log(msg, "schedule"); setSchedWords(""); });
+                                  }}
+                                >
+                                  Add schedule
+                                </Button>
+                              </div>
+                            </section>
+
+                            {pendingSchedRun && (
+                              <motion.div layout="position" className="confirm-bar" role="alert" initial={reducedMotion ? false : { scale: 0.96, y: 8 }} animate={{ scale: 1, y: 0, transition: appearTransition }} exit={{ scale: 0.96, y: 8, transition: departTransition }}>
+                                <span>Run <strong>{pendingSchedRun.actionText}</strong>?</span>
+                                <div className="row">
+                                  <Button transition={gentleSpring} 
+                                    type="button"
+                                    variant="primary"
+                                    size="M"
+                                    customRadius={btnRadius}
+                                    className="btn-auto btn-tap"
+                                    style={BTN_M_STYLE}
+                                    onClick={() => {
+                                      const run = pendingSchedRun;
+                                      setPendingSchedRun(null);
+                                      void runScheduleRef.current(run, true);
+                                    }}
+                                  >
+                                    Allow
+                                  </Button>
+                                  <Button transition={gentleSpring} 
+                                    type="button"
+                                    variant="outline"
+                                    size="M"
+                                    customRadius={btnRadius}
+                                    className="btn-auto btn-tap"
+                                    style={BTN_M_STYLE}
+                                    onClick={() => setPendingSchedRun(null)}
+                                  >
+                                    Cancel
+                                  </Button>
+                                </div>
+                              </motion.div>
+                            )}
+
+                            <div className="settings-group">
+                              <h3 className="settings-group-heading">Scheduled</h3>
+                              {memory.schedules.filter((x) => !x.deleted).length === 0 ? (
+                                <div className="settings-card">
+                                  <p className="settings-card-helper">
+                                    No schedules yet. Try: &ldquo;Every weekday 9am remind me to drink water.&rdquo;
+                                  </p>
+                                </div>
+                              ) : (
+                                <ul className="settings-row-list">
+                                  {memory.schedules.filter((x) => !x.deleted).map((schedule) => (
+                                    <li className="settings-row-item settings-record-item" key={schedule.id}>
+                                      <div className="settings-record-head">
+                                        <strong className="settings-row-label">{schedule.title}</strong>
+                                        <span className="pill">{schedule.kind === "event" ? "automatic" : schedule.recurrence}{schedule.enabled ? "" : " · paused"}</span>
+                                      </div>
+                                      <p className="settings-record-text">{describeSchedule(schedule)}</p>
+                                      <p className="hint">
+                                        {schedule.kind === "time" && schedule.nextRunAt
+                                          ? `Next: ${new Date(schedule.nextRunAt).toLocaleString()} (${schedule.timezone})`
+                                          : schedule.kind === "event"
+                                            ? `Checks every ${schedule.pollMinutes} min`
+                                            : "No next run"}
+                                        {schedule.lastRunAt ? ` · last ${new Date(schedule.lastRunAt).toLocaleString()}` : ""}
+                                      </p>
+                                      <div className="settings-card-actions">
+                                        <Button transition={gentleSpring} 
+                                          type="button"
+                                          variant="secondary"
+                                          size="M"
+                                          customRadius={btnRadius}
+                                          className="btn-auto btn-tap"
+                                          style={BTN_M_STYLE}
+                                          onClick={() => void upsertSchedule({
+                                            ...schedule, enabled: !schedule.enabled, updatedAt: Date.now(),
+                                            nextRunAt: !schedule.enabled ? computeNextRun({ ...schedule, enabled: true }) : schedule.nextRunAt,
+                                          })}
+                                        >
+                                          <MorphIcon iconKey={schedule.enabled ? "pause" : "play"} size={16}>
+                                            {schedule.enabled
+                                              ? <Pause size={16} weight="regular" aria-hidden="true" />
+                                              : <Play size={16} weight="regular" aria-hidden="true" />}
+                                          </MorphIcon>
+                                          <LabelSlot active={schedule.enabled ? "Pause" : "Resume"} candidates={["Pause", "Resume"]} />
+                                        </Button>
+                                        <Button transition={gentleSpring} 
+                                          type="button"
+                                          variant="secondary"
+                                          size="M"
+                                          customRadius={btnRadius}
+                                          className="btn-auto btn-tap"
+                                          style={BTN_M_STYLE}
+                                          onClick={() => void upsertSchedule({
+                                            ...schedule, nextRunAt: Date.now() + 30 * 60_000, updatedAt: Date.now(),
+                                          })}
+                                        >
+                                          Snooze 30m
+                                        </Button>
+                                        <Button transition={gentleSpring} 
+                                          type="button"
+                                          variant={schedule.trusted ? "secondary" : "outline"}
+                                          size="M"
+                                          customRadius={btnRadius}
+                                          className="btn-auto btn-tap"
+                                          style={BTN_M_STYLE}
+                                          aria-pressed={schedule.trusted}
+                                          onClick={() => void upsertSchedule({ ...schedule, trusted: !schedule.trusted, updatedAt: Date.now() })}
+                                        >
+                                          Trusted
+                                        </Button>
+                                        <Button transition={gentleSpring} 
+                                          type="button"
+                                          variant={schedule.cloud !== false ? "secondary" : "outline"}
+                                          size="M"
+                                          customRadius={btnRadius}
+                                          className="btn-auto btn-tap"
+                                          style={BTN_M_STYLE}
+                                          aria-pressed={schedule.cloud !== false}
+                                          onClick={() => void upsertSchedule({ ...schedule, cloud: schedule.cloud === false, updatedAt: Date.now() })}
+                                        >
+                                          <LabelSlot active={schedule.cloud !== false ? "Always-on" : "This device"} candidates={["Always-on", "This device"]} />
+                                        </Button>
+                                        <Button transition={gentleSpring} 
+                                          type="button"
+                                          variant="secondary"
+                                          size="M"
+                                          customRadius={btnRadius}
+                                          className="btn-auto btn-tap"
+                                          style={BTN_M_STYLE}
+                                          onClick={() => void runScheduleRef.current(schedule)}
+                                        >
+                                          <Play size={16} weight="regular" aria-hidden="true" />
+                                          <span>Run now</span>
+                                        </Button>
+                                        <Button transition={gentleSpring} 
+                                          type="button"
+                                          variant="destructive"
+                                          size="M"
+                                          customRadius={btnRadius}
+                                          className="btn-auto btn-tap"
+                                          style={BTN_M_STYLE}
+                                          onClick={() => {
+                                            announceDeletedSchedule(schedule);
+                                            void upsertSchedule({ ...schedule, deleted: true, enabled: false, updatedAt: Date.now() });
+                                          }}
+                                        >
+                                          <Trash size={16} weight="regular" aria-hidden="true" />
+                                          <span>Delete</span>
+                                        </Button>
+                                      </div>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </div>
+
+
+                            <div className="settings-group">
+                              <h3 className="settings-group-heading">Always-on</h3>
+                              <div className="settings-row-list" role="group" aria-label="Always-on schedule switches">
+                                <SwitchRow
+                                  label="Always-on schedules"
+                                  description="Runs about every 5 min, even when the app is closed."
+                                  checked={memory.settings.cloud24 && !memory.settings.scheduling24ExplicitOff}
+                                  disabled={cloud24Busy}
+                                  onToggle={() => void uploadAutomation(!memory.settings.cloud24)}
+                                />
+                                <SwitchRow
+                                  label="Use your AI key overnight"
+                                  description="Run smart actions while away. Off = reminders only."
+                                  checked={memory.settings.cloudKeyVault}
+                                  onToggle={() => void saveMemorySettings({
+                                    ...memory.settings, cloudKeyVault: !memory.settings.cloudKeyVault,
+                                  }).then(touchMemory)}
+                                />
+                                <SwitchRow
+                                  label="Pause all schedules"
+                                  description="Temporarily stop all scheduled runs."
+                                  checked={memory.settings.schedulesPaused}
+                                  onToggle={() => void saveMemorySettings({ ...memory.settings, schedulesPaused: !memory.settings.schedulesPaused }).then(touchMemory)}
+                                />
+                                <SwitchRow
+                                  label="Notifications"
+                                  description={notifPerm === "denied"
+                                    ? "Blocked in browser settings."
+                                    : notifPerm === "unsupported"
+                                      ? "Not supported in this browser."
+                                      : "Get alerts when a scheduled task runs."}
+                                  checked={notifPerm === "granted"}
+                                  stateText={notifPerm === "granted" ? "On" : notifPerm === "denied" ? "Blocked" : notifPerm === "unsupported" ? "N/A" : "Off"}
+                                  disabled={notifPerm === "unsupported"}
+                                  onToggle={() => void requestNotifications()}
+                                />
+                              </div>
+                            </div>
+
+                            <motion.section layout="position" className="settings-card settings-disclosure" data-layout="position">
+                              <button
+                                type="button"
+                                className="settings-disclosure-trigger"
+                                aria-expanded={automaticOpen}
+                                onClick={() => setAutomaticOpen((prev) => !prev)}
+                              >
+                                <span className="settings-row-text">
+                                  <span className="settings-row-label">Automatic (when… then…)</span>
+                                  <span className="settings-row-helper">Run a task when a connected app changes.</span>
+                                </span>
+                                <CaretDown
+                                  size={16}
+                                  aria-hidden="true"
+                                  className={`settings-chevron ${automaticOpen ? "is-open" : ""}`}
+                                />
+                              </button>
+                              <AccordionBody open={automaticOpen}>
+                                  <p className="settings-card-helper">
+                                    Choose a connector and action to watch. Starfall checks for changes and asks before anything risky.
+                                  </p>
+                                  <div className="field-row field-row-even">
+                                    <select
+                                      value={eventServerId}
+                                      aria-label="Choose connector"
+                                      onChange={(e) => { setEventServerId(e.target.value); setEventTool(""); }}
+                                    >
+                                      <option value="">Choose connector…</option>
+                                      {servers.filter((x) => x.status === "connected").map((x) => (
+                                        <option key={x.id} value={x.id}>{x.name}</option>
+                                      ))}
+                                    </select>
+                                    <select
+                                      value={eventTool}
+                                      aria-label="Choose action"
+                                      onChange={(e) => setEventTool(e.target.value)}
+                                    >
+                                      <option value="">Choose action…</option>
+                                      {(servers.find((x) => x.id === eventServerId)?.tools ?? [])
+                                        .filter((t) => t.scope === "read" && t.allowed)
+                                        .map((t) => <option key={t.name} value={t.name}>{t.name.replaceAll("_", " ")}</option>)}
+                                    </select>
+                                  </div>
+                                  <div className="settings-input-row">
+                                    <input
+                                      type="text"
+                                      className="settings-input"
+                                      value={eventCondition}
+                                      placeholder="When… new mail from my bank"
+                                      aria-label="When this happens"
+                                      onChange={(e) => setEventCondition(e.target.value)}
+                                    />
+                                  </div>
+                                  <div className="field-row">
+                                    <input
+                                      type="text"
+                                      className="settings-input"
+                                      value={eventAction}
+                                      placeholder="Then… remind me to check it"
+                                      aria-label="Then do this"
+                                      onChange={(e) => setEventAction(e.target.value)}
+                                    />
+                                    <Button transition={gentleSpring} 
+                                      type="button"
+                                      variant="secondary"
+                                      size="M"
+                                      customRadius={btnRadius}
+                                      className="btn-auto btn-tap btn-row-action"
+                                      style={BTN_M_STYLE}
+                                      onClick={() => {
+                                        if (!eventServerId || !eventTool || !eventCondition.trim() || !eventAction.trim()) {
+                                          log("Please choose a connector, an action, a when, and a then.", "schedule");
+                                          return;
+                                        }
+                                        void upsertSchedule(makeEventSchedule({
+                                          title: eventAction.trim(), actionText: eventAction.trim(),
+                                          serverId: eventServerId, tool: eventTool,
+                                          condition: eventCondition.trim(), pollMinutes: 15,
+                                        })).then(() => {
+                                          log(`Automatic schedule added: when ${eventCondition.trim()}, then ${eventAction.trim()}.`, "schedule");
+                                          setEventCondition(""); setEventAction("");
+                                        });
+                                      }}
+                                    >
+                                      Add schedule
+                                    </Button>
+                                  </div>
+                              </AccordionBody>
+                            </motion.section>
+                          </>
+                        )}
+                      </div>
+                    </section>
+                  )}
+
+                  {section === "key" && (
+                    <section className="settings-section" id="key" aria-labelledby="key-heading">
+                      <h2 id="key-heading" className="sr-only">AI key</h2>
+                      <div className="settings-detail-stack">
+                        {keyReady ? (
+                          <section className="settings-card">
+                            <div className="settings-card-head">
+                              <h3 className="settings-card-title">Gemini key</h3>
+                              <span className="settings-status-pill is-connected mono">{keyMask}</span>
+                            </div>
+                            <p className="settings-card-helper">Saved on the server for your account. This device never holds it.</p>
+                            <div className="settings-card-actions">
+                              <Button transition={gentleSpring} 
+                                type="button"
+                                variant="outline"
+                                size="M"
+                                customRadius={btnRadius}
+                                className="btn-auto btn-tap"
+                                style={BTN_M_STYLE}
+                                onClick={() => window.open("https://aistudio.google.com/apikey", "_blank", "noopener,noreferrer")}
+                              >
+                                Get free key
+                              </Button>
+                              <Button transition={gentleSpring} 
+                                type="button"
+                                variant="destructive"
+                                size="M"
+                                customRadius={btnRadius}
+                                className="btn-auto btn-tap"
+                                style={BTN_M_STYLE}
+                                onClick={() => void removeKey()}
+                              >
+                                <Trash size={16} weight="regular" aria-hidden="true" />
+                                <span>Remove</span>
+                              </Button>
+                            </div>
+                            <p className="hint">
+                              Free keys ($0) may be used by Google to improve its services; paid keys are not.
+                            </p>
+                          </section>
+                        ) : (
+                          <section className="settings-card">
+                            <p className="settings-card-helper">
+                              Free, no card. Saved on the server for your account, never on this device.
+                            </p>
+                            <div className="settings-input-row">
+                              <input
+                                type="password"
+                                className="settings-input"
+                                value={keyInput}
+                                placeholder="Paste your free key…"
+                                onChange={(e) => setKeyInput(e.target.value)}
+                                onKeyDown={(e) => { if (e.key === "Enter") void saveKey(); }}
+                                aria-label="AI key"
+                                autoComplete="off"
+                              />
+                            </div>
+                            <div className="settings-card-actions">
+                              <Button transition={gentleSpring} 
+                                type="button"
+                                variant={keyInput.trim() ? "outline" : "primary"}
+                                size="M"
+                                customRadius={btnRadius}
+                                className="btn-auto btn-tap"
+                                style={BTN_M_STYLE}
+                                onClick={() => window.open("https://aistudio.google.com/apikey", "_blank", "noopener,noreferrer")}
+                              >
+                                Get free key
+                              </Button>
+                              <Button transition={gentleSpring} 
+                                type="button"
+                                variant={keyInput.trim() ? "primary" : "secondary"}
+                                size="M"
+                                customRadius={btnRadius}
+                                className="btn-auto btn-tap"
+                                style={BTN_M_STYLE}
+                                disabled={keyBusy}
+                                onClick={() => void saveKey()}
+                              >
+                                <LabelSlot active={keyBusy ? "Checking…" : "Save"} candidates={["Save", "Checking…"]} />
+                              </Button>
+                            </div>
+                            <p className="hint">
+                              Free keys ($0) may be used by Google to improve its services; paid keys are not.
+                            </p>
+                          </section>
+                        )}
+                      </div>
+                    </section>
+                  )}
+
+                  {section === "account" && (
+                    <section className="settings-section" id="account" aria-labelledby="account-heading">
+                      <h2 id="account-heading" className="sr-only">Account</h2>
+                      <div className="settings-detail-stack">
+                        {github?.user ? (
+                          <>
+                            <div className="account-profile">
+                              {avatarUrl && (
+                                <span className="account-profile-avatar">
+                                  <img
+                                    src={avatarUrl}
+                                    alt={`${github.user.login} GitHub avatar`}
+                                    width={44}
+                                    height={44}
+                                    referrerPolicy="no-referrer"
+                                  />
+                                </span>
+                              )}
+                              <div className="account-profile-meta">
+                                <strong className="account-profile-name">{github.user.name || github.user.login}</strong>
+                                <span className="account-profile-handle">@{github.user.login}</span>
+                              </div>
+                              <span className="pill account-status-pill">Signed in</span>
+                            </div>
+                            {github.owner ? (
+                              <section className="settings-card" aria-label="Your Starfall cloud">
+                                <div className="settings-card-head">
+                                  <h3 className="settings-card-title">Your Starfall cloud</h3>
+                                  <span className="settings-status-pill" role="status">Ready</span>
+                                </div>
+                                <p className="settings-card-helper">
+                                  Computer, memory and 24/7 jobs are on.
+                                </p>
+                              </section>
+                            ) : cloudSetupCard}
+                            <div className="account-actions">
+                                <Button transition={gentleSpring} 
+                                  type="button"
+                                  variant="secondary"
+                                  size="M"
+                                  customRadius={btnRadius}
+                                  className="btn-tap account-action-btn"
+                                  style={{ width: "100%", ...BTN_M_STYLE }}
+                                  onClick={() => void fetch("/api/auth/logout", { method: "POST" }).then(() => { setCachedGreeting(null); try { localStorage.removeItem(STORAGE_KEYS.greetingName); } catch { /* private mode */ } setGithub({ configured: true, user: null }); })}
+                                >
+                                  <SignOut size={16} weight="regular" aria-hidden="true" />
+                                  <span>Sign out</span>
+                                </Button>
+                              {!confirmDeleteAccount ? (
+                                <Button transition={gentleSpring} 
+                                  type="button"
+                                  variant="destructive"
+                                  size="M"
+                                  customRadius={btnRadius}
+                                  className="btn-tap account-action-btn"
+                                  style={{ width: "100%", ...BTN_M_STYLE }}
+                                  onClick={() => setConfirmDeleteAccount(true)}
+                                >
+                                  <Trash size={16} weight="regular" aria-hidden="true" />
+                                  <span>Delete account data</span>
+                                </Button>
+                              ) : (
+                                <div className="account-confirm-row">
+                                  <span className="pill">Delete cloud data?</span>
+                                  <div className="account-actions-pair">
+                                    <Button transition={gentleSpring} 
+                                      type="button"
+                                      variant="destructive"
+                                      size="M"
+                                      customRadius={btnRadius}
+                                      className="btn-tap account-action-btn"
+                                      style={{ width: "100%", ...BTN_M_STYLE }}
+                                      onClick={() => {
+                                        void deleteAccountData()
+                                          .then(async () => {
+                                            clearLocalThread();
+                                            setConfirmDeleteAccount(false);
+                                            const cur = memoryRef.current;
+                                            if (cur) applyMemory(await saveMemorySettings({
+                                              ...cur.settings, cloudEnabled: false, cloudMemoryExplicitOff: true,
+                                              cloud24: false, scheduling24ExplicitOff: true,
+                                            }));
+                                            setSyncMsg("Cloud data deleted. Local memory stays.");
+                                            log("Account cloud data deleted by you.", "account");
+                                          })
+                                          .catch((err) => setSyncMsg(err instanceof Error ? err.message : "Delete failed."));
+                                      }}
+                                    >
+                                      Yes, delete
+                                    </Button>
+                                    <Button transition={gentleSpring} 
+                                      type="button"
+                                      variant="outline"
+                                      size="M"
+                                      customRadius={btnRadius}
+                                      className="btn-tap account-action-btn"
+                                      style={{ width: "100%", ...BTN_M_STYLE }}
+                                      onClick={() => setConfirmDeleteAccount(false)}
+                                    >
+                                      Keep
+                                    </Button>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          </>
+                        ) : github?.configured ? (
+                          <>
+                            {cloudSetupCard}
+                            <Button transition={gentleSpring}
+                              type="button"
+                              variant="outline"
+                              size="M"
+                              customRadius={btnRadius}
+                              className="btn-tap"
+                              style={{ width: "100%", ...BTN_M_STYLE }}
+                              onClick={() => { window.location.assign("/api/auth/github"); }}
+                            >
+                              Owner? Sign in with GitHub
+                            </Button>
+                          </>
+                        ) : (
+                          <section className="settings-card">
+                            <h3 className="settings-card-title">This device</h3>
+                            <p className="settings-card-helper">
+                              Sign-in is off here. Everything stays on this device.
+                            </p>
+                          </section>
+                        )}
+
+                        {syncMsg.startsWith("Your code:") && <p className="hint" role="status">{syncMsg}</p>}
+
+                        <div className="settings-group">
+                          <h3 className="settings-group-heading">Profile</h3>
+                          <section className="settings-card">
+                            <div className="settings-input-row">
+                              <input
+                                type="text"
+                                className="settings-input"
+                                value={preferredName}
+                                placeholder="Your name (for Hello)"
+                                aria-label="Your name"
+                                autoComplete="given-name"
+                                onChange={(e) => {
+                                  setPreferredName(e.target.value);
+                                  try { localStorage.setItem(STORAGE_KEYS.preferredName, e.target.value); } catch { /* private mode */ }
+                                }}
+                              />
+                            </div>
+                            {github?.user && !github.user.name && !preferredName.trim() && (
+                              <p className="settings-card-helper">
+                                Your GitHub profile has no name set. Add your name above for Hello.
+                              </p>
+                            )}
+                          </section>
+                        </div>
+
+                        <div className="settings-group">
+                          <h3 className="settings-group-heading">Preferences</h3>
+                          <div className="settings-row-list" role="group" aria-label="Preferences">
+                            <SwitchRow
+                              label="Sounds"
+                              description={reducedMotion
+                                ? "Muted with reduced motion."
+                                : "Tones for talk and actions."}
+                              checked={soundsOn && !reducedMotion}
+                              stateText={reducedMotion ? "Muted" : undefined}
+                              disabled={reducedMotion}
+                              onToggle={() => {
+                                const next = !soundsOn;
+                                setSoundsOn(next);
+                                setSoundsEnabled(next);
+                                if (next) {
+                                  unlockUiSounds();
+                                  playUiSound("success");
+                                }
+                              }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </section>
+                  )}
+
+                  {section === "activity" && (
+                    <section className="settings-section" id="activity" aria-labelledby="activity-heading">
+                      <h2 id="activity-heading" className="sr-only">Activity</h2>
+                      <div className="settings-detail-stack">
+                        <p className="settings-card-helper">What Starfall did recently.</p>
+                        <section className="settings-card">
+                          {activityItems.length === 0 ? (
+                            <p className="settings-card-helper">No activity yet.</p>
+                          ) : (
+                            <ul className="activity-list">
+                              {activityItems.map((item) => (
+                                <li key={item.id} className="activity-item">
+                                  <span className="activity-text">{item.text}</span>
+                                  <span className="activity-time">{item.at}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </section>
+                      </div>
+                    </section>
+                  )}
+
+                  {section === "install" && (
+                    <section className="settings-section" id="install" aria-labelledby="install-heading">
+                      <h2 id="install-heading" className="sr-only">Install</h2>
+                      <div className="settings-detail-stack">
+                        <section className="settings-card">
+                          <h3 className="settings-card-title">
+                            {installed ? "Installed" : "Add to home screen"}
+                          </h3>
+                          <p className="settings-card-helper">
+                            {!installed && installEvent
+                              ? "Add Starfall to your home screen for quick access."
+                              : !installed && isIos()
+                                ? "On iPhone or iPad: tap Share, then Add to Home Screen."
+                                : installed
+                                  ? "Starfall is already installed on this device."
+                                  : "Open your browser menu and choose Install app or Add to Home Screen."}
+                          </p>
+                          {!installed && installEvent ? (
+                            <div className="settings-card-actions">
+                              <Button transition={gentleSpring} 
+                                type="button"
+                                variant="primary"
+                                size="M"
+                                customRadius={btnRadius}
+                                className="btn-auto btn-tap"
+                                style={BTN_M_STYLE}
+                                onClick={() => {
+                                  void installEvent.prompt();
+                                  void installEvent.userChoice.then(() => setInstallEvent(null));
+                                }}
+                              >
+                                <DownloadSimple size={16} weight="regular" aria-hidden="true" />
+                                <span>Install</span>
+                              </Button>
+                            </div>
+                          ) : !installed && !isIos() ? (
+                            <div className="settings-card-actions">
+                              <Button transition={gentleSpring} 
+                                type="button"
+                                variant="secondary"
+                                size="M"
+                                customRadius={btnRadius}
+                                className="btn-auto btn-tap"
+                                style={BTN_M_STYLE}
+                                onClick={() => navigate({ page: "main" })}
+                              >
+                                <ArrowLeft size={16} weight="regular" aria-hidden="true" />
+                                <span>Back</span>
+                              </Button>
+                            </div>
+                          ) : null}
+                        </section>
+                      </div>
+                    </section>
+                  )}
                 </div>
-                {mode === "signup" && <p className="auth-hint">At least 8 characters.</p>}
-                {authMsg && view === mode && <p className="auth-msg" role="status">{authMsg}</p>}
-                <button type="submit" className="btn auth-submit">{mode === "login" ? "Log in" : "Create account"}</button>
-              </form>
-              <p className="auth-switch">
-                {mode === "login"
-                  ? <>New to Starfall? <button onClick={() => { openAuth("signup"); go("signup"); }}>Create an account</button></>
-                  : <>Already have an account? <button onClick={() => { openAuth("login"); go("login"); }}>Log in</button></>}
-              </p>
-              <button className="auth-skip" onClick={() => go("talk")}>Continue without an account</button>
-              <p className="auth-fine">No account needed to talk. Your key, memory and reminders stay on this device until you choose to sync.</p>
-            </div>
-            <div className="auth-presence-side" aria-hidden>
-              <Presence state="idle" />
-              <div className="auth-benefits">
-                <p>{mode === "login" ? "Your memory and reminders, on every device." : "Talk first. It remembers, reminds, and asks before anything risky."}</p>
-                <ul><li>Memory follows you</li><li>Reminders on every device</li><li>Asks before anything risky</li></ul>
-              </div>
-            </div>
-          </section>
-          ))}
-
-          <section className="card" id="activity" data-page="activity" aria-label="Activity">
-            <h2 tabIndex={-1}>Activity</h2>
-            <p className="sub">What Starfall did.</p>
-            {feed.length === 0 ? (
-              <p className="empty-state">Nothing yet. When Starfall does something for you, it will show here.</p>
-            ) : (
-              <ul className="feed">
-                {feed.map((f) => (
-                  <motion.li key={f.id} layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={spring}>
-                    <time>{f.at}</time>
-                    <span className="feed-dot" aria-hidden />
-                    <span className="feed-body"><strong>{f.label}</strong><span>{f.text}</span></span>
-                  </motion.li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </div>
-      </motion.div>
-      <nav className="mobile-nav" aria-label="Sections">
-        {([["talk", Mic, "Talk"], ["memory", Brain, "Memory"], ["schedules", CalendarClock, "Schedules"], ["hands", Hand, "Connectors"], ["settings", Settings, "Settings"]] as const).map(([id, Icon, label]) => (
-          <motion.button key={id} {...tap} className={(view === id || (id === "settings" && ["key","activity","account","login","signup"].includes(view))) ? "active" : ""} aria-current={view === id ? "page" : undefined} onClick={() => go(id)}>
-            {(view === id || (id === "settings" && ["key","activity","account","login","signup"].includes(view))) && <motion.span className="mobile-pill" layoutId="mobile-nav-pill" transition={spring} aria-hidden />}
-            <span className="nav-label-col"><Icon size={20} /><span>{label}</span></span>
-          </motion.button>
-        ))}
-      </nav>
-      <AnimatePresence>{notice && (
-        <motion.div className="toast" role="status" aria-live="polite"
-          initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }} transition={spring}>
-          {notice}
-        </motion.div>
-      )}</AnimatePresence>
+              );
+            }}
+          />
+          </Suspense>
+          )}
+        </main>
       </div>
+      <ToastStack
+        toasts={toasts}
+        aboveComposer={!isSettings}
+        reducedMotion={reducedMotion}
+        onDismiss={dismissToast}
+        onPause={pauseToast}
+        onResume={resumeToast}
+      />
     </div>
-    </MotionConfig></LazyMotion>
+    </MotionConfig>
   );
 }

@@ -5,6 +5,8 @@
 // Honest limit: any script on this origin could use the key (XSS), which is
 // why Starfall ships a strict CSP and zero third-party scripts.
 
+import { createVaultKeyResolver } from "./vault-key";
+
 const DB_NAME = "starfall-vault";
 const STORE = "kv";
 const WRAP_KEY = "wrap-key";
@@ -13,9 +15,13 @@ const SECRET = "gemini-key-ciphertext";
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, 1);
+    // A blocked/hung open (another tab holding the DB, weak phone) must fail
+    // plainly instead of leaving sign-in on "Connecting…" forever.
+    const timer = setTimeout(() => reject(new Error("On-device storage timed out.")), 5_000);
     req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => { clearTimeout(timer); resolve(req.result); };
+    req.onerror = () => { clearTimeout(timer); reject(req.error); };
+    req.onblocked = () => { clearTimeout(timer); reject(new Error("On-device storage is busy in another tab.")); };
   });
 }
 
@@ -24,19 +30,25 @@ async function idb<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => 
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, mode);
     const req = run(tx.objectStore(STORE));
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-    tx.oncomplete = () => db.close();
+    // Resolve on transaction COMMIT, not request success: resolving early let
+    // callers navigate away (OAuth redirect) while the write was still
+    // uncommitted, and the browser aborted it — the saved client/token
+    // silently vanished on slow phones.
+    tx.oncomplete = () => { db.close(); resolve(req.result); };
+    tx.onerror = () => { db.close(); reject(tx.error ?? req.error); };
+    tx.onabort = () => { db.close(); reject(tx.error ?? new Error("On-device storage write was aborted.")); };
   });
 }
 
-async function wrappingKey(): Promise<CryptoKey> {
-  const existing = await idb<CryptoKey | undefined>("readonly", (s) => s.get(WRAP_KEY));
-  if (existing) return existing;
-  const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
-  await idb("readwrite", (s) => s.put(key, WRAP_KEY));
-  return key;
-}
+const wrappingKey = createVaultKeyResolver<CryptoKey>({
+  load: async () => (await idb<CryptoKey | undefined>("readonly", (s) => s.get(WRAP_KEY))) ?? null,
+  save: async (key) => { await idb("readwrite", (s) => s.put(key, WRAP_KEY)); },
+  generate: () => crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]),
+  lock: typeof navigator !== "undefined" && "locks" in navigator
+    ? <T>(run: () => Promise<T>) =>
+        navigator.locks.request("starfall-vault-key", () => run()).then((inner) => inner)
+    : undefined,
+});
 
 export async function saveGeminiKey(plaintext: string): Promise<void> {
   const key = await wrappingKey();
