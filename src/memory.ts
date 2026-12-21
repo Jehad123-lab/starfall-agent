@@ -20,7 +20,7 @@ import {
   applyCandidate, buildEvidencePack, buildWorkingMemory, consolidationPlan,
   detectTemporalIntent, extractFactV2, isCurrent, isForgetRequestV2,
   planManualEdit, rankedRecall, reconcileImport, undoSupersession,
-  verifyCitations, type EvidencePack, type KhataRecord,
+  verifyCitations, type EvidencePack, type LedgerRecord,
 } from "./memory-engine";
 
 export type MemoryKind =
@@ -49,7 +49,7 @@ export interface MemoryRecord {
   deviceId?: string;
   /** Run in 24/7 cloud even when phone/PWA closed. */
   cloud?: boolean;
-  // Khata ledger fields (all optional, backward compatible with old
+  // Ledger ledger fields (all optional, backward compatible with old
   // records, merge, export and cloud sync — see memory-engine.ts).
   validFrom?: number;
   validTo?: number;
@@ -298,9 +298,9 @@ export async function addMemory(
           : { slot: "lives-in", value: retractMatch[1].trim().toLowerCase() } }
       : {}),
   };
-  // Khata reconciliation: ADD / UPDATE / SUPERSEDE / NOOP / QUARANTINE.
+  // Ledger reconciliation: ADD / UPDATE / SUPERSEDE / NOOP / QUARANTINE.
   // A corrected fact closes the old line instead of coexisting with it.
-  const applied = applyCandidate(state.records as KhataRecord[], candidate as KhataRecord, now);
+  const applied = applyCandidate(state.records as LedgerRecord[], candidate as LedgerRecord, now);
   if (applied.action === "noop") {
     return { state, record: applied.record as MemoryRecord | null, reason: "I already remember that." };
   }
@@ -328,7 +328,7 @@ export async function updateMemory(id: string, text: string): Promise<MemoryStat
   if (!clean || looksSecret(clean)) return state;
   // Manual edit = correction by the person: stamp manual/confirmed and
   // close any other current line it now contradicts.
-  const records = planManualEdit(state.records as KhataRecord[], id, clean)
+  const records = planManualEdit(state.records as LedgerRecord[], id, clean)
     .map((r) => r.id === id ? { ...r, deviceId: deviceId() } : r) as MemoryRecord[];
   const next = { ...state, records };
   await persist(next);
@@ -340,7 +340,7 @@ export async function undoMemorySupersession(id: string): Promise<MemoryState> {
   const state = await loadMemory();
   const next = {
     ...state,
-    records: undoSupersession(state.records as KhataRecord[], id) as MemoryRecord[],
+    records: undoSupersession(state.records as LedgerRecord[], id) as MemoryRecord[],
   };
   await persist(next);
   return next;
@@ -382,21 +382,21 @@ export function mergeRecords(local: MemoryRecord[], remote: MemoryRecord[]): Mem
     .slice(0, MAX_RECORDS);
 }
 
-/** Ranked recall (Khata BM25 + recency/confidence/kind/trust).
+/** Ranked recall (Ledger BM25 + recency/confidence/kind/trust).
  *  Current facts only, unless the question is about the past. */
 export function recallMemories(all: MemoryRecord[], query: string, limit = 6): MemoryRecord[] {
-  return rankedRecall(all as KhataRecord[], query, {
+  return rankedRecall(all as LedgerRecord[], query, {
     limit, includeSuperseded: detectTemporalIntent(query),
   }).map((h) => h.record as MemoryRecord);
 }
 
 /** Records that are the current truth (not deleted/superseded/quarantined). */
 export const currentRecords = (records: MemoryRecord[]): MemoryRecord[] =>
-  records.filter((r) => isCurrent(r as KhataRecord));
+  records.filter((r) => isCurrent(r as LedgerRecord));
 
 /** Evidence pack for one question: answer / clarify / abstain, cited. */
 export function recallEvidence(all: MemoryRecord[], query: string): EvidencePack {
-  return buildEvidencePack(all as KhataRecord[], query, { budgetChars: SUMMARY_CHAR_CAP });
+  return buildEvidencePack(all as LedgerRecord[], query, { budgetChars: SUMMARY_CHAR_CAP });
 }
 
 /** Strip model-cited [mem:] ids that retrieval never returned. */
@@ -406,7 +406,7 @@ export function verifyMemoryCitations(text: string, allowedIds: Iterable<string>
 
 /** Sleep-consolidation diff proposals (never auto-applied). */
 export function memoryConsolidationPlan(all: MemoryRecord[]) {
-  return consolidationPlan(all as KhataRecord[], { isSecret: looksSecret });
+  return consolidationPlan(all as LedgerRecord[], { isSecret: looksSecret });
 }
 
 /**
@@ -415,7 +415,7 @@ export function memoryConsolidationPlan(all: MemoryRecord[]) {
  * instructions), omitted count stated outright — never a raw dump.
  */
 export function memorySummary(all: MemoryRecord[], query?: string): string {
-  return buildWorkingMemory(all as KhataRecord[], {
+  return buildWorkingMemory(all as LedgerRecord[], {
     query, budgetChars: SUMMARY_CHAR_CAP,
   });
 }
@@ -460,7 +460,7 @@ export async function importMemory(json: string): Promise<{ state: MemoryState; 
   // Import reconciles like a live write: duplicates skipped, contradictions
   // supersede instead of coexisting, provenance stamped import/unconfirmed.
   const reconciled = reconcileImport(
-    state.records as KhataRecord[], incoming as KhataRecord[], now, { isSecret: looksSecret },
+    state.records as LedgerRecord[], incoming as LedgerRecord[], now, { isSecret: looksSecret },
   );
   const incomingSchedules = (parsed.schedules ?? []).filter(isSchedule)
     .map((s) => ({ ...s, cloud: s.cloud !== false }));
@@ -474,7 +474,7 @@ export async function importMemory(json: string): Promise<{ state: MemoryState; 
 }
 
 /**
- * Clear durable statements worth auto-saving (Khata extraction v2:
+ * Clear durable statements worth auto-saving (Ledger extraction v2:
  * corrections, retractions, negation/allergy/dislike, Bangla + roman
  * Bangla, person/episode hints; questions, hypotheticals and third-party
  * attribution refused). Deliberately narrow — secrets refused.
