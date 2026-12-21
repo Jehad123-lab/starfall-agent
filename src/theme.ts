@@ -62,17 +62,21 @@ export const getOutline2px = (color: string) => ({
 });
 
 /**
- * Sampled Google Gemini logo gradient stops (Wikimedia Google_Gemini_logo.svg).
+ * Sampled Google Gemini 2025+ soft rounded spark logo gradient stops
+ * (Wikimedia Google_Gemini_icon_2025.svg, extracted from official About Gemini inline SVG).
+ * Sample ONLY the star gradient colors — NEVER black background/text.
  * Exception to Shade-DS tokens per Shifat's explicit order for the animated
  * Gemini border beam around the primary voice/Talk circle button.
- * Order: blue -> indigo -> purple -> pink -> red.
+ * Positions clockwise from top: red top, blueLight upper-right, blue right (dominant),
+ * green bottom, yellowDeep lower-left, yellow left.
  */
 export const geminiBeamColors = {
-  blue: "#439DDF",
-  indigo: "#4F87ED",
-  purple: "#9476C5",
-  pink: "#BC688E",
-  red: "#D6645D",
+  red: "#FC413D",
+  blue: "#3186FF",
+  blueLight: "#4893FC",
+  green: "#00B95C",
+  yellow: "#FFE432",
+  yellowDeep: "#FBBC04",
 } as const;
 
 // Shade-DS Core dark tokens (from shifatmasud/Shade-DS Theme.tsx, MIT)
@@ -429,12 +433,13 @@ export const getShadeCssVars = (): Record<string, string> => {
     "--shade-data-weight": String(Type.Expressive.Data.fontWeight),
     "--shade-data-ls": Type.Expressive.Data.letterSpacing,
 
-    // Gemini border beam stops (exception to Shade-DS; sampled from Wikimedia Google_Gemini_logo.svg)
-    "--gemini-blue": geminiBeamColors.blue,
-    "--gemini-indigo": geminiBeamColors.indigo,
-    "--gemini-purple": geminiBeamColors.purple,
-    "--gemini-pink": geminiBeamColors.pink,
+    // Gemini 2025+ border beam stops (exception to Shade-DS; sampled from Wikimedia Google_Gemini_icon_2025.svg star gradient only, never black)
     "--gemini-red": geminiBeamColors.red,
+    "--gemini-blue": geminiBeamColors.blue,
+    "--gemini-blue-light": geminiBeamColors.blueLight,
+    "--gemini-green": geminiBeamColors.green,
+    "--gemini-yellow": geminiBeamColors.yellow,
+    "--gemini-yellow-deep": geminiBeamColors.yellowDeep,
   };
 };
 

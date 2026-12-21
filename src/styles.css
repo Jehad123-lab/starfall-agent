@@ -651,6 +651,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   border: none;
   box-shadow: var(--shade-border-1px-surface3);
   border-radius: var(--shade-radius-full);
+  overflow: visible;
   transition: box-shadow var(--shade-time-subtle-1) ease, background var(--shade-time-subtle-1) ease;
 }
 /* Flat focus: swap getBorder1px color token only, same radius, zero size change */
@@ -724,6 +725,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   align-items: center;
   justify-content: flex-end;
   gap: var(--shade-space-xs);
+  overflow: visible;
 }
 .composer-btn-mic {
   flex: none;
@@ -766,6 +768,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  overflow: visible;
 }
 .mwb-scale {
   position: relative;
@@ -774,7 +777,30 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  overflow: visible;
+  isolation: isolate;
   transition: transform var(--shade-time-1x) cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* Soft outer Gemini glow (explicit Shifat exception to no-idle-shadow, voice button only; unclipped by composer/ancestors) */
+.mwb-scale::before {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--shade-space-xs));
+  z-index: -1;
+  border-radius: var(--shade-radius-full);
+  background: conic-gradient(
+    from 0deg,
+    var(--gemini-red) 0deg,
+    var(--gemini-blue-light) 70deg,
+    var(--gemini-blue) 90deg 130deg,
+    var(--gemini-green) 180deg,
+    var(--gemini-yellow-deep) 245deg,
+    var(--gemini-yellow) 270deg,
+    var(--gemini-red) 360deg
+  );
+  filter: blur(var(--shade-space-s));
+  opacity: calc(var(--shade-opacity-light) + var(--shade-opacity-subtle));
+  pointer-events: none;
 }
 @media (hover: hover) and (pointer: fine) {
   .mwb-mover:has(.mwb-btn:not(:disabled):hover) .mwb-scale {
@@ -811,12 +837,13 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   border-radius: inherit;
   background: conic-gradient(
     from var(--angle, 0deg),
-    var(--gemini-blue) 0deg,
-    var(--gemini-indigo) 72deg,
-    var(--gemini-purple) 144deg,
-    var(--gemini-pink) 216deg,
-    var(--gemini-red) 288deg,
-    var(--gemini-blue) 360deg
+    var(--gemini-red) 0deg,
+    var(--gemini-blue-light) 70deg,
+    var(--gemini-blue) 90deg 130deg,
+    var(--gemini-green) 180deg,
+    var(--gemini-yellow-deep) 245deg,
+    var(--gemini-yellow) 270deg,
+    var(--gemini-red) 360deg
   );
   opacity: calc(var(--shade-opacity-medium) - var(--shade-opacity-subtle) / 2);
 }
@@ -827,19 +854,23 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   background: conic-gradient(
     from var(--angle, 0deg),
     transparent 0deg 140deg,
-    color-mix(in srgb, var(--gemini-blue) 0%, transparent) 140deg,
-    var(--gemini-blue) 195deg,
-    var(--gemini-indigo) 235deg,
-    var(--gemini-purple) 275deg,
-    var(--gemini-pink) 312deg,
-    var(--gemini-red) 346deg,
-    color-mix(in srgb, var(--gemini-red) 0%, transparent) 360deg
+    color-mix(in srgb, var(--gemini-red) 0%, transparent) 140deg,
+    var(--gemini-red) 195deg,
+    var(--gemini-blue-light) 225deg,
+    var(--gemini-blue) 245deg 270deg,
+    var(--gemini-green) 300deg,
+    var(--gemini-yellow-deep) 325deg,
+    var(--gemini-yellow) 346deg,
+    color-mix(in srgb, var(--gemini-yellow) 0%, transparent) 360deg
   );
   filter: brightness(1.15) saturate(1.12);
   animation: mwb-beam-spin calc(var(--shade-time-4x) * 10) linear infinite;
 }
 .mwb-mover:has(.mwb-btn:disabled) .mwb-beam {
   opacity: var(--shade-opacity-disabled);
+}
+.mwb-mover:has(.mwb-btn:disabled) .mwb-scale::before {
+  opacity: var(--shade-opacity-subtle);
 }
 .mwb-mover:has(.mwb-btn:disabled) .mwb-beam::after {
   animation-play-state: paused;
