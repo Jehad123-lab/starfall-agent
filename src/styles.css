@@ -20,11 +20,19 @@ html {
      otherwise shifts width mid-transition (jitter). */
   scrollbar-gutter: stable;
 }
+html, body, #root {
+  height: 100%;
+}
 html, body {
   margin: 0;
   padding: 0;
   background: var(--shade-base-surface-1);
   color: var(--shade-base-content-1);
+  /* Fixed header/footer shell (Shifat 2026-12-21 19:18): the page itself
+     never scrolls — only the middle content region does, so the header
+     and the composer footer stay pinned in every scroll state. */
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 body {
   font-family: var(--shade-font-readable);
@@ -99,7 +107,9 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 
 /* ---- Layout shell (mobile first: rail is slide-in drawer) ---- */
 .shell {
-  min-height: 100dvh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   background: var(--shade-base-surface-1);
@@ -322,6 +332,8 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 
 .app {
   flex: 1;
+  min-height: 0;
+  height: 100%;
   width: 100%;
   max-width: 780px;
   margin: 0 auto;
@@ -330,7 +342,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   flex-direction: column;
 }
 .app.is-settings {
-  padding-bottom: calc(var(--shade-space-5xl) + env(safe-area-inset-bottom));
+  padding-bottom: 0;
 }
 /* Remove duplicate brand bar on mobile settings (RCA-08) */
 .app.is-settings .topbar {
@@ -355,6 +367,8 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 
 /* ---- Frameless header ---- */
 .topbar {
+  /* Fixed page header: outside the scrolling region, never moves. */
+  flex: none;
   position: relative;
   z-index: var(--z-sticky);
   min-height: var(--shade-height-l);
@@ -362,7 +376,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   align-items: center;
   justify-content: space-between;
   gap: var(--shade-space-s);
-  background: transparent;
+  background: var(--shade-base-surface-1);
   border: none;
   padding: var(--shade-space-s) 0;
 }
@@ -450,6 +464,8 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 /* ---- Main stage & conversation ---- */
 .main-stage {
   flex: 1;
+  min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
 }
@@ -459,6 +475,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 
 .stage-canvas {
   flex: 1;
+  min-height: 0;
   width: 100%;
   max-width: 760px;
   margin: 0 auto;
@@ -485,6 +502,11 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 }
 .thread-area.has-thread {
   flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  -webkit-overflow-scrolling: touch;
 }
 .thread-area.is-empty {
   padding: 0;
@@ -616,9 +638,11 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 
 /* ---- Fixed-slot optically trimmed pill composer (RCA-01, RCA-02, RCA-03, RCA-04) ---- */
 .composer-wrap {
+  /* Fixed page footer: outside the scrolling thread, always pinned to
+     the bottom (above the keyboard via 100dvh shell). */
   isolation: isolate;
-  position: sticky;
-  bottom: 0;
+  flex: none;
+  position: relative;
   z-index: var(--z-composer);
   width: 100%;
   padding: var(--shade-space-m) 0 calc(var(--shade-space-m) + env(safe-area-inset-bottom));
@@ -959,6 +983,9 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 
 /* ---- Settings page ---- */
 .settings-page {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
   width: 100%;
   max-width: 640px;
   margin: 0 auto;
@@ -966,10 +993,20 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   flex-direction: column;
   gap: var(--shade-space-l);
 }
+/* Only the settings content scrolls; the settings header stays fixed. */
+.settings-page > :not(.settings-header) {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: calc(var(--shade-space-5xl) + env(safe-area-inset-bottom));
+}
 /* Single header row, optically balanced gaps, bold high-contrast headline */
 .settings-header {
-  position: sticky;
-  top: 0;
+  flex: none;
+  position: relative;
   z-index: var(--z-sticky);
   display: flex;
   align-items: center;
@@ -1593,7 +1630,7 @@ select {
     padding: 0 var(--page-gutter);
   }
   .app.is-settings {
-    padding-bottom: var(--shade-space-5xl);
+    padding-bottom: 0;
   }
   .app.is-settings .topbar {
     display: flex;

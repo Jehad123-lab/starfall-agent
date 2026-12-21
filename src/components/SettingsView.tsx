@@ -400,7 +400,7 @@ export function SettingsView({
       </div>
 
       {detail === null ? (
-        <motion.div layout="position" className="settings-groups" data-layout="position">
+        <motion.div key="list" layout="position" className="settings-groups settings-scroll" data-layout="position">
           <motion.section layout="position" className="settings-group" aria-labelledby="sg-connections">
             <h3 id="sg-connections" className="settings-group-heading">Connections</h3>
             <ul className="settings-row-list">
@@ -601,7 +601,7 @@ export function SettingsView({
           </motion.section>
         </motion.div>
       ) : detail === "upsy" ? (
-        <motion.div layout="position" className="settings-detail-stack" ref={disclosureScopeRef}>
+        <motion.div key={detail} layout="position" className="settings-detail-stack settings-scroll" ref={disclosureScopeRef}>
           <motion.section layout="position" className="settings-card">
             <div className="settings-card-head">
               <h3 className="settings-card-title">Status</h3>
@@ -755,7 +755,7 @@ export function SettingsView({
           </motion.section>
         </motion.div>
       ) : detail === "appearance" ? (
-        <motion.div layout="position" className="settings-detail-stack">
+        <motion.div key={detail} layout="position" className="settings-detail-stack settings-scroll">
           <fieldset className="settings-group">
             <legend className="settings-group-heading">Theme</legend>
             <div className="settings-row-list">
@@ -784,7 +784,7 @@ export function SettingsView({
           </fieldset>
         </motion.div>
       ) : (
-        <motion.div layout="position" className="settings-detail-stack">{renderSectionContent(detail)}</motion.div>
+        <motion.div key={detail} layout="position" className="settings-detail-stack settings-scroll">{renderSectionContent(detail)}</motion.div>
       )}
     </div>
   );
