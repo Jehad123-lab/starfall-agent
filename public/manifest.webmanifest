@@ -48,7 +48,7 @@
   "theme_color": "#121212",
   "screenshots": [
     {
-      "src": "/og.png",
+      "src": "/og.png?v=203f24eb",
       "sizes": "1200x630",
       "type": "image/png",
       "form_factor": "wide",
