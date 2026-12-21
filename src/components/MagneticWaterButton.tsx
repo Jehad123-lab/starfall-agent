@@ -18,7 +18,24 @@ const DEFAULT_MAX_OFFSET = 6;
 const SPRING_STIFFNESS = 320;
 const SPRING_DAMPING = 24;
 const SPRING_MAX_STEP = 0.008;
+const POINTER_DOWN_MAX_AGE_MS = 1000;
 const LOCK_SCALE = { scale: 1, y: 0 } as const;
+
+function normalizeClientOffset(
+  el: HTMLElement,
+  clientX: number,
+  clientY: number,
+): { offsetX: number; offsetY: number } {
+  const rect = el.getBoundingClientRect();
+  const baseWidth = el.offsetWidth;
+  const baseHeight = el.offsetHeight;
+  const scaleX = baseWidth > 0 && rect.width > 0 ? rect.width / baseWidth : 1;
+  const scaleY = baseHeight > 0 && rect.height > 0 ? rect.height / baseHeight : 1;
+  return {
+    offsetX: (clientX - rect.left) / scaleX,
+    offsetY: (clientY - rect.top) / scaleY,
+  };
+}
 
 function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState<boolean>(() => {
@@ -51,9 +68,16 @@ function useMediaQuery(query: string): boolean {
  *    - Filter applied continuously to `.mwb-visual` (disc + icon together), matching
  *      the original whole-button filter. Gemini outer glow stays outside unfiltered.
  *    - Click-triggered TweenLite animation: 5s expansion (`-=300`, `600x600`) and
- *      3s displacement scale (`30 -> 0`) with default GSAP ease and exact Firefox
- *      +20 offset adjustment. Previous tweens are killed on rapid re-click (matching
- *      TweenLite default overwrite behavior in the original) and on unmount.
+ *      3s displacement scale (`30 -> 0`) with default GSAP ease. Starfall adaptation
+ *      uses the exact `.mwb-visual` border-box coordinate origin across all browsers
+ *      (original non-Firefox `+20` compensation removed after measured +20px/+20px
+ *      ripple drift), captures scale-normalized `.mwb-visual` `offsetX`/`offsetY` +
+ *      timestamp at `pointerdown` and reuses those stored offsets directly when click
+ *      occurs within 1000ms (preventing drift if the rect moves before click; fallback
+ *      click `clientX`/`clientY` are normalized against the current rect; keyboard
+ *      `e.detail === 0` stays centered). Previous tweens are killed on rapid
+ *      re-click (matching TweenLite default overwrite behavior in the original) and on
+ *      unmount.
  * 2. Magnetic hover proximity (separate Starfall feature): fine mouse pointers within
  *    proximityRadius gently pull the inner mover via rAF damped spring capped at maxOffset.
  *    Center is measured on the stationary anchor to avoid jitter loops or layout shifts.
@@ -69,6 +93,7 @@ export const MagneticWaterButton = React.forwardRef<HTMLButtonElement, MagneticW
   className,
   disabled = false,
   onClick,
+  onPointerDown,
   onKeyDown,
   onKeyUp,
   children,
@@ -87,6 +112,7 @@ export const MagneticWaterButton = React.forwardRef<HTMLButtonElement, MagneticW
     feImage: null,
     dm: null,
   });
+  const lastPointerDownRef = useRef<{ offsetX: number; offsetY: number; time: number } | null>(null);
 
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const finePointer = useMediaQuery("(pointer: fine)");
@@ -105,6 +131,7 @@ export const MagneticWaterButton = React.forwardRef<HTMLButtonElement, MagneticW
   // Reset filter attributes and stop tweens if disabled or reduced motion turns on.
   useEffect(() => {
     if (!rippleEnabled) {
+      lastPointerDownRef.current = null;
       killRippleTweens();
       const turb = feImageRef.current;
       if (turb) {
@@ -229,7 +256,27 @@ export const MagneticWaterButton = React.forwardRef<HTMLButtonElement, MagneticW
     };
   }, [finePointer, reducedMotion, disabled, proximityRadius, maxOffset]);
 
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (rippleEnabled) {
+      const refEl = visualRef.current ?? anchorRef.current;
+      if (refEl) {
+        const { offsetX, offsetY } = normalizeClientOffset(refEl, e.clientX, e.clientY);
+        lastPointerDownRef.current = {
+          offsetX,
+          offsetY,
+          time: Date.now(),
+        };
+      } else {
+        lastPointerDownRef.current = null;
+      }
+    }
+    onPointerDown?.(e);
+  };
+
   const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const pointerPoint = lastPointerDownRef.current;
+    lastPointerDownRef.current = null;
+
     if (rippleEnabled) {
       const turb = feImageRef.current;
       const dm = dispRef.current;
@@ -239,25 +286,37 @@ export const MagneticWaterButton = React.forwardRef<HTMLButtonElement, MagneticW
         let offsetX = fallbackHalf;
         let offsetY = fallbackHalf;
 
-        if (refEl) {
-          const rect = refEl.getBoundingClientRect();
-          if (e.detail === 0) {
-            offsetX = rect.width > 0 ? rect.width / 2 : fallbackHalf;
-            offsetY = rect.height > 0 ? rect.height / 2 : fallbackHalf;
-          } else {
-            offsetX = e.clientX - rect.left;
-            offsetY = e.clientY - rect.top;
+        if (e.detail === 0) {
+          if (refEl) {
+            const rect = refEl.getBoundingClientRect();
+            const baseWidth = refEl.offsetWidth;
+            const baseHeight = refEl.offsetHeight;
+            offsetX = baseWidth > 0 ? baseWidth / 2 : rect.width > 0 ? rect.width / 2 : fallbackHalf;
+            offsetY = baseHeight > 0 ? baseHeight / 2 : rect.height > 0 ? rect.height / 2 : fallbackHalf;
           }
+        } else if (
+          pointerPoint !== null &&
+          Date.now() - pointerPoint.time <= POINTER_DOWN_MAX_AGE_MS
+        ) {
+          // Reuse offsets captured at pointerdown directly instead of recomputing
+          // against a rect that may have shifted before click fired.
+          offsetX = pointerPoint.offsetX;
+          offsetY = pointerPoint.offsetY;
+        } else if (refEl) {
+          const normalized = normalizeClientOffset(refEl, e.clientX, e.clientY);
+          offsetX = normalized.offsetX;
+          offsetY = normalized.offsetY;
         }
 
-        // Exact Codrops DistortedButtonEffects #09 click tween logic (initBt9).
-        const isFF =
-          typeof navigator !== "undefined" && !!navigator.userAgent.match(/firefox/i);
+        // Codrops DistortedButtonEffects #09 tween logic (initBt9) with exact `.mwb-visual`
+        // border-box origin. Original non-Firefox +20 compensation is removed for all browsers:
+        // Starfall has no original outer-ring geometry, so +20 shifted the ripple center +20px
+        // right/+20px down (measured 28,28 -> 48,48; 15.7,15.7 -> 36,36).
         killRippleTweens();
         TweenLite.set(turb, {
           attr: {
-            x: isFF ? offsetX : offsetX + 20,
-            y: isFF ? offsetY : offsetY + 20,
+            x: offsetX,
+            y: offsetY,
             width: 0,
             height: 0,
           },
@@ -325,6 +384,7 @@ export const MagneticWaterButton = React.forwardRef<HTMLButtonElement, MagneticW
               whileTap={LOCK_SCALE}
               animate={LOCK_SCALE}
               onClick={handleClick}
+              onPointerDown={handlePointerDown}
               onKeyDown={onKeyDown}
               onKeyUp={onKeyUp}
               {...rest}
