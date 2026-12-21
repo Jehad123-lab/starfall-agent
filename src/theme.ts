@@ -283,7 +283,10 @@ export const getShadeCssVars = (resolved: ShadeResolvedTheme = "dark"): Record<s
     "--shade-focus-content-1": Focus.Content[1],
     "--shade-active-surface-1": Active.Surface[1],
     "--shade-active-content-1": Active.Content[1],
-    "--shade-scrim": hexToRgba(Base.Surface[1], Opacity.High),
+    // Scrim must dim in both themes: dark Surface 1 is near-black, light
+    // Surface 1 is white (a white "scrim" would not dim), so light uses
+    // exact Base Content 1 at the same Opacity.High token.
+    "--shade-scrim": hexToRgba(resolved === "light" ? Base.Content[1] : Base.Surface[1], Opacity.High),
     "--shade-base-content-muted": hexToRgba(Base.Content[2], Opacity.High),
 
     // Custom 1px borders via Shade-DS getBorder1px / getBorder1pxEdge
@@ -295,10 +298,13 @@ export const getShadeCssVars = (resolved: ShadeResolvedTheme = "dark"): Record<s
     "--shade-border-1px-warning": getBorder1px(Warning.Content[1]).boxShadow,
     "--shade-border-1px-error": getBorder1px(Error.Content[1]).boxShadow,
 
-    // Single-edge 1px dividers (softened with Opacity.Medium per Shade-DS Theme.tsx)
-    "--shade-border-1px-top-content3": getBorder1pxEdge(hexToRgba(Base.Content[3], Opacity.Medium), "top").boxShadow,
-    "--shade-border-1px-bottom-content3": getBorder1pxEdge(hexToRgba(Base.Content[3], Opacity.Medium), "bottom").boxShadow,
-    "--shade-border-1px-right-content3": getBorder1pxEdge(hexToRgba(Base.Content[3], Opacity.Medium), "right").boxShadow,
+    // Single-edge 1px dividers reuse the exact button border token
+    // (Base Content 3). Dark softens with Opacity.Medium per Shade-DS
+    // Theme.tsx; light at Medium over white measured ~1.7:1 (near-invisible),
+    // so light uses full Content 3 (~3.5:1, same perceived weight as dark).
+    "--shade-border-1px-top-content3": getBorder1pxEdge(resolved === "light" ? Base.Content[3] : hexToRgba(Base.Content[3], Opacity.Medium), "top").boxShadow,
+    "--shade-border-1px-bottom-content3": getBorder1pxEdge(resolved === "light" ? Base.Content[3] : hexToRgba(Base.Content[3], Opacity.Medium), "bottom").boxShadow,
+    "--shade-border-1px-right-content3": getBorder1pxEdge(resolved === "light" ? Base.Content[3] : hexToRgba(Base.Content[3], Opacity.Medium), "right").boxShadow,
 
     // Focus outlines
     "--shade-outline-1px-focus": getOutline1px(Focus.Content[1]).outline,
@@ -440,6 +446,10 @@ export const applyShadeTokens = (
   activeResolvedTheme = resolved;
   root.setAttribute("data-shade-theme", resolved);
   root.style.colorScheme = resolved;
+  // Browser chrome follows the exact Base Surface 1 token of the active theme.
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute("content", getShadePalette(resolved).Base.Surface[1]);
   const vars = getShadeCssVars(resolved);
   for (const [name, value] of Object.entries(vars)) {
     root.style.setProperty(name, value);

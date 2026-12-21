@@ -14,7 +14,6 @@
     "@phosphor-icons/react": "^2.1.10",
     "@vercel/blob": "^3.0.0",
     "framer-motion": "^15.0.3",
-    "gsap": "3.13.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "web-push": "^4.0.0"

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
-import { TweenLite } from "gsap";
+import { animate, type AnimationPlaybackControls } from "framer-motion";
 import ripplePng from "../assets/ripple.svg";
 import { Button, type ButtonProps } from "./core/Button";
 import { shadeTokens } from "../theme";
@@ -11,7 +11,7 @@ export interface MagneticWaterButtonProps extends ButtonProps {
   maxOffset?: number;
 }
 
-type TweenInstance = ReturnType<typeof TweenLite.to>;
+type TweenInstance = AnimationPlaybackControls;
 
 const DEFAULT_PROXIMITY_RADIUS = 72;
 const DEFAULT_MAX_OFFSET = 6;
@@ -58,7 +58,7 @@ function useMediaQuery(query: string): boolean {
 /**
  * Primary circle wrapper for Shade-DS Button adding:
  * 1. Exact Codrops DistortedButtonEffects #09 ripple click effect
- *    (Adrien Denat; ripple based on Blake Bowen; TweenLite/GSAP by Jack Doyle/GreenSock;
+ *    (Adrien Denat; ripple based on Blake Bowen; original TweenLite/GSAP by Jack Doyle/GreenSock, replaced here by Framer Motion animate;
  *    Codrops/MIT license: integrate and build upon, do not redistribute as-is):
  *    - SVG filter `filter-ripple-2` with original default filter region, exact chain
  *      feImage (exact ripple.png bytes embedded in src/assets/ripple.svg — byte-identical
@@ -67,7 +67,7 @@ function useMediaQuery(query: string): boolean {
  *      feComposite (in) -> feComposite (over SourceGraphic).
  *    - Filter applied continuously to `.mwb-visual` (disc + icon together), matching
  *      the original whole-button filter. Gemini outer glow stays outside unfiltered.
- *    - Click-triggered TweenLite animation: 5s expansion (`-=300`, `600x600`) and
+ *    - Click-triggered Motion animation (exact TweenLite timing/ease): 5s expansion (`-=300`, `600x600`) and
  *      3s displacement scale (`30 -> 0`) with default GSAP ease. Starfall adaptation
  *      uses the exact `.mwb-visual` border-box coordinate origin across all browsers
  *      (original non-Firefox `+20` compensation removed after measured +20px/+20px
@@ -75,8 +75,8 @@ function useMediaQuery(query: string): boolean {
  *      timestamp at `pointerdown` and reuses those stored offsets directly when click
  *      occurs within 1000ms (preventing drift if the rect moves before click; fallback
  *      click `clientX`/`clientY` are normalized against the current rect; keyboard
- *      `e.detail === 0` stays centered). Previous tweens are killed on rapid
- *      re-click (matching TweenLite default overwrite behavior in the original) and on
+ *      `e.detail === 0` stays centered). Previous animations are stopped on rapid
+ *      re-click (matching the original overwrite behavior) and on
  *      unmount.
  * 2. Magnetic hover proximity (separate Starfall feature): fine mouse pointers within
  *    proximityRadius gently pull the inner mover via rAF damped spring capped at maxOffset.
@@ -119,13 +119,13 @@ export const MagneticWaterButton = React.forwardRef<HTMLButtonElement, MagneticW
   const rippleEnabled = !disabled && !reducedMotion;
 
   const killRippleTweens = useCallback(() => {
-    rippleTweensRef.current.feImage?.kill();
-    rippleTweensRef.current.dm?.kill();
+    rippleTweensRef.current.feImage?.stop();
+    rippleTweensRef.current.dm?.stop();
     rippleTweensRef.current.feImage = null;
     rippleTweensRef.current.dm = null;
   }, []);
 
-  // Cleanup active GSAP tweens on unmount.
+  // Cleanup active Motion animations on unmount.
   useEffect(() => () => killRippleTweens(), [killRippleTweens]);
 
   // Reset filter attributes and stop tweens if disabled or reduced motion turns on.
@@ -313,23 +313,30 @@ export const MagneticWaterButton = React.forwardRef<HTMLButtonElement, MagneticW
         // Starfall has no original outer-ring geometry, so +20 shifted the ripple center +20px
         // right/+20px down (measured 28,28 -> 48,48; 15.7,15.7 -> 36,36).
         killRippleTweens();
-        TweenLite.set(turb, {
-          attr: {
-            x: offsetX,
-            y: offsetY,
-            width: 0,
-            height: 0,
+        turb.setAttribute("x", String(offsetX));
+        turb.setAttribute("y", String(offsetY));
+        turb.setAttribute("width", "0");
+        turb.setAttribute("height", "0");
+        // Framer Motion animate() replaces GSAP TweenLite (removed per
+        // Shifat: "Rm gsap. Framer motion is enough") with the exact
+        // effect-9 timing and GSAP's default power1.out ease curve
+        // (1-(1-t)^2), so the watery feel is unchanged.
+        const power1Out = (t: number) => 1 - (1 - t) ** 2;
+        rippleTweensRef.current.feImage = animate(0, 1, {
+          duration: 5,
+          ease: power1Out,
+          onUpdate: (v) => {
+            turb.setAttribute("x", String(offsetX - 300 * v));
+            turb.setAttribute("y", String(offsetY - 300 * v));
+            turb.setAttribute("width", String(600 * v));
+            turb.setAttribute("height", String(600 * v));
           },
         });
-        rippleTweensRef.current.feImage = TweenLite.to(turb, 5, {
-          attr: { x: "-=300", y: "-=300", width: 600, height: 600 },
+        rippleTweensRef.current.dm = animate(30, 0, {
+          duration: 3,
+          ease: power1Out,
+          onUpdate: (v) => dm.setAttribute("scale", String(v)),
         });
-        rippleTweensRef.current.dm = TweenLite.fromTo(
-          dm,
-          3,
-          { attr: { scale: 30 } },
-          { attr: { scale: 0 } },
-        );
       }
     }
     onClick?.(e);
@@ -377,7 +384,7 @@ export const MagneticWaterButton = React.forwardRef<HTMLButtonElement, MagneticW
               variant="tertiary"
               size="L"
               customRadius="full"
-              customColor={shadeTokens.Accent.Content[1]}
+              customColor="var(--shade-accent-content-1)"
               className={className ? `mwb-btn ${className}` : "mwb-btn"}
               disabled={disabled}
               whileHover={LOCK_SCALE}

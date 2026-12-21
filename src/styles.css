@@ -1769,3 +1769,23 @@ select {
     line-height: var(--shade-title-l-lh);
   }
 }
+
+/* ---- Light-mode contrast (exact Shade-DS tokens only) ----
+   Light Success Content 1 (#1E8E3E on white = 4.21:1) and Warning
+   Content 1 (#E67C00 on white = 2.9:1) fail AA for small text, so light
+   small status text uses exact Base Content 1; status color stays on
+   borders/dots/tracks (containers + 1px custom borders). Dark values
+   already pass, untouched. */
+[data-shade-theme="light"] .status .ok,
+[data-shade-theme="light"] .status .warn,
+[data-shade-theme="light"] .switch-row[aria-checked="true"] .switch-state {
+  color: var(--shade-base-content-1);
+}
+/* Gemini pastel glow washes out on white at dark-tuned opacity; light
+   uses exact Opacity.High / Opacity.Medium+Subtle tokens, same hues. */
+[data-shade-theme="light"] .mwb-scale::before {
+  opacity: var(--shade-opacity-high);
+}
+[data-shade-theme="light"] .mwb-scale::after {
+  opacity: calc(var(--shade-opacity-medium) + var(--shade-opacity-light));
+}

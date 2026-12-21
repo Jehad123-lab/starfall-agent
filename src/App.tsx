@@ -2184,7 +2184,7 @@ export default function App() {
             variant="tertiary"
             size="M"
             customRadius="full"
-            customColor={shadeTokens.Base.Content[2]}
+            customColor="var(--shade-base-content-2)"
             className="panel-close"
             onClick={() => closePanel(true)}
             aria-label="Close sidebar"
@@ -2201,8 +2201,8 @@ export default function App() {
           variant="tertiary"
           size="M"
           customRadius={shadeTokens.Radius.L}
-          customFill={route.page === "main" ? shadeTokens.Base.Surface[2] : undefined}
-          customColor={route.page === "main" ? shadeTokens.Base.Content[1] : shadeTokens.Base.Content[2]}
+          customFill={route.page === "main" ? "var(--shade-base-surface-2)" : undefined}
+          customColor={route.page === "main" ? "var(--shade-base-content-1)" : "var(--shade-base-content-2)"}
           className="rail-btn"
           style={{ width: "100%", ...BTN_M_STYLE }}
           aria-current={route.page === "main" ? "page" : undefined}
@@ -2397,7 +2397,7 @@ export default function App() {
               variant="tertiary"
               size="M"
               customRadius="full"
-              customColor={shadeTokens.Base.Content[2]}
+              customColor="var(--shade-base-content-2)"
               className="menu-btn"
               onClick={() => { unlockUiSounds(); setPanelOpen(true); playUiSound("panelOpen"); }}
               aria-label="Open sidebar"
@@ -2470,7 +2470,7 @@ export default function App() {
                             variant="tertiary"
                             size="M"
                             customRadius="full"
-                            customColor={copiedMsgId === m.id ? shadeTokens.Success.Content[1] : shadeTokens.Base.Content[2]}
+                            customColor={copiedMsgId === m.id ? "var(--shade-success-content-1)" : "var(--shade-base-content-2)"}
                             className="msg-action-btn"
                             onClick={() => void copyAssistantMessage(m.id, m.text)}
                             aria-label={copiedMsgId === m.id ? "Copied" : "Copy"}
@@ -2547,7 +2547,7 @@ export default function App() {
                         variant="tertiary"
                         size="S"
                         customRadius="full"
-                        customColor={shadeTokens.Base.Content[2]}
+                        customColor="var(--shade-base-content-2)"
                         className="attach-remove"
                         onClick={() => removeAttachment(a.id)}
                         aria-label={`Remove ${a.name}`}
@@ -2566,7 +2566,7 @@ export default function App() {
                     variant="tertiary"
                     size="M"
                     customRadius="full"
-                    customColor={shadeTokens.Base.Content[2]}
+                    customColor="var(--shade-base-content-2)"
                     className="composer-add"
                     onClick={() => fileInputRef.current?.click()}
                     aria-label="Add files"
@@ -2608,7 +2608,7 @@ export default function App() {
                 </div>
                 <div className="composer-action-slot">
                   {!activeWorking && typed.trim() && (
-                    <Button type="button" variant="tertiary" size="M" customRadius="full" customColor={shadeTokens.Base.Content[2]} className="composer-btn-mic" onClick={startTalking} aria-label="Talk" title="Talk">
+                    <Button type="button" variant="tertiary" size="M" customRadius="full" customColor="var(--shade-base-content-2)" className="composer-btn-mic" onClick={startTalking} aria-label="Talk" title="Talk">
                       <Microphone size={18} weight="fill" aria-hidden="true" />
                     </Button>
                   )}
@@ -2636,7 +2636,7 @@ export default function App() {
                     variant="outline"
                     size="M"
                     customRadius="full"
-                    customColor={shadeTokens.Base.Content[2]}
+                    customColor="var(--shade-base-content-2)"
                     className="btn-auto starter-chip"
                    
                     onClick={() => sendStarter("Remind me tomorrow 7pm")}
@@ -2649,7 +2649,7 @@ export default function App() {
                     variant="outline"
                     size="M"
                     customRadius="full"
-                    customColor={shadeTokens.Base.Content[2]}
+                    customColor="var(--shade-base-content-2)"
                     className="btn-auto starter-chip"
                    
                     onClick={() => sendStarter("Remember this")}
@@ -2662,7 +2662,7 @@ export default function App() {
                     variant="outline"
                     size="M"
                     customRadius="full"
-                    customColor={shadeTokens.Base.Content[2]}
+                    customColor="var(--shade-base-content-2)"
                     className="btn-auto starter-chip"
                    
                     onClick={() => sendStarter("What can you do?")}
