@@ -2,8 +2,8 @@
  * Every localStorage key Starfall owns — one registry (DX refactor
  * 2026-12-21). Values are frozen: renaming a value would orphan saved
  * user state, so only add new keys, never change existing ones.
- * index.html boot script mirrors themeMode/preferredName/greetingName
- * literally (it runs before any bundle) — keep those three in sync.
+ * index.html boot script mirrors themeMode literally (it runs before
+ * any bundle, for the 3D logo loader background) — keep it in sync.
  */
 export const STORAGE_KEYS = {
   themeMode: "starfall.themeMode",
