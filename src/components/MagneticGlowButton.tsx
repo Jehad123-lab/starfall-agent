@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Button, type ButtonProps } from "./core/Button";
+import { spawnPageRipple } from "./PageRipple";
 
 export interface MagneticGlowButtonProps extends ButtonProps {
   proximityRadius?: number;
@@ -175,8 +176,13 @@ export const MagneticGlowButton = React.forwardRef<HTMLButtonElement, MagneticGl
 
   useEffect(() => () => window.clearTimeout(pressTimerRef.current), []);
 
-  const pressGlow = () => {
-    if (!disabled && !reducedMotion) setPressing(true);
+  const pressGlow = (e?: React.PointerEvent<HTMLSpanElement>) => {
+    if (disabled) return;
+    if (!reducedMotion) setPressing(true);
+    // Full-page organic turbulence ring ripple from the exact click origin
+    // (Shifat 2026-12-21 20:55 Dhaka; supersedes the earlier no-extra-
+    // elements click rule for this one requested effect).
+    if (e) spawnPageRipple(e.clientX, e.clientY);
   };
   const releaseGlow = () => setPressing(false);
 
@@ -186,8 +192,11 @@ export const MagneticGlowButton = React.forwardRef<HTMLButtonElement, MagneticGl
     if (disabled) return;
     e.stopPropagation();
     if (e.detail === 0) {
-      // Keyboard activation has no pointerdown/up pair: brief glow pulse.
+      // Keyboard activation has no pointerdown/up pair: brief glow pulse
+      // + ripple from the button center.
       pressGlow();
+      const rect = anchorRef.current?.getBoundingClientRect();
+      if (rect) spawnPageRipple(rect.left + rect.width / 2, rect.top + rect.height / 2);
       window.clearTimeout(pressTimerRef.current);
       pressTimerRef.current = window.setTimeout(releaseGlow, 180);
     }
