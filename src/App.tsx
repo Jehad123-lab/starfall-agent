@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ComponentType, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowCounterClockwise } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise";
 import { ArrowLeft } from "@phosphor-icons/react/dist/csr/ArrowLeft";
 import { ArrowUp } from "@phosphor-icons/react/dist/csr/ArrowUp";
@@ -16,7 +16,6 @@ import { FileAudio } from "@phosphor-icons/react/dist/csr/FileAudio";
 import { FilePdf } from "@phosphor-icons/react/dist/csr/FilePdf";
 import { FileText } from "@phosphor-icons/react/dist/csr/FileText";
 import { GearSix } from "@phosphor-icons/react/dist/csr/GearSix";
-import { HandPalm } from "@phosphor-icons/react/dist/csr/HandPalm";
 import { Key } from "@phosphor-icons/react/dist/csr/Key";
 import { List } from "@phosphor-icons/react/dist/csr/List";
 import { Microphone } from "@phosphor-icons/react/dist/csr/Microphone";
@@ -30,10 +29,10 @@ import { Stop } from "@phosphor-icons/react/dist/csr/Stop";
 import { Trash } from "@phosphor-icons/react/dist/csr/Trash";
 import { UserCircle } from "@phosphor-icons/react/dist/csr/UserCircle";
 import { X } from "@phosphor-icons/react/dist/csr/X";
-import type { Icon } from "@phosphor-icons/react/dist/lib/types";
+import type { IconWeight } from "@phosphor-icons/react/dist/lib/types";
 // Starfall lite — humane voice agent.
 // Gemini 4 Live is ears + mouth only: it listens, talks back, and emits
-// propose_action intents. Decision 2 is the brain + hands dispatcher,
+// propose_action intents. Decision 2 is the brain + connectors dispatcher,
 // running IN PARALLEL to the voice loop: it decides (choice/noul/score),
 // then the executor calls MCP functions (pods/memory/scheduling) and
 // progress events stream back for Live to speak. No pod code here. Eye/mouth tracking is deferred — voice alone
@@ -76,6 +75,7 @@ import {
   type PendingAttachment,
 } from "./attachments";
 import { Button } from "./components/core/Button";
+import { McpIcon } from "./components/McpIcon";
 import { shadeTokens } from "./theme";
 
 interface FeedItem { id: number; text: string; source: string; at: string }
@@ -83,22 +83,26 @@ interface ChatMsg { id: number; role: "user" | "assistant"; text: string; attach
 interface PendingCall {
   server: McpServerConfig; tool: string; args: Record<string, unknown>; why: string;
 }
-type SettingsSection = "hands" | "memory" | "schedules" | "key" | "account" | "activity" | "install";
+type SettingsSection = "connectors" | "memory" | "schedules" | "key" | "account" | "activity" | "install";
 type Route =
   | { page: "main" }
   | { page: "settings"; section: SettingsSection };
 
 const SETTINGS_SECTIONS: readonly SettingsSection[] = [
-  "hands", "memory", "schedules", "key", "account", "activity", "install",
+  "connectors", "memory", "schedules", "key", "account", "activity", "install",
 ];
 
 function parseRoute(hash: string): Route {
   if (!hash || hash === "#" || hash === "#/") return { page: "main" };
   if (hash === "#/settings" || hash === "#/settings/") {
-    return { page: "settings", section: "hands" };
+    return { page: "settings", section: "connectors" };
   }
   if (hash.startsWith("#/settings/")) {
     const raw = hash.slice("#/settings/".length).split(/[?#]/)[0].replace(/\/+$/, "");
+    // Backward-compat: old #/settings/hands opens Connectors.
+    if (raw === "hands") {
+      return { page: "settings", section: "connectors" };
+    }
     if ((SETTINGS_SECTIONS as readonly string[]).includes(raw)) {
       return { page: "settings", section: raw as SettingsSection };
     }
@@ -139,7 +143,7 @@ function needsServerAuth(server: McpServerConfig): boolean {
 
 const DEFAULT_PRESET_NOTES = new Set([
   ...MCP_PRESETS.map((p) => p.note),
-  "Paste the hands address. Pairing is automatic.",
+  "Paste the connector address. Pairing is automatic.",
 ]);
 
 function routeHash(route: Route): string {
@@ -333,7 +337,7 @@ export default function App() {
     async () => ({ error: "Memory is still loading." }),
   );
   const executeToolRef = useRef<(serverId: string, tool: string, args: Record<string, unknown>, why: string) => Promise<Record<string, unknown>>>(
-    async () => ({ error: "Hands are still loading." }),
+    async () => ({ error: "Connectors are still loading." }),
   );
   const handleDemoGoalRef = useRef<(text: string) => Promise<void>>(async () => {});
   const runningSchedRef = useRef(new Set<string>());
@@ -501,7 +505,7 @@ export default function App() {
     serverId: string, toolName: string, args: Record<string, unknown>, why: string,
   ): Promise<Record<string, unknown>> => {
     const server = serversRef.current.find((s) => s.id === serverId);
-    if (!server) return { error: "That hand is not paired anymore." };
+    if (!server) return { error: "That connector is not paired anymore." };
     const tool = server.tools.find((t) => t.name === toolName);
     if (server.paused) return { error: `${server.name} is paused, so nothing ran.` };
     if (!tool?.allowed || !server.scopes.includes(tool.scope)) {
@@ -1018,8 +1022,8 @@ export default function App() {
       setLiveState("live");
       void acquireWakeLock().then((lock) => { wakeLockRef.current = lock; });
       setStatus(handCount
-        ? `Listening — Decision 2 has ${handCount} hand tools ready. Just tell me.`
-        : "Listening. Pair a hand in Hands and Decision 2 can act, too.");
+        ? `Listening — Decision 2 has ${handCount} connector tools ready. Just tell me.`
+        : "Listening. Pair a connector in Connectors and Decision 2 can act, too.");
       log(`Live session open (ears+mouth, voice ${voice}, auth: ${session.authRoute}, propose_action only; Decision 2 dispatcher parallel, ${handCount} MCP tools).`, "live");
       // If files were queued before Talk opened Live, keep chips visible while
       // connecting and send their context/images once the session is open.
@@ -1095,7 +1099,7 @@ export default function App() {
     try {
       const tools = toolCandidates();
       if (!tools.length) {
-        speakDemoRef.current("I heard you. This is demo mode — add your free key for Gemini Live, and pair your DroidPod in Hands so I can act.");
+        speakDemoRef.current("I heard you. This is demo mode — add your free key for Gemini Live, and pair your DroidPod in Connectors so I can act.");
         return;
       }
       const match = matchToolLocally(text, tools);
@@ -1223,7 +1227,7 @@ export default function App() {
 
   /**
    * 24/7 scheduling is ON by default. This uploads the executor profile
-   * (schedules + paired hands) so Vercel runs it even when closed.
+   * (schedules + paired connectors) so Vercel runs it even when closed.
    * Silent auto-upload never prompts for push permission; manual toggle
    * may. Turning off disables the profile (data kept for re-enable);
    * deleting account data is a separate explicit action.
@@ -1343,7 +1347,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [github?.user?.login, Boolean(memory)]);
 
-  // Keep the 24/7 executor profile fresh when hands/schedules change.
+  // Keep the 24/7 executor profile fresh when connectors/schedules change.
   const automationTimerRef = useRef<number | null>(null);
   useEffect(() => {
     if (!memory?.settings.cloud24 || memory.settings.scheduling24ExplicitOff) return;
@@ -1402,7 +1406,7 @@ export default function App() {
 
   const testMcp = async (server: McpServerConfig) => {
     if (server.paused) { log(`${server.name} is paused. Unpause to pair.`, "mcp"); return; }
-    updateServer(server.id, { status: "connecting", note: "Reaching your hands…" });
+    updateServer(server.id, { status: "connecting", note: "Reaching your connector…" });
     try {
       const tools = await listMcpTools(server);
       const merged = tools.map((t) => ({
@@ -1414,7 +1418,7 @@ export default function App() {
         route: server.route, note: tools.length ? `Ready — ${tools.length} actions found, safe ones on.` : "Connected, but no actions found.",
       });
       log(`${server.name}: connected, ${tools.length} tools (${tools.slice(0, 6).map((t) => t.name).join(", ")}${tools.length > 6 ? "…" : ""})`, "mcp");
-      setStatus("Hands connected.");
+      setStatus("Connectors connected.");
     } catch (err) {
       const msg = err instanceof Error ? err.message : "unreachable";
       updateServer(server.id, { status: /HTTPS/.test(msg) ? "needs-https" : "unreachable", tools: [], note: msg });
@@ -1720,8 +1724,14 @@ export default function App() {
   const activityItems = feed.slice(0, 20);
   const showInstallNav = !installed && (Boolean(installEvent) || isIos());
   const isSettings = route.page === "settings";
-  const settingsNavItems: { id: SettingsSection; label: string; hint?: string; icon: Icon }[] = [
-    { id: "hands", label: "Hands", icon: HandPalm },
+  type NavIcon = ComponentType<{
+    size?: number | string;
+    weight?: IconWeight;
+    className?: string;
+    "aria-hidden"?: boolean | "true" | "false";
+  }>;
+  const settingsNavItems: { id: SettingsSection; label: string; hint?: string; icon: NavIcon }[] = [
+    { id: "connectors", label: "Connectors", icon: McpIcon },
     { id: "memory", label: "Memory", icon: Brain },
     { id: "schedules", label: "Schedules", icon: Clock },
     { id: "key", label: "AI key", hint: "Free, no card", icon: Key },
@@ -1905,13 +1915,13 @@ export default function App() {
 
         <nav className="rail-nav" aria-label="Sections">
           <a
-            className={`rail-item ${route.page === "settings" && route.section === "hands" ? "active" : ""}`}
-            href="#/settings/hands"
-            aria-current={route.page === "settings" && route.section === "hands" ? "page" : undefined}
-            onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "hands" }); }}
+            className={`rail-item ${route.page === "settings" && route.section === "connectors" ? "active" : ""}`}
+            href="#/settings/connectors"
+            aria-current={route.page === "settings" && route.section === "connectors" ? "page" : undefined}
+            onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "connectors" }); }}
           >
-            <span className="rail-icon-box"><HandPalm className="rail-icon" size={20} weight="regular" aria-hidden="true" /></span>
-            <span className="rail-label">Hands</span>
+            <span className="rail-icon-box"><McpIcon className="rail-icon" size={20} weight="regular" aria-hidden="true" /></span>
+            <span className="rail-label">Connectors</span>
           </a>
           <a
             className={`rail-item ${route.page === "settings" && route.section === "memory" ? "active" : ""}`}
@@ -2314,9 +2324,9 @@ export default function App() {
             </div>
 
             <div className="settings-body">
-              {route.section === "hands" && (
-                <section className="settings-section" id="hands" aria-labelledby="hands-heading">
-                  <h2 id="hands-heading" className="sr-only">Hands</h2>
+              {route.section === "connectors" && (
+                <section className="settings-section" id="connectors" aria-labelledby="connectors-heading">
+                  <h2 id="connectors-heading" className="sr-only">Connectors</h2>
                   <div className="section-head">
                     <p className="section-sub">Safe actions run; risky ask first.</p>
                     {handsHint && <span className="summary-meta">{handsHint}</span>}
@@ -2335,7 +2345,7 @@ export default function App() {
                         </div>
                         {showNote && <p className="hint">{server.note}</p>}
                         <div className="row" style={{ marginTop: shadeTokens.Space.S }}>
-                          <input type="text" value={server.url} placeholder="https://your-hands.example.com/mcp"
+                          <input type="text" value={server.url} placeholder="https://your-connector.example.com/mcp"
                             aria-label={`${server.name} address`}
                             onChange={(e) => updateServer(server.id, { url: e.target.value })}
                             onPaste={(e) => {
@@ -2444,7 +2454,7 @@ export default function App() {
                   <div className="row" style={{ marginTop: shadeTokens.Space.M }}>
                     <Button type="button" variant="outline" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => setServers((list) => [...list, newMcpServer()])}>
                       <Plus size={16} weight="regular" aria-hidden="true" />
-                      <span>Add hands</span>
+                      <span>Add connector</span>
                     </Button>
                   </div>
                   <details className="more">
@@ -2815,7 +2825,7 @@ export default function App() {
                           <div className="field-row field-row-even">
                             <select value={eventServerId} aria-label="Event server"
                               onChange={(e) => { setEventServerId(e.target.value); setEventTool(""); }}>
-                              <option value="">Choose paired hand…</option>
+                              <option value="">Choose paired connector…</option>
                               {servers.filter((x) => x.status === "connected").map((x) => (
                                 <option key={x.id} value={x.id}>{x.name}</option>
                               ))}
@@ -2837,7 +2847,7 @@ export default function App() {
                               aria-label="Event action" onChange={(e) => setEventAction(e.target.value)} />
                             <Button type="button" variant="secondary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap btn-row-action" style={BTN_M_STYLE} onClick={() => {
                               if (!eventServerId || !eventTool || !eventCondition.trim() || !eventAction.trim()) {
-                                log("Event schedule needs a hand, a read tool, a when, and a then.", "schedule");
+                                log("Event schedule needs a connector, a read tool, a when, and a then.", "schedule");
                                 return;
                               }
                               void upsertSchedule(makeEventSchedule({

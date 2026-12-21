@@ -1,4 +1,4 @@
-// Starfall hands = MCP servers. No pod code lives here.
+// Starfall connectors = MCP servers. No pod code lives here.
 // Official MCP TypeScript SDK, Streamable HTTP client transport, so any MCP
 // server works realtime: DroidPod first, WinPod, BrowserPod, Playwright MCP,
 // Filesystem MCP (read-only), or anything the user adds. Presets are just
@@ -42,11 +42,11 @@ export interface McpServerConfig {
 }
 
 export const MCP_PRESETS: { name: string; url: string; note: string }[] = [
-  { name: "Phone hands · DroidPod", url: "", note: "Paste the address from DroidPod. Pairing is automatic." },
-  { name: "Other hands", url: "", note: "Paste any hands address, e.g. https://your-mcp.example.com/mcp" },
-  { name: "PC hands · WinPod", url: "", note: "Paste the address from WinPod on your PC." },
-  { name: "Browser hands · BrowserPod", url: "", note: "Paste the address from BrowserPod." },
-  { name: "Web hands · Playwright", url: "", note: "For builders: Playwright over HTTPS." },
+  { name: "Phone connector · DroidPod", url: "", note: "Paste the address from DroidPod. Pairing is automatic." },
+  { name: "Other connector", url: "", note: "Paste any connector address, e.g. https://your-mcp.example.com/mcp" },
+  { name: "PC connector · WinPod", url: "", note: "Paste the address from WinPod on your PC." },
+  { name: "Browser connector · BrowserPod", url: "", note: "Paste the address from BrowserPod." },
+  { name: "Web connector · Playwright", url: "", note: "For builders: Playwright over HTTPS." },
   { name: "Files · read-only", url: "", note: "For builders: Filesystem MCP, read-only." },
 ];
 
@@ -85,7 +85,7 @@ async function connect(server: McpServerConfig): Promise<McpClient> {
   try { url = new URL(server.url); } catch { throw new Error("That address does not look right."); }
   const isLocalhost = ["localhost", "127.0.0.1"].includes(url.hostname);
   if (url.protocol !== "https:" && !isLocalhost) {
-    throw new Error("Hands servers need HTTPS (Tailscale gives you this free). Plain HTTP is blocked by the browser and unsafe.");
+    throw new Error("Connector servers need HTTPS (Tailscale gives you this free). Plain HTTP is blocked by the browser and unsafe.");
   }
   const [{ Client }, { StreamableHTTPClientTransport }] = await Promise.all([
     import("@modelcontextprotocol/sdk/client/index.js"),
@@ -171,7 +171,7 @@ export async function callMcpTool(
     if (result.isError) throw new Error(text || "Tool reported an error.");
     return text || "Done.";
   } catch (err) {
-    // One reconnect attempt — sessions die, hands should recover quietly.
+    // One reconnect attempt — sessions die, connectors should recover quietly.
     await disconnectMcp(server.id);
     const client = await connect(server);
     const result = await client.callTool({ name: toolName, arguments: args });
@@ -193,5 +193,5 @@ export const newMcpServer = (preset?: (typeof MCP_PRESETS)[number]): McpServerCo
   paused: false,
   status: "not-tested",
   tools: [],
-  note: preset?.note ?? "Paste the hands address. Pairing is automatic.",
+  note: preset?.note ?? "Paste the connector address. Pairing is automatic.",
 });

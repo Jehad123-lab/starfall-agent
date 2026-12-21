@@ -22,7 +22,7 @@ Portable Memory on Vercel = Starfall Agent**
 YOU SPEAK ──► GEMINI 4 LIVE (ears + mouth) ──► talks back, barge-in
                     │ propose_action (intent only)
                     ▼
-              DECISION 2 (brain + hands dispatcher)  ∥ runs in parallel
+              DECISION 2 (brain + connectors dispatcher)  ∥ runs in parallel
                     │ choice / noul / score:
                     │ act now · ask confirm · wait · do nothing
                     ▼
@@ -41,7 +41,7 @@ YOU SPEAK ──► GEMINI 4 LIVE (ears + mouth) ──► talks back, barge-in
   catalog, then decides with choice/noul/score: act now, ask confirm,
   wait, or do nothing. The executor API then calls the chosen
   functions/MCPs. Read-only tools run in parallel; writes serialize
-  per hand. Progress events stream back and Live speaks short humane
+  per connector. Progress events stream back and Live speaks short humane
   updates without blocking listening. Say stop/cancel anytime —
   Decision 2 re-decides.
 - **Latency trail:** the activity feed timestamps heard → decided →
@@ -50,7 +50,7 @@ YOU SPEAK ──► GEMINI 4 LIVE (ears + mouth) ──► talks back, barge-in
   and Starfall says so plainly. Risky tools never run on a guess.
   No-key demo mode uses a labelled local matcher, safe tools only.
 
-**Hands are your existing pods, already MCP servers — no rebuild:**
+**Connectors are your existing pods, already MCP servers — no rebuild:**
 DroidPod (Android) · BrowserPod (browser) · WinPod (Windows), any
 remote MCP server you paste by HTTPS address (for example
 `https://your-mcp.example.com/mcp`), Playwright MCP, Filesystem MCP
@@ -67,9 +67,9 @@ on 18 Dec 2026 — it is strong, and expensive.)
 
 One main action: **Talk**. First screen is status in plain words, three
 tappable example phrases, and the big Talk button — no setup wall.
-Everything else is progressive disclosure: Hands / Memory / Schedules /
+Everything else is progressive disclosure: Connectors / Memory / Schedules /
 Key / Recent are collapsed sections, voice settings and advanced fields
-hide behind "more", jargon is translated ("hands", "fast brain" =
+hide behind "more", jargon is translated ("connectors", "fast brain" =
 Decision 2, detail on tap), touch targets are 44px+, inputs 48px/16px
 for weak phones. Defaults do the work: GitHub sign-in turns memory +
 24/7 on, schedules are cloud by default, pairing auto-detects tools
@@ -81,7 +81,7 @@ send/delete/pay. Choices (voice, thinking) are remembered.
 First-screen elements (390×844): ~24 visible blocks/controls before
 (all cards open, orb, pills, voice/thinking, jargon) → 11 after
 (name, status, 3 examples, Talk, type, Send, 2 setup steps; sections
-collapsed below). Hierarchy: Talk → status → Hands → Memory/Schedules
+collapsed below). Hierarchy: Talk → status → Connectors → Memory/Schedules
 → one More area (voice settings, key, how it works, recent, builder
 formula). Decorative orb/tagline/nav removed.
 Tap counts (before → after): first talk 1 → 1 (but no setup wall or

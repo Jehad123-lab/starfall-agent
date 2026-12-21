@@ -1,4 +1,4 @@
-// Decision 2 dispatcher lane — the brain + hands, in parallel to voice.
+// Decision 2 dispatcher lane — the brain + connectors, in parallel to voice.
 //
 // Gemini 4 Live is ears + mouth only. When intent needs action, Live
 // emits ONE propose_action (intent in the person's words). This lane
@@ -168,7 +168,7 @@ export class Dispatcher {
     const candidate = byId.get(action);
     if (!candidate) {
       this.emit(intent, "blocked", `Decision 2 chose unknown candidate ${action} — nothing ran.`,
-        "I could not match that to a hand yet. Pair a pod below and try again.");
+        "I could not match that to a connector yet. Pair a pod below and try again.");
       return { error: "no candidate" };
     }
     const execute = async (): Promise<Record<string, unknown>> => {
@@ -195,7 +195,7 @@ export class Dispatcher {
       }
       return result;
     };
-    // Read-only tools run in parallel; writes serialize per target hand.
+    // Read-only tools run in parallel; writes serialize per target connector.
     if (candidate.destructive) {
       const key = candidate.serverId;
       const prior = this.writeChains.get(key) ?? Promise.resolve();
