@@ -54,11 +54,11 @@ export const getBorder1pxEdge = (color: string, edge: BorderEdge) => {
   };
 };
 
-/** Exact Shade-DS Theme.tsx custom 2px inner outline technique (zero CSS border). */
-export const getOutline2px = (color: string) => ({
+/** Custom 1px inner outline technique (Shifat rule 2026-12-21; zero CSS border). */
+export const getOutline1px = (color: string) => ({
   border: "none" as const,
-  outline: `2px solid ${color}`,
-  outlineOffset: "-2px",
+  outline: `1px solid ${color}`,
+  outlineOffset: "-1px",
 });
 
 /**
@@ -310,6 +310,10 @@ export const getShadeCssVars = (): Record<string, string> => {
     // Derived scrim (Base.Surface.1 at Opacity.High)
     "--shade-scrim": hexToRgba(Base.Surface[1], Opacity.High),
 
+    // Derived AA-safe muted text (Base.Content.2 at Opacity.High: ~5.57:1 on Surface.1, ~5.09:1 on Surface.2)
+    // Gives clear primary (Content.1) > secondary (Content.2) > muted hierarchy while keeping small text WCAG AA.
+    "--shade-base-content-muted": hexToRgba(Base.Content[2], Opacity.High),
+
     // Custom border system — exact getBorder1px(color) box-shadow technique
     "--shade-border-1px-surface3": getBorder1px(Base.Surface[3]).boxShadow,
     "--shade-border-1px-content3": getBorder1px(Base.Content[3]).boxShadow,
@@ -319,14 +323,14 @@ export const getShadeCssVars = (): Record<string, string> => {
     "--shade-border-1px-success": getBorder1px(Success.Content[1]).boxShadow,
     "--shade-border-1px-error": getBorder1px(Error.Content[1]).boxShadow,
 
-    // Single-edge custom border variants — getBorder1pxEdge(color, edge) (Base.Surface.3 at Opacity.Medium, -1px spread, zero corner/side bleed, zero CSS border)
-    "--shade-border-1px-top-surface3": getBorder1pxEdge(hexToRgba(Base.Surface[3], Opacity.Medium), "top").boxShadow,
-    "--shade-border-1px-bottom-surface3": getBorder1pxEdge(hexToRgba(Base.Surface[3], Opacity.Medium), "bottom").boxShadow,
-    "--shade-border-1px-right-surface3": getBorder1pxEdge(hexToRgba(Base.Surface[3], Opacity.Medium), "right").boxShadow,
+    // Single-edge custom border variants — getBorder1pxEdge(color, edge) (full Base.Surface.3, -1px spread, zero corner/side bleed, zero CSS border)
+    "--shade-border-1px-top-surface3": getBorder1pxEdge(Base.Surface[3], "top").boxShadow,
+    "--shade-border-1px-bottom-surface3": getBorder1pxEdge(Base.Surface[3], "bottom").boxShadow,
+    "--shade-border-1px-right-surface3": getBorder1pxEdge(Base.Surface[3], "right").boxShadow,
 
-    // Custom focus outline — exact getOutline2px(Focus.Content.1) technique
-    "--shade-outline-2px-focus": getOutline2px(Focus.Content[1]).outline,
-    "--shade-outline-offset": getOutline2px(Focus.Content[1]).outlineOffset,
+    // Custom focus outline — 1px inner outline (Shifat rule 2026-12-21)
+    "--shade-outline-1px-focus": getOutline1px(Focus.Content[1]).outline,
+    "--shade-outline-offset": getOutline1px(Focus.Content[1]).outlineOffset,
 
     // Shadows (deliberate override: none on idle state)
     "--shade-drop-1": shadeTokens.Drop[1],

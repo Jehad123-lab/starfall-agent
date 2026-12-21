@@ -1,9 +1,9 @@
 /**
  * useTheme dark-token shim for Shade-DS Core/Button and SuccessLayer.
  * Mirrors darkThemeColors and rawTheme token shape/values from Shade-DS Theme.tsx (MIT, Shifat Masud),
- * backed strictly by shadeTokens, getBorder1px, and getOutline2px from src/theme.ts.
+ * backed strictly by shadeTokens, getBorder1px, and getOutline1px from src/theme.ts.
  */
-import { getBorder1px, getOutline2px, shadeTokens } from '../../../theme';
+import { getBorder1px, getOutline1px, shadeTokens } from '../../../theme';
 
 const px = (value: number) => `${value}px`;
 const ms = (value: number) => `${value}ms`;
@@ -55,7 +55,7 @@ const darkTheme = {
   },
   border: {
     getBorder1px,
-    getOutline2px,
+    getOutline1px,
   },
   height: {
     'Height.XS': px(shadeTokens.Height.XS),

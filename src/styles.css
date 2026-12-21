@@ -1,7 +1,7 @@
 /* Starfall Agent — Shade-DS dark tokens injected from src/theme.ts (applyShadeTokens).
    Single source of truth: https://github.com/shifatmasud/Shade-DS/blob/main/Theme.tsx
    Zero plain CSS borders: all bordered surfaces use getBorder1px box-shadow technique,
-   single-edge borders use getBorder1pxEdge box-shadow variants, focus-visible uses getOutline2px (-2px offset).
+   single-edge borders use getBorder1pxEdge box-shadow variants, focus-visible uses getOutline1px (-1px offset).
    Zero idle drop shadows (deliberate override per Shifat standing rule). */
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -23,7 +23,7 @@ a { color: var(--shade-focus-content-1); }
 input, textarea, select, button { font-family: inherit; color: inherit; }
 input, textarea, select { font-size: inherit; line-height: inherit; }
 :where(:not(.shade-btn)):focus-visible {
-  outline: var(--shade-outline-2px-focus);
+  outline: var(--shade-outline-1px-focus);
   outline-offset: var(--shade-outline-offset);
 }
 
@@ -214,7 +214,6 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   height: 20px;
   display: block;
   flex: none;
-  opacity: var(--shade-opacity-high);
 }
 .rail-label {
   position: relative;
@@ -232,7 +231,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   line-height: var(--shade-label-s-lh);
   font-weight: var(--shade-label-s-weight);
   letter-spacing: var(--shade-label-s-ls);
-  color: var(--shade-base-content-2);
+  color: var(--shade-base-content-muted);
   white-space: nowrap;
 }
 
@@ -268,7 +267,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   place-items: center;
   background: var(--shade-base-surface-2);
   border: none;
-  box-shadow: var(--shade-border-1px-surface3);
+  box-shadow: var(--shade-border-1px-content3);
 }
 .account-avatar img {
   position: absolute;
@@ -389,7 +388,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   padding: var(--shade-space-m) var(--shade-space-l);
   border-radius: var(--shade-radius-l);
   border: none;
-  box-shadow: var(--shade-border-1px-surface3);
+  box-shadow: var(--shade-border-1px-content3);
   color: var(--shade-base-content-2);
   font-size: var(--shade-body-m-size);
   line-height: var(--shade-body-m-lh);
@@ -444,7 +443,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--shade-space-s);
+  gap: var(--shade-space-m);
   text-align: center;
 }
 .empty-title {
@@ -531,7 +530,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   border-radius: var(--shade-radius-l);
   background: var(--shade-base-surface-2);
   border: none;
-  box-shadow: var(--shade-border-1px-surface3);
+  box-shadow: var(--shade-border-1px-content3);
 }
 .msg-attach-thumb {
   width: var(--shade-height-m);
@@ -564,7 +563,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   border-radius: var(--shade-radius-l);
   background: var(--shade-base-surface-2);
   border: none;
-  box-shadow: var(--shade-border-1px-surface3);
+  box-shadow: var(--shade-border-1px-content3);
   font-size: var(--shade-body-m-size);
   line-height: var(--shade-body-m-lh);
 }
@@ -605,7 +604,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   border-radius: var(--shade-radius-l);
   background: var(--shade-base-surface-2);
   border: none;
-  box-shadow: var(--shade-border-1px-surface3);
+  box-shadow: var(--shade-border-1px-content3);
   overflow: hidden;
   animation: chip-enter var(--shade-time-subtle-1) cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -662,7 +661,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   line-height: var(--shade-label-s-lh);
   font-weight: var(--shade-label-s-weight);
   letter-spacing: var(--shade-label-s-ls);
-  color: var(--shade-base-content-2);
+  color: var(--shade-base-content-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -689,14 +688,14 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   padding: var(--shade-space-s);
   background: var(--shade-base-surface-2);
   border: none;
-  box-shadow: var(--shade-border-1px-surface3);
+  box-shadow: var(--shade-border-1px-content3);
   border-radius: var(--shade-radius-full);
   overflow: visible;
   transition: box-shadow var(--shade-time-subtle-1) ease, background var(--shade-time-subtle-1) ease;
 }
 /* Flat focus: swap getBorder1px color token only, same radius, zero size change */
 .composer:focus-within {
-  box-shadow: var(--shade-border-1px-content3);
+  box-shadow: var(--shade-border-1px-content2);
 }
 .composer:has(textarea:focus-visible) {
   box-shadow: var(--shade-border-1px-focus);
@@ -913,8 +912,8 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   justify-content: center;
   gap: var(--shade-space-s);
   width: 100%;
-  margin-top: var(--shade-space-m);
-  padding: var(--shade-space-2xs) 0;
+  margin-top: var(--shade-space-xl);
+  padding: 0;
 }
 .starter-chip {
   flex: none;
@@ -1053,7 +1052,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   padding: 0 var(--shade-space-m);
   border-radius: var(--shade-radius-full);
   border: none;
-  box-shadow: var(--shade-border-1px-surface3);
+  box-shadow: var(--shade-border-1px-content3);
   background: transparent;
   color: var(--shade-base-content-2);
   font-size: var(--shade-label-l-size);
@@ -1071,7 +1070,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   z-index: 0;
   border-radius: var(--shade-radius-full);
   background: var(--shade-base-surface-2);
-  box-shadow: var(--shade-border-1px-content3);
+  box-shadow: var(--shade-border-1px-content2);
   pointer-events: none;
 }
 .settings-tab-inner {
@@ -1102,7 +1101,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   line-height: var(--shade-label-s-lh);
   font-weight: var(--shade-label-s-weight);
   letter-spacing: var(--shade-label-s-ls);
-  color: var(--shade-base-content-2);
+  color: var(--shade-base-content-muted);
 }
 
 .settings-body {
@@ -1120,7 +1119,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   justify-content: space-between;
   gap: var(--shade-space-m);
   padding-bottom: var(--shade-space-m);
-  margin-bottom: var(--shade-space-m);
+  margin-bottom: var(--shade-space-s);
   border: none;
   box-shadow: var(--shade-border-1px-bottom-surface3);
 }
@@ -1134,7 +1133,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 .summary-meta {
   margin-left: auto;
   flex: none;
-  color: var(--shade-base-content-2);
+  color: var(--shade-base-content-muted);
   font-size: var(--shade-label-m-size);
   line-height: var(--shade-label-m-lh);
   font-weight: var(--shade-label-m-weight);
@@ -1215,7 +1214,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   border-radius: var(--shade-radius-full);
   background: var(--shade-base-surface-2);
   border: none;
-  box-shadow: var(--shade-border-1px-surface3);
+  box-shadow: var(--shade-border-1px-content3);
   transition: background var(--shade-time-subtle-1) ease, box-shadow var(--shade-time-subtle-1) ease;
 }
 .switch-track.is-on {
@@ -1250,7 +1249,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   object-fit: cover;
   flex: none;
   border: none;
-  box-shadow: var(--shade-border-1px-surface3);
+  box-shadow: var(--shade-border-1px-content3);
   display: block;
 }
 .account-profile-meta {
@@ -1293,11 +1292,11 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 .activity-time {
   font-size: var(--shade-body-s-size);
   line-height: var(--shade-body-s-lh);
-  color: var(--shade-base-content-2);
+  color: var(--shade-base-content-muted);
   font-variant-numeric: tabular-nums;
 }
 
-details.more { margin-top: var(--shade-space-s); }
+details.more { margin-top: var(--shade-space-xs); }
 details.more > summary {
   min-height: var(--shade-height-m);
   padding: 0 var(--shade-space-s) 0 0;
@@ -1394,7 +1393,7 @@ select {
   padding: var(--shade-space-s) var(--shade-space-m);
   border-radius: var(--shade-radius-l);
   border: none;
-  box-shadow: var(--shade-border-1px-surface3);
+  box-shadow: var(--shade-border-1px-content3);
   background: var(--shade-base-surface-1);
   color: var(--shade-base-content-1);
   font-size: var(--shade-body-l-size);
@@ -1429,7 +1428,7 @@ select {
   gap: var(--shade-space-xs);
   padding: var(--shade-space-xs) var(--shade-space-m);
   border: none;
-  box-shadow: var(--shade-border-1px-surface3);
+  box-shadow: var(--shade-border-1px-content3);
   border-radius: var(--shade-radius-full);
   color: var(--shade-base-content-2);
   font-size: var(--shade-label-m-size);
@@ -1444,8 +1443,8 @@ select {
   border: none;
   box-shadow: var(--shade-border-1px-bottom-surface3);
   border-radius: 0;
-  padding: var(--shade-space-l) 0;
-  margin-bottom: var(--shade-space-xs);
+  padding: var(--shade-space-l) 0 var(--shade-space-s);
+  margin-bottom: 0;
   background: transparent;
 }
 .mcp-server:last-of-type { box-shadow: none; }

@@ -10,9 +10,9 @@ Memory + 24/7 scheduling on by default per GitHub account.
 Source: `https://github.com/shifatmasud/Shade-DS/blob/main/Theme.tsx` (MIT, Shifat Masud).
 
 - **Base units**: `Space = 4`, `Radius = 4`, `Time = 100`.
-- **Injection mechanism**: `src/theme.ts` defines `shadeTokens`, `theme`, `getBorder1px`, `getBorder1pxEdge`, `getOutline2px`, `getShadeCssVars()`, and `applyShadeTokens()`. `src/main.tsx` calls `applyShadeTokens()` before React renders, injecting all `--shade-*` CSS custom properties onto `:root` directly from `src/theme.ts`.
+- **Injection mechanism**: `src/theme.ts` defines `shadeTokens`, `theme`, `getBorder1px`, `getBorder1pxEdge`, `getOutline1px`, `getShadeCssVars()`, and `applyShadeTokens()`. `src/main.tsx` calls `applyShadeTokens()` before React renders, injecting all `--shade-*` CSS custom properties onto `:root` directly from `src/theme.ts`.
 - `src/styles.css` consumes only `var(--shade-...)` tokens (zero `:root` hex/rgba palette definitions).
-- `src/components/core/sub-components/theme-shim.ts` delegates colors, space, radius, height, time, opacity, type, `getBorder1px`, and `getOutline2px` directly to `src/theme.ts`.
+- `src/components/core/sub-components/theme-shim.ts` delegates colors, space, radius, height, time, opacity, type, `getBorder1px`, and `getOutline1px` directly to `src/theme.ts`.
 
 ## Token mapping table (previous Starfall var → Shade-DS `Theme.tsx` token → value)
 
@@ -24,11 +24,12 @@ Source: `https://github.com/shifatmasud/Shade-DS/blob/main/Theme.tsx` (MIT, Shif
 | `--surface` (`#1b1c1f`) | `Base.Surface.2` (`--shade-base-surface-2`) | `#1E1E1E` |
 | `--bubble` (`#26282c`) | `Base.Surface.2` (`--shade-base-surface-2`) | `#1E1E1E` |
 | `--surface-2` (`#24262b`), `--border` (`#26282c`), `#232529` | `Base.Surface.3` (`--shade-base-surface-3`) | `#333333` |
-| `--hairline`, `--border-strong` (`rgba(255,255,255,.08/.14)`) | `Base.Surface.3` via `getBorder1px` (`#333333`); single-edge dividers via `getBorder1pxEdge` @ `Opacity.Medium` | `#333333` / `rgba(51, 51, 51, 0.5)` |
+| `--hairline`, `--border-strong` (`rgba(255,255,255,.08/.14)`) | Surfaces via `getBorder1px(Base.Content.3)` (`#777777`), focus-within/active via `Base.Content.2` (`#AAAAAA`); single-edge dividers via `getBorder1pxEdge(Base.Surface.3)` | `#777777` / `#AAAAAA` / `#333333` |
 | `--text` (`#e4e6ea`) | `Base.Content.1` (`--shade-base-content-1`) | `#E0E0E0` |
 | `--text-2` (`#b0b4bc`) | `Base.Content.2` (`--shade-base-content-2`) | `#AAAAAA` |
-| `--text-muted` (`#9499a3`) — small text | `Base.Content.2` (`--shade-base-content-2`) | `#AAAAAA` (WCAG AA safe; `Content.3` `#777777` fails AA small) |
-| Idle dot / decorative / outline border | `Base.Content.3` (`--shade-base-content-3`) | `#777777` |
+| `--text-muted` (`#9499a3`) — secondary / small text | `Base.Content.2` (`--shade-base-content-2`) | `#AAAAAA` (8.06:1 on `#121212`; `Content.3` `#777777` fails AA small at 4.18:1) |
+| Muted tertiary metadata (hints, timestamps, sizes, summary meta) | Derived: `Base.Content.2` @ `Opacity.High` (`--shade-base-content-muted`) | `rgba(170, 170, 170, 0.8)` (5.57:1 on `#121212`, 5.09:1 on `#1E1E1E` — WCAG AA) |
+| Idle dot / decorative / quiet 1px border | `Base.Content.3` (`--shade-base-content-3`) | `#777777` |
 | `--accent` (`#f0f0f0`), brand logo/text (`#f4f4f1`) | `Accent.Surface.1` (`--shade-accent-surface-1`) | `#f0f0f0` |
 | `--accent-ink` (`#121315`) | `Accent.Content.1` (`--shade-accent-content-1`) | `#0f0f0f` |
 | `--ok` (`#6dd78c`) / `--ok-surface` (`#1c3325`) | `Success.Content.1` / `Success.Surface.1` | `#6DD78C` / `#032a1d` |
@@ -73,8 +74,9 @@ Plain CSS `border`, `border-top/right/bottom/left`, and `border-color` declarati
    { border: "none", boxShadow: `0 0 1px 0px ${color}, inset 0 0 1px 0px ${color}` }
    ```
    Injected as CSS vars: `--shade-border-1px-surface3`, `--shade-border-1px-content3`, `--shade-border-1px-content2`, `--shade-border-1px-accent`, `--shade-border-1px-focus`, `--shade-border-1px-success`, `--shade-border-1px-error`.
-   Applied to: `.composer`, `.composer:focus-within` (`Content.3`), `.composer:has(textarea:focus-visible)` (`Focus.Content.1`), `.banner`, `.confirm-bar`, `.msg-attach-chip`, `.attach-chip`, `.settings-tab-pill`, `.switch-track` (`Success.Content.1` when on), `.pill`, `input`, `select`, `.account-avatar`, `.account-profile-avatar`, and `Button` `outline`/`destructive` variants.
-   - **Bug fix in `Button.tsx`**: `getButtonShadow()` previously returned `'none'` and was passed to Framer Motion's `animate={{ boxShadow: getButtonShadow() }}`, overwriting `getBorder1px`'s `boxShadow` at runtime. Updated `getButtonShadow()` to return the exact `getBorder1px` `boxShadow` for `outline` and `destructive` variants (and `'none'` for `primary`/`secondary`/`tertiary`).
+   Applied to: `.composer` (`Content.3`), `.composer:focus-within` (`Content.2`), `.composer:has(textarea:focus-visible)` (`Focus.Content.1`), `.banner`, `.confirm-bar`, `.msg-attach-chip`, `.attach-chip`, `.settings-tab-pill` (`Content.3`), `.settings-tab-active-bg` (`Content.2`), `.switch-track` (`Success.Content.1` when on), `.pill`, `input`, `select`, `.account-avatar`, `.account-profile-avatar`, and `Button` `secondary`/`outline`/`destructive` variants.
+   - **Optical contrast & spacing pass (2026-12-21)**: `getBorder1px(Base.Surface.3)` (`#333333`) rendered at ~Δ+3 RGB on `#121212` due to `1px` blur falloff, making borders on inputs/composer/tabs nearly invisible; stepped surface borders up one token to `Base.Content.3` (`#777777`, ~Δ+10, matching starter chips) and focus-within/active up to `Base.Content.2` (`#AAAAAA`). Stepped single-edge dividers up from `Base.Surface.3 @ Opacity.Medium` to full `Base.Surface.3` (`#333333`, CR 1.48:1). Added 1px `Content.3` custom border to `Button` `secondary` and changed Connectors `Connect` to `variant={server.url.trim() ? "primary" : "secondary"}` (matching Memory/AI key) so empty URL rows stay calm instead of three dominant white buttons. Removed `.rail-icon` `opacity: 0.8` so sidebar icons match label contrast (`Content.2` inactive, `Content.1` active) and added AA-safe `--shade-base-content-muted` (`Content.2 @ Opacity.High`) for tertiary metadata (`.rail-hint`, `.settings-tab-hint`, `.summary-meta`, `.activity-time`, `.attach-size`). Snapped spacing rhythm: `.empty-state` `gap: Space.M` (`12px`), `.starter-chips` `margin-top: Space.XL` (`24px`, `padding: 0`), `.section-head` `margin-bottom: Space.S` (`8px`), `.mcp-server` `padding: Space.L 0 Space.S; margin-bottom: 0`, `details.more` `margin-top: Space.XS` (`4px`).
+   - **Bug fix in `Button.tsx`**: `getButtonShadow()` previously returned `'none'` and was passed to Framer Motion's `animate={{ boxShadow: getButtonShadow() }}`, overwriting `getBorder1px`'s `boxShadow` at runtime. Updated `getButtonShadow()` to return the exact `getBorder1px` `boxShadow` for `secondary`, `outline`, and `destructive` variants (and `'none'` for `primary`/`tertiary`).
 2. **Single-edge `getBorder1pxEdge(color, edge)`** (single-edge variant of exact `getBorder1px` — outer + inset `1px` blur with `-1px` spread and `±2px` offset, zero corner/side bleed, zero CSS border):
    ```ts
    // top:    0 -2px 1px -1px ${color}, inset 0 2px 1px -1px ${color}
@@ -82,16 +84,16 @@ Plain CSS `border`, `border-top/right/bottom/left`, and `border-color` declarati
    // bottom: 0 2px 1px -1px ${color}, inset 0 -2px 1px -1px ${color}
    // left:   -2px 0 1px -1px ${color}, inset 2px 0 1px -1px ${color}
    ```
-   Injected as CSS vars using `hexToRgba(Base.Surface[3], Opacity.Medium)` (`rgba(51, 51, 51, 0.5)`), keeping full `getBorder1px` surfaces unchanged while softening dividers so they read as a quiet single edge with no box effect:
-   - `--shade-border-1px-right-surface3`: `2px 0 1px -1px rgba(51, 51, 51, 0.5), inset -2px 0 1px -1px rgba(51, 51, 51, 0.5)` (`.rail`, desktop `.rail`)
-   - `--shade-border-1px-top-surface3`: `0 -2px 1px -1px rgba(51, 51, 51, 0.5), inset 0 2px 1px -1px rgba(51, 51, 51, 0.5)` (`.rail-bottom`, `.switch-list`)
-   - `--shade-border-1px-bottom-surface3`: `0 2px 1px -1px rgba(51, 51, 51, 0.5), inset 0 -2px 1px -1px rgba(51, 51, 51, 0.5)` (`.settings-tabs-wrap`, `.section-head`, `.switch-row`, `.activity-item`, `.mcp-server`)
+   Injected as CSS vars using full `Base.Surface[3]` (`#333333`, CR 1.48:1), keeping dividers as a quiet single edge with no box effect:
+   - `--shade-border-1px-right-surface3`: `2px 0 1px -1px #333333, inset -2px 0 1px -1px #333333` (`.rail`, desktop `.rail`)
+   - `--shade-border-1px-top-surface3`: `0 -2px 1px -1px #333333, inset 0 2px 1px -1px #333333` (`.rail-bottom`, `.switch-list`)
+   - `--shade-border-1px-bottom-surface3`: `0 2px 1px -1px #333333, inset 0 -2px 1px -1px #333333` (`.settings-tabs-wrap`, `.section-head`, `.switch-row`, `.activity-item`, `.mcp-server`)
    - Why `-1px` spread + `±2px` offset: the previous `±1px` offset with `0` spread let the `1px` blur bleed along perpendicular sides, creating faint side stubs (e.g., making `.rail-bottom` read as a box). Negative `-1px` spread pulls the shadow boundary inward by `1px` to eliminate corner/side bleed while `±2px` offset preserves the net `±1px` edge position so the hairline remains visible at `Opacity.Medium`.
-3. **Exact `getOutline2px(color)`** (from `Theme.tsx`):
+3. **Custom `getOutline1px(color)`** (Shifat rule 2026-12-21 — 1px custom border, divider, and outline everywhere; replaces Shade-DS `getOutline2px`):
    ```ts
-   { border: "none", outline: `2px solid ${color}`, outlineOffset: "-2px" }
+   { border: "none", outline: `1px solid ${color}`, outlineOffset: "-1px" }
    ```
-   Applied globally via `:where(:not(.shade-btn)):focus-visible` using `--shade-outline-2px-focus` (`2px solid #64B5F6`) and `--shade-outline-offset` (`-2px`).
+   Applied globally via `:where(:not(.shade-btn)):focus-visible` using `--shade-outline-1px-focus` (`1px solid #64B5F6`) and `--shade-outline-offset` (`-1px`).
 
 ## Documented exceptions
 1. **No idle drop shadows (deliberate override)**: Shade-DS `Theme.tsx` defines `Effect.Shadow.Drop.1/2/3` and `Effect.Shadow.Inset.1`. All are overridden to `"none"` per Shifat's standing rule (no shadow ever on idle state). The `getBorder1px` box-shadow technique is the border system, not a drop shadow. *Only exception*: the soft two-layer outer blurry light glow around the primary voice button (see item 10 below).

@@ -2710,7 +2710,7 @@ export default function App() {
                         <div className="row" style={{ marginTop: shadeTokens.Space.M }}>
                           {!isConnected ? (
                             <>
-                              <Button type="button" variant="primary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} disabled={isPairing} onClick={() => void testMcp(server)}>
+                              <Button type="button" variant={server.url.trim() ? "primary" : "secondary"} size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} disabled={isPairing} onClick={() => void testMcp(server)}>
                                 <LabelSlot active={isPairing ? "Connecting…" : "Connect"} candidates={["Connect", "Connecting…"]} />
                               </Button>
                               {showOAuth && (
