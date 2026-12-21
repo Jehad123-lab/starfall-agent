@@ -1,6 +1,8 @@
 # Starfall Agent
 
-**Talk, and it helps. Free on your weak phone — no cloud rent, no robot talk.**
+![Starfall logo](https://starfall-agent.vercel.app/og.png?v=203f24eb)
+
+**Everyone is loud. Starfall is quiet. The quietest way to get things done.**
 
 Live: https://starfall-agent.vercel.app · Repo: https://github.com/shifatmasud/starfall-agent
 
@@ -8,61 +10,220 @@ Live: https://starfall-agent.vercel.app · Repo: https://github.com/shifatmasud/
 
 Starfall Agent is a **humane voice agent** and an installable **PWA**. Voice
 alone is sufficient; eye/mouth helpers are optional and deferred.
-You can speak Bengali or English to it, and it matches your language
-while it helps.
+Talk or type in English, and it answers in plain English while it helps.
+
+## Why use Starfall now
+
+**Everyone is loud. Starfall is quiet. The quietest way to get
+things done.**
+
+Every other agent wants your attention — dashboards to watch,
+notifications to clear, settings to manage, noise to babysit.
+Starfall is designed to disappear. You speak, it acts, it tells you
+plainly when it is done, and then it leaves you alone. Quiet
+interface, quiet sounds, status that never grabs your eyes, and no
+setup homework: it decides the small things by itself and asks only
+when an action is risky — send, delete, pay always wait for your
+spoken yes, never run silently.
+
+Quiet does not mean weak. Gemini Live 1 hears you, replies like a
+person and calls tools, while Gemini Decision 2 helps choose the
+right tool in parallel; execution runs through MCP — Upsy for your apps and memory, DroidPod / WinPod /
+BrowserPod as hands on your own devices, or any custom MCP connector
+you add by link. Sign in with GitHub and memory, schedules and chat
+history live in your cloud account by default, so reminders and 24/7
+jobs keep running even when your machine is off — it works hardest
+while you rest. It is a lite installable PWA built for weak Android
+phones, open source (MIT), and bring-your-own-key: a free Gemini key
+from AI Studio starts it at $0 (Google may use free-tier data to
+improve its products; a paid key does not).
+
+That is the deal, plainly: **the loud ones want your attention.
+Starfall wants to give it back — live today at
+https://starfall-agent.vercel.app.** Honest limits are listed below;
+nothing here needs a flagship phone, a paid plan, or your whole
+screen in someone else's cloud.
 
 ## Formula
 
-**Gemini Decision 2 + Gemini 4 Live + MCP SDK client/host +
-Time/Date/Event Scheduling System + GitHub OAuth + Cloud Persistent
-Portable Memory on Vercel = Starfall Agent**
+**Gemini Live 1 + Gemini Decision 2 + MCP SDK + GitHub OAuth +
+Vercel = Starfall**
+
+Exact sequence: you ask → Live 1 hears and replies while Decision 2
+chooses what tool to call in parallel → Live 1 calls the chosen tool
+with typed arguments → the executor validates and runs it through MCP
+→ the result returns to Live to speak. Decision 2 only helps decide;
+it never generates arguments or executes. GitHub OAuth carries your
+account, and Vercel hosts the cloud memory, tool index, 24/7
+scheduling and relay. Default voice: **Nika**.
 
 ## Two lanes, in parallel
 
 ```
-YOU SPEAK ──► GEMINI 4 LIVE (ears + mouth) ──► talks back, barge-in
-                    │ propose_action (intent only)
+YOU ASK ──► GEMINI LIVE 1 hears + replies (never blocks)
+                    │ propose_action / native core call
                     ▼
-              DECISION 2 (brain + hands dispatcher)  ∥ runs in parallel
-                    │ choice / noul / score:
-                    │ act now · ask confirm · wait · do nothing
+              DECISION 2 chooses the tool ∥ in parallel
+                    │ from the cloud-index shortlist (compact cards)
                     ▼
-              EXECUTOR ──► MCP functions: DroidPod · WinPod · BrowserPod
-                    │      any MCP server · memory · scheduling
-                    └──► progress events ──► Live speaks: "Got it… Done."
+              chosen schema injected to Live 1
+                    │ Live emits execute_chosen / native call
+                    │ with typed arguments
+                    ▼
+              EXECUTOR validates schema · permissions · spoken yes
+                    └──► MCP: Upsy · DroidPod · WinPod · BrowserPod
+                         any MCP server · memory · scheduling
+                         └──► compact result ──► Live speaks it
 ```
 
-- **Gemini 4 Live (`gemini-4-live`) is ears + mouth only.** It listens,
-  talks back like a person, shows transcripts, and can be interrupted
-  mid-sentence. When you want action, it emits one `propose_action`
-  intent. It never executes tools itself.
-- **Gemini Decision 2 (`gemini-decision-2`) decides and executes, in
-  parallel to the voice loop.** It receives your intent, a compact
-  memory summary, schedule/event context, and the available MCP tool
-  catalog, then decides with choice/noul/score: act now, ask confirm,
-  wait, or do nothing. The executor API then calls the chosen
-  functions/MCPs. Read-only tools run in parallel; writes serialize
-  per hand. Progress events stream back and Live speaks short humane
-  updates without blocking listening. Say stop/cancel anytime —
-  Decision 2 re-decides.
+- **Gemini Live 1 (`gemini-live-1`) hears, talks and calls tools.** It
+  replies like a person, shows transcripts, and can be interrupted
+  mid-sentence. Frequent safe tools are declared natively with compact
+  typed schemas, so Live calls them directly. For everything else it
+  proposes the intent, Decision 2 chooses, the chosen schema is
+  injected back, and Live emits `execute_chosen` with typed arguments.
+  Default voice is **Nika**; say "voice Kore" or any preset name to
+  change it — your pick is remembered.
+- **Gemini Decision 2 (`gemini-decision-2`) only helps decide.** Per
+  Google's docs it is classification/routing/risk scoring
+  (choice/noul/score, zero generated output tokens, no function
+  calling), so it cannot invent tool arguments — and Starfall no
+  longer asks it to. It sees only a compact shortlist retrieved from
+  the per-GitHub-account cloud tool index (tool/argument metadata
+  only — never URLs, tokens or private endpoints), and only when
+  ambiguity or risk warrants it. Obvious safe calls skip it entirely.
+- **Ultra cost-efficient, super fast:** Live never carries all MCP
+  schemas (compact declarations ≈591 tokens vs ≈11,400 for all 96
+  Upsy schemas, estimate); Decision sees ≤32 compact candidate cards
+  (≈207 vs ≈1,167 tokens for all cards, estimate), never the full
+  catalog; results back to Live are bounded; retries are capped.
+  The executor validates typed arguments against the full MCP schema
+  before anything runs — missing required values are repaired from
+  your words or clarified with one plain question, and raw connector
+  errors never reach speech.
 - **Latency trail:** the activity feed timestamps heard → decided →
   tool started → done → spoken, so parallelism is visible, not claimed.
-- **Honest fallback:** if Decision 2 is unavailable, intent is queued
-  and Starfall says so plainly. Risky tools never run on a guess.
+- **Starfall operates itself:** Starfall's own internal tools
+  (`src/app-tools.ts`) ride the same lanes — every screen, theme,
+  sounds, name, voice, memory/schedule switch, connector and
+  permission, Upsy, account, AI-key screen, install and notifications.
+  Risky changes ask for a spoken yes first. The only steps needing
+  your own tap are identity sign-in, pasting a secret key, and browser
+  permission prompts.
+- **Honest limits:** if Decision 2 is unavailable for an ambiguous
+  request, Starfall asks plainly instead of guessing. Risky tools
+  never run on a guess. Guests (no GitHub sign-in) use the same index
+  locally on-device; the cloud index needs the GitHub account.
   No-key demo mode uses a labelled local matcher, safe tools only.
 
-**Hands are your existing pods, already MCP servers — no rebuild:**
-DroidPod (Android) · BrowserPod (browser) · WinPod (Windows), any
-remote MCP server you paste by HTTPS address (for example
-`https://your-mcp.example.com/mcp`), Playwright MCP, Filesystem MCP
-read-only. Pair in the UI with endpoint + token, scopes, allowlist,
-pause/revoke, log. Private MCP addresses stay on your device — never
-in this repo.
+**Connectors, unified:** Upsy + your pods are the only defaults, listed
+with instructions and links — [Upsy](https://upsy.ai) ·
+[DroidPod](https://github.com/HyunSeob/droidpod) (Android) ·
+[WinPod](https://github.com/shifatmasud/winpod) (Windows) ·
+[BrowserPod](https://github.com/shifatmasud/browserpod) (browser).
+No other preset connectors; anything else is a **custom connector** you
+add by HTTPS link. **Upsy is one connector, server-side only** — one
+Connect tap, OAuth on Starfall's server, token never in the browser;
+the same grant powers the live app and the 24/7 executor, machine on
+or off. Pods need their machine on.
+
+**Backend is server cloud, GitHub OAuth identity:** signed in, memory,
+schedules, chat history, connectors (stored encrypted, called through
+the server) and the Gemini key (Decision 2 runs server-side, Live
+voice gets a single-use ephemeral token minted server-side) all live
+on Vercel per account — the browser is a thin voice/UI shell with a
+local cache. Guest mode is demo/local until sign-in. Private MCP
+addresses and tokens never appear in this repo.
+
+**Connect your own Vercel — hosting is the only shared thing:**
+every GitHub account that wants Vercel features (Sandbox computer +
+browser, Blob memory/vault, cron/24/7, server functions) connects
+their **own** Vercel account by deploying their own free copy below;
+the hosted instance only hosts the PWA shell. This includes the
+hosted owner, whose cloud runs on his own Vercel project. a deployment runs on one
+person's Vercel project, so its Sandbox CPU, Blob storage, function
+time and cron would all spend that owner's free quota. Per-account
+budgets would still spend it, so Starfall does the honest thing:
+**server cloud on a deployment is owner-only** (cloud computer,
+browser, memory, chat sync, connectors, Upsy, Decision, 24/7 cron).
+The hosted instance therefore serves its owner; everyone else gets
+the quiet PWA locally and can **deploy their own free copy** to their
+own Vercel project — one tap, no Vercel token ever given to Starfall,
+no secret paste to us:
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fshifatmasud%2Fstarfall-agent&project-name=starfall-agent&repository-name=starfall-agent&stores=%5B%7B%22type%22%3A%22blob%22%2C%22access%22%3A%22private%22%7D%5D)
+
+The deploy clones this repo into your GitHub and creates the project
+in **your** Vercel account, so quota isolation is physical, not a
+promise: your Sandbox/Blob/cron usage counts against your project,
+never the hosted owner's. Owner is detected automatically from the
+repo owner (`VERCEL_GIT_REPO_OWNER`); override with
+`STARFALL_OWNER_GITHUB_LOGIN` or the stronger
+`STARFALL_OWNER_GITHUB_ID` if you deploy without Git. Setup is one click: deploy, open your Starfall, sign in. The private
+Blob store is created automatically, sign-in is brokered by the
+hosted instance (identity only, short-lived signed assertion), and
+there is no GitHub OAuth app to create and nothing to copy — no env
+form, no secret paste. Only a custom domain needs your own GitHub
+OAuth app (`GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET`, callback
+`https://YOUR-DOMAIN/api/auth/callback`), because the broker only
+returns to `*.vercel.app` deployments. No Vercel account yet? The hosted PWA still
+works locally on your device with your own Gemini key and your own
+pods/connectors where they allow direct browser access — it just
+never spends the hosted owner's cloud quota.
+
+**Vercel features used (ROI only):** Fluid Compute for the I/O-heavy
+server functions, private Blob for the per-account vault, Vercel Cron
+as the daily backup trigger (GitHub Actions calls the same executor
+every 5 minutes on Hobby), and Vercel Sandbox as **Starfall Computer**:
+a built-in internal hand (not a default connector) with a persistent
+per-account workspace — files, snapshots and export, encrypted in Blob
+and restored into the sandbox per run — plus a built-in cloud browser
+(Chromium Lite: pinned chrome-headless-shell + agent-browser,
+**preinstalled in a template sandbox snapshot before first use** on
+the lite `vercel/sandbox/node:24` image at 1 vCPU, persistent profile,
+encrypted session state). No live install during a user task, ever:
+runtime only checks the preinstall and fails plainly if it is missing.
+Internet is on; private/localhost/metadata networks are denied at the
+sandbox firewall and browser URLs are validated server-side. No
+secrets or environment are passed in; delete/reset/restore and
+submit/send/delete/pay ask for a spoken yes, and passwords/CAPTCHAs
+are always the person's own tap. Compute is session-based, files
+persist; Hobby quota exhaustion pauses it with no charge. Vercel Workflows is deliberately not layered on yet: this
+plain Vite + Functions app has no supported Workflow framework
+integration, and the Blob-backed executor is already idempotent, so a
+second durable engine would duplicate schedule execution.
 
 Built to kill OpenAI Skydive where it cannot go: weak Android phones,
 anyone who cannot pay premium plans, and anyone who does not want
 their whole desktop streamed to the cloud. (Skydive reached Windows
 on 18 Dec 2026 — it is strong, and expensive.)
+
+## UX — reduce cognitive load & interaction cost
+
+One main action: **Talk**. First screen is status in plain words, three
+tappable example phrases, and the big Talk button — no setup wall.
+Everything else is progressive disclosure: Connectors / Memory / Schedules /
+Key / Recent are collapsed sections, voice settings and advanced fields
+hide behind "more", jargon is translated ("connectors", "fast brain" =
+Decision 2, detail on tap), touch targets are 44px+, inputs 48px/16px
+for weak phones. Defaults do the work: GitHub sign-in turns memory +
+24/7 on, schedules are cloud by default, pairing auto-detects tools
+with safe permissions on (look + tap; type/send/delete off), paste an
+address and pairing starts. Voice creates memories/schedules; undo
+replaces confirm dialogs where safe; confirm is only for risky
+send/delete/pay. Choices (voice, thinking) are remembered.
+
+First-screen elements (390×844): ~24 visible blocks/controls before
+(all cards open, orb, pills, voice/thinking, jargon) → 11 after
+(name, status, 3 examples, Talk, type, Send, 2 setup steps; sections
+collapsed below). Hierarchy: Talk → status → Connectors → Memory/Schedules
+→ one More area (voice settings, key, how it works, recent, builder
+formula). Decorative orb/tagline/nav removed.
+Tap counts (before → after): first talk 1 → 1 (but no setup wall or
+jargon to read first); pair pod ~6 decisions (address, token, headers,
+proxy, scopes, tools, pair) → paste + 1 tap; create schedule form
+fields → say it / tap example (1); sign in + sync code + opt-ins
+(~6 steps) → 1 tap, defaults on.
 
 ## Why this wins
 
@@ -75,22 +236,47 @@ on 18 Dec 2026 — it is strong, and expensive.)
   tier covers starting. No key = labelled demo mode at $0.
 - **Weak devices welcome:** lite installable PWA, MCP SDK lazy-loads
   on first pairing, no camera by default, no desktop streaming.
+- **Background listening:** Live keeps listening on another tab or with
+  the browser minimized, on phone and PC — AudioWorklet mic capture,
+  media-session controls, wake-lock reacquisition, auto-resume. Honest
+  limit: closing the tab/browser stops it, and some phones (especially
+  iOS) may still suspend a background page; installed-PWA Chrome on
+  Android and desktop Chrome/Edge are strongest.
 - **Trust control:** allowlist + scopes first, Decision 2 decides,
   destructive send/delete/pay needs your spoken yes — never silent.
 
-## Memory — cloud persistent portable (Vercel)
+## Memory — cloud persistent portable (Vercel), ON by default
+
+**Persistent memory is on by default for the deployment owner.**
+Signing in auto-provisions your account vault in Vercel Blob — no
+sync-code step, no opt-in wall. Opt-out toggles (Memory / Cloud
+memory) and delete-account-data live in the Memory card. Local/demo
+users also start with memory + scheduling on, on-device, and cloud
+joins at sign-in. Existing users migrate to default-on unless they
+explicitly turn it off.
 
 Starfall remembers what helps: profile, preferences, routines, people,
 places, approved summaries, corrections. See, edit, forget, export or
-import anytime. Secrets are refused; transcripts are never stored.
+import anytime. Secrets are refused. The chat thread persists per account in the same
+Vercel vault and auto-syncs across devices; New chat clears it
+everywhere.
 
-**Memory lives in your Vercel cloud, encrypted. Only your devices can
-read it.** Local IndexedDB cache syncs ciphertext to a private Vercel
-Blob store through `/api/memory`; a sync code derives the vault and
-key on-device. Same code on another device joins the same memory.
-Optional extra sync through your own MCP memory server. Before each
-Live session a compact summary joins the voice context, and Decision 2
-gets memory context for every dispatch.
+Honest encryption trade-off: account memory is AES-GCM encrypted at
+rest in the private Vercel Blob store with a server key
+(`AUTH_SECRET`-derived), so the Starfall server can sync your devices
+and run 24/7 schedules. **That is server-side encryption, not
+end-to-end.** Sync is automatic 24/7 — there is no Sync button:
+changes, reconnects, tab focus, a one-minute background pull, and
+service-worker background sync all drain a persisted offline queue
+with backoff retries. Memory, schedules, account settings and
+connector configs merge last-write-wins (tombstones included) on
+both client and server, so two devices syncing at once keep the
+union. The optional sync code adds a separate end-to-end
+encrypted copy (`/api/memory` ciphertext) only your devices can read,
+and joins devices without an account. Optional extra sync through
+your own MCP memory server. Local IndexedDB cache keeps recall
+instant/offline. Before each Live session a compact summary joins the
+voice context, and Decision 2 gets memory context for every dispatch.
 
 ## Scheduling + 24/7 cloud automation
 
@@ -98,31 +284,38 @@ Say "every weekday 9am open WhatsApp", "tomorrow 7pm remind me to
 call home", or set event schedules that poll a paired read tool
 (new mail, notifications, calendar).
 
-- **On device:** schedules run while Starfall is open/installed.
-- **24/7 cloud (opt-in):** turn on "24/7 cloud automation", mark
-  schedules "24/7 cloud", and the Vercel executor runs them every
+- **24/7 scheduling is ON by default for the deployment owner** —
+  auto-provisioned at login, every schedule is cloud by default, and
+  the Vercel executor runs due time/date + event schedules every
   ~5 minutes (GitHub Actions OIDC cron + Vercel daily backup) even
-  when the app or phone is closed. Web Push notifies you. The same
-  Decision 2 dispatcher decides server-side when you opt into the
-  encrypted cloud key vault; without it, safe actions only —
-  reminders push, read-only tools may run, risky steps queue a push
-  confirm. Quiet hours 21:30–06:30 hold reminders. Pause-all,
-  idempotency keys, run history, and per-schedule opt-in included.
-  MCP tokens for cloud runs are AES-GCM encrypted at rest in your
-  Vercel store, never logged or returned.
+  when the app or phone is closed. Opt out with the "24/7 scheduling"
+  toggle, pause-all, or per-schedule "24/7 cloud off". Web Push
+  notifies you — push still needs your browser permission; without
+  it schedules still run, you just get no push. The same Decision 2
+  dispatcher decides server-side when you opt into the encrypted
+  cloud key vault; without it, safe actions only — reminders push,
+  read-only tools may run, risky steps queue a push confirm and
+  never run silently. Quiet hours 21:30–06:30 hold reminders.
+  Idempotency keys and run history included. MCP tokens for cloud
+  runs are AES-GCM encrypted at rest in your Vercel store, never
+  logged or returned. On device, local timers also run while open.
 - Honest limit: ~5-minute granularity, push needs notification
   permission, and a closed browser still cannot speak — it pushes.
 
 ## GitHub OAuth + Starfall Agent as MCP host
 
 Sign in with GitHub (`read:user` only, state + PKCE, httpOnly signed
-session, access token discarded after profile read) so memory and
-schedules follow your account. GitHub finds your vault; the sync code
-is still the key that can read it.
+session, access token discarded after profile read) and, on your own
+deployment, persistent memory + 24/7 scheduling turn on by default —
+auto-provisioned per-account vault + executor profile in Vercel Blob,
+isolated by GitHub account id, no sync code required. Toggles are
+opt-out; export and delete-account-data are in the Memory card.
 
 Starfall Agent is also an MCP server at `/api/mcp-server` (memory
 recall/remember, schedule create/list, speak/confirm queue), so other
-agents can use Starfall Agent. MCP SDK client + host, both ways.
+agents can use Starfall Agent with just the GitHub session, or with
+the optional sync code for the end-to-end copy. MCP SDK client +
+host, both ways.
 
 ## BYOK + privacy
 
@@ -136,6 +329,15 @@ agents can use Starfall Agent. MCP SDK client + host, both ways.
   asked for in this version. No secrets in the repo; a guard script
   (`scripts/check-private.mjs`) fails the build on private-URL or
   secret patterns.
+- **Files (composer `+`):** pick up to **5 files** from your device
+  (**10 MB max each, 20 MB total** — images, audio, `.txt`, `.md`,
+  `.csv`, `.json`, `.pdf`, `.doc`, `.docx`). Files stay on your
+  device and are never uploaded to Starfall or saved to memory/cloud:
+  text files are read locally (capped at 20,000 chars each), images
+  are downscaled to max 1024px JPEG and sent only to Gemini Live (your
+  own key) when a Live session is open, and audio/Word/PDF files show
+  by name/size with an honest note that contents were not read on
+  device. Only file names/count appear in activity logs.
 
 ## Install + test
 
@@ -145,8 +347,10 @@ agents can use Starfall Agent. MCP SDK client + host, both ways.
 3. Pair DroidPod (its HTTPS MCP address + token), tap **Talk to
    Starfall**, say one safe thing: "What can you do?" then one real
    phone action. Watch the activity feed latency trail.
-4. Optional: generate a sync code (cloud memory), sign in with
-   GitHub, turn on 24/7 cloud automation for a test reminder.
+4. On your own deployment, sign in with GitHub — persistent memory
+   + 24/7 scheduling are already on by default. Set a test reminder, allow notifications
+   if you want push. Optional: generate a sync code for the extra
+   end-to-end encrypted copy.
 
 ```bash
 npm install
@@ -155,10 +359,15 @@ npm run build      # production build (includes private-pattern guard)
 ```
 
 Deploy: import the repo to Vercel. HTTPS is required for install,
-mic, push, and service worker. Env: `AUTH_SECRET`, `CRON_SECRET`,
-`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, Blob store
-token, and GitHub OAuth `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`
-(callback `https://starfall-agent.vercel.app/api/auth/callback`; keep the old starfall-voice callback registered too if that alias stays).
+mic, push, and service worker. One-click deploys need no env at all. The hosted instance itself
+sets GitHub OAuth `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`
+(callback `https://starfall-agent.vercel.app/api/auth/callback`) and
+brokers identity for deployed copies; optional env: `AUTH_SECRET`,
+`CRON_SECRET`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`,
+`VAPID_SUBJECT`, `STARFALL_AUTH_BROKER=off` to disable brokering.
+The Deploy Button above provisions and links the private Blob store
+automatically; only a manual import needs its Blob token connected
+separately.
 
 ## Honest limits
 
@@ -169,6 +378,9 @@ token, and GitHub OAuth `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`
   24/7 cloud pushes instead of speaking.
 - Cloud automation granularity is ~5 minutes; event polling is
   best-effort. Decision 2 server dispatch needs the opt-in cloud key vault.
+- Account memory is server-side encrypted (not end-to-end) so 24/7
+  can run; use the optional sync code for an end-to-end copy, or
+  turn cloud memory off.
 
 ## Roadmap
 

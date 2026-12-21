@@ -1,0 +1,79 @@
+# Starfall architecture — module map (DX)
+
+Rule: small pure modules, one token source, App.tsx is composition only.
+
+**Quota isolation (2026-12-22):** hosting is the only shared thing.
+Every Vercel feature (Sandbox/computer/browser, Blob vault, cron,
+server functions) is owner-only per deployment (`api/_owner.ts`);
+each GitHub account connects their own Vercel by one-click deploying
+their own copy, where repo-owner detection makes them the owner.
+The Deploy Button `stores` parameter provisions a private Blob store
+during deploy, so users never create one manually afterward.
+Sign-in on a deployed copy is brokered by the hosted instance
+(`api/_broker.ts`): identity only, signed state, 2-minute
+audience+challenge-bound assertion, public keys at
+`/api/auth/broker-keys`, return origins restricted to
+`https://*.vercel.app`. No GitHub OAuth app homework, no env form,
+no secret copying; custom domains use their own OAuth app.
+Nobody spends another account's Vercel quota.
+New code goes in the module that owns the concern — never grow App.tsx.
+
+## Tokens (single source)
+- `src/theme.ts` — exact Shade-DS Theme.tsx mirror: color/space/radius/
+  time/type/opacity/height, custom 1px borders (`getBorder1px`), CSS var
+  injection (`getShadeCssVars`, incl. layout `--z-*` / `--page-gutter`).
+- `src/motion.ts` — springs/eases; durations only from theme Time tokens.
+- `src/tokens.ts` — facade: import tokens from here in new code.
+- Guard: `npm run check` fails on hex/plain-border outside theme.ts.
+
+## Pure logic (mock-tested, no DOM/network)
+- `src/route.ts` hash routing · `src/labels.ts` plain-words labels
+- `src/mcp-state.ts` connector state merges · `src/connecting.ts` deadlines
+- `src/oauth-pending.ts` / `src/oauth-refresh.ts` sign-in survival
+- `src/app-tools.ts` LLM app-control catalog · `src/dispatcher.ts` Decision 2
+- `src/toasts.ts` calm stacked bottom-center status/activity popups
+  (dedupe/cap/classify; Activity history stays complete, progress and
+  conversation never pop up) · `src/components/ToastStack.tsx` render
+- `src/storage-keys.ts` every localStorage key (values frozen forever)
+- `src/thread.ts` persistent chat thread per account (Vercel account
+  vault + per-login local cache, tombstone/clear-marker merge, secrets
+  refused) · `scripts/test-thread.mjs` mocks
+- `src/edge.ts` edge cases: connectivity notices, stale-chunk crash
+  recovery (one guarded auto-reload), plain-words errors, storage
+  that never throws · `src/components/ErrorBoundary.tsx` calm crash
+  screen (never a blank page, raw errors never shown)
+
+## Runtime modules
+- `src/live.ts` Gemini Live 1 hears/replies/calls tools · `src/live-tools.ts` compact declarations · `src/tool-index.ts` local+cloud tool index/retrieval · `src/tool-args.ts` typed-argument planner/validation · `src/live-config.ts` model/voice defaults (Live 1, Nika) · `src/gemini.ts` Decision 2 client
+- `src/background-live.ts` background listening: AudioWorklet mic capture
+  (audio thread, unthrottled), media-element output + Media Session
+  controls, wake-lock reacquisition, auto-resume. Honest limit: no web
+  API guarantees screen-off mic; OS may suspend background pages, closing
+  tab/browser stops Live. SW reload defers while Live is active.
+- `src/mcp.ts` MCP client/presets · `src/mcp-oauth.ts` OAuth + refresh
+- `src/memory.ts` memory/schedules/cloud · `src/schedule.ts` recurrence
+- `src/auto-sync.ts` 24/7 sync queue · `src/byok.ts` encrypted vault
+- `src/attachments.ts` files · `src/pwa.ts` SW/install · `src/ui-sounds.ts`
+
+## UI
+- `src/App.tsx` composition + state orchestration (shrinking; extract first)
+- `src/components/primitives.tsx` AccordionBody/MoreDisclosure/LabelSlot/SwitchRow
+- `src/components/SettingsView.tsx` lazy chunk (off home path)
+- `src/components/core/` exact Shade-DS clones (Button variants untouched)
+- `src/styles.css` + `styles.settings.css` — token vars only, no raw values
+
+## Verify before push
+`npm run verify` (= check + test + build), then live-verify bundle.
+CI workflow is prepared locally; pushing it needs GitHub `workflow`
+permission on the Upsy GitHub connection.
+Edge rules: offline/online speaks once in the toast stack; a crash
+shows the calm Reload screen; storage failures degrade, never throw.
+Motion rules: page = blur fade only; accordion = height only, opaque;
+click/drag = gentle spring; appear/depart = easeOutBack/easeInBack.
+Notifications: stacked temporary popups bottom center, never eye-catchy
+(no color/icon/sound/shadow); ongoing Listening/Connecting/Working is
+one sticky popup in the same stack on the Hello homepage only (never
+chat/Settings), pinned nearest the composer and leaving when the
+state ends or a thread begins — no top status label. Demo-voice
+status is that popup, never a chat message.
+Confirm bars, form validation, and the sync code stay contextual.

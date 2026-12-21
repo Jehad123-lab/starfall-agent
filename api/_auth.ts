@@ -9,9 +9,15 @@ const b64url = (bytes: Uint8Array) =>
 const unb64url = (text: string) =>
   Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
 
-function secret(): string | null {
-  return process.env.AUTH_SECRET || process.env.GITHUB_CLIENT_SECRET || null;
+/** Server secret: explicit AUTH_SECRET, else derived from the
+ * project's own Blob token / GitHub client secret so a one-click
+ * deploy needs no invented secret. All live only in that project's
+ * env; rotating them rotates sessions/vault keys (documented). */
+export function serverSecret(): string | null {
+  return process.env.AUTH_SECRET || process.env.BLOB_READ_WRITE_TOKEN
+    || process.env.GITHUB_CLIENT_SECRET || null;
 }
+function secret(): string | null { return serverSecret(); }
 
 export function githubConfigured(): boolean {
   return Boolean(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET);

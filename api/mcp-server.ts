@@ -2,14 +2,15 @@
 // scheduling and human confirm/speak, through the same encrypted cloud.
 //
 // Transport: MCP Streamable HTTP, JSON-RPC 2.0 (initialize, tools/list,
-// tools/call, ping). Auth: GitHub session cookie OR the user's sync code
-// in x-starfall-sync-code header. Memory is encrypted with the sync code;
-// when a caller supplies it, this function decrypts in memory for that
-// call only — honest tradeoff, stated in README. Without the code,
-// memory tools cannot read ciphertext and say so plainly.
+// tools/call, ping). Auth: GitHub session cookie (default-on account
+// vault, server-side encrypted) OR the user's sync code in
+// x-starfall-sync-code header (optional end-to-end copy; decrypts in
+// memory for that call only — honest tradeoff, stated in README).
 // Rate limited, size capped, nothing plain is logged.
 import { get, put } from "@vercel/blob";
 import { readSession, sha256Hex } from "./_auth.js";
+import { ensureAccount, syncAutomationFromAccount, writeAccount } from "./_account.js";
+import { isDeploymentOwner, OWNER_ONLY_MESSAGE } from "./_owner.js";
 
 const MAX_BYTES = 512 * 1024;
 const hits = new Map<string, { count: number; resetAt: number }>();
@@ -96,10 +97,78 @@ async function handler(req: Request): Promise<Response> {
   if (!user && !syncCode) {
     return rpc(id, textResult("Sign in with GitHub or send x-starfall-sync-code so Starfall knows whose memory this is."));
   }
-  if (!syncCode) {
-    return rpc(id, textResult("Signed in, but memory is encrypted with the person's sync code. Send x-starfall-sync-code for this call; it is used in memory only and never stored."));
-  }
+  if (!isDeploymentOwner(user)) return rpc(id, textResult(OWNER_ONLY_MESSAGE));
   if (!process.env.BLOB_READ_WRITE_TOKEN) return rpc(id, textResult("Cloud memory store is not connected yet."));
+
+  // Default-on account lane: GitHub session alone is enough. Memory +
+  // 24/7 scheduling were auto-provisioned at login; no sync code needed.
+  if (user && !syncCode) {
+    const { account } = await ensureAccount(user.sub, user.login);
+    const payload: Payload = {
+      records: account.records, schedules: account.schedules, messages: account.messages,
+    };
+    const saveAccount = async () => {
+      const saved = await writeAccount(user.sub, {
+        ...account, records: payload.records, schedules: payload.schedules,
+        messages: payload.messages,
+      });
+      await syncAutomationFromAccount(user.sub, saved, user.login);
+    };
+    const visibleA = payload.records.filter((r) => !r.deleted);
+    if (toolName === "starfall_memory_recall") {
+      if (!account.settings.memoryEnabled) return rpc(id, textResult("Memory is turned off for this account."));
+      const words = String(args.query ?? "").toLowerCase().split(/\W+/).filter((w) => w.length > 2);
+      const found = visibleA.filter((r) =>
+        words.some((w) => String(r.text ?? "").toLowerCase().includes(w)));
+      return rpc(id, textResult(found.length
+        ? found.map((r) => String(r.text)).join("; ")
+        : "Nothing remembered about that yet."));
+    }
+    if (toolName === "starfall_memory_remember") {
+      if (!account.settings.memoryEnabled) return rpc(id, textResult("Memory is turned off for this account, so nothing was saved."));
+      const text = String(args.text ?? "").trim().slice(0, 500);
+      if (!text || /\b(password|api[_ -]?key|secret|token|otp)\b/i.test(text)) {
+        return rpc(id, textResult("Refused: empty or looks like a secret. Secrets never go in memory."));
+      }
+      payload.records.unshift({
+        id: `mem_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+        kind: args.kind || "preference", text,
+        createdAt: Date.now(), updatedAt: Date.now(), source: "synced", confidence: 0.85,
+      });
+      await saveAccount();
+      return rpc(id, textResult(`Remembered: ${text}`));
+    }
+    if (toolName === "starfall_schedule_list") {
+      const list = payload.schedules.filter((x) => !x.deleted);
+      return rpc(id, textResult(list.length
+        ? list.map((x) => `${String(x.title)} (${x.enabled ? "on" : "paused"})`).join("; ")
+        : "No schedules yet. 24/7 scheduling is on by default for this account."));
+    }
+    if (toolName === "starfall_schedule_create") {
+      const words = String(args.words ?? "").trim();
+      if (!words) return rpc(id, textResult("Give me the scheduling words, like 'every weekday 9am open WhatsApp'."));
+      payload.schedules.unshift({
+        id: `sch_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+        title: words.slice(0, 60), actionText: words, kind: "time",
+        recurrence: /weekday/i.test(words) ? "weekdays" : /every day|daily/i.test(words) ? "daily" : "once",
+        time: "09:00", days: [], onceAt: null, timezone: account.settings.timezone,
+        enabled: true, trusted: false, cloud: true, nextRunAt: null, lastRunAt: null,
+        eventServerId: "", eventTool: "", eventCondition: "", pollMinutes: 15,
+        createdAt: Date.now(), updatedAt: Date.now(),
+      });
+      await saveAccount();
+      return rpc(id, textResult(`Schedule saved (24/7 on by default): ${words}. Starfall will set the exact time on next open.`));
+    }
+    if (toolName === "starfall_speak" || toolName === "starfall_confirm") {
+      const text = String(args.text ?? args.question ?? "").trim().slice(0, 500);
+      if (!text) return rpc(id, textResult("Nothing to say."));
+      payload.messages.unshift({ id: `msg_${Date.now().toString(36)}`, text, createdAt: Date.now() });
+      payload.messages = payload.messages.slice(0, 50);
+      await saveAccount();
+      return rpc(id, textResult("Queued. Starfall will speak it when the person next opens or syncs."));
+    }
+    return rpcError(id, -32602, "unknown tool");
+  }
 
   const { vault, auth, key } = await cloudKeys(syncCode);
   const pathname = user
@@ -178,7 +247,7 @@ async function handler(req: Request): Promise<Response> {
       title: words.slice(0, 60), actionText: words, kind: "time",
       recurrence: /weekday/i.test(words) ? "weekdays" : /every day|daily/i.test(words) ? "daily" : "once",
       time: "09:00", days: [], onceAt: null, timezone: "Asia/Dhaka",
-      enabled: true, trusted: false, nextRunAt: null, lastRunAt: null,
+      enabled: true, trusted: false, cloud: true, nextRunAt: null, lastRunAt: null,
       eventServerId: "", eventTool: "", eventCondition: "", pollMinutes: 15,
       createdAt: Date.now(), updatedAt: Date.now(),
     });

@@ -3,25 +3,65 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="description" content="Starfall Agent — humane voice agent. Talk, and it helps. Gemini 4 Live voice, your MCP hands, Decision 2 safety gate. Bring your own free Gemini key." />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="description" content="Starfall Agent — humane voice agent. Talk, and it helps. Gemini Live 1 voice, your MCP connectors, Decision 2 safety gate. Bring your own free Gemini key." />
+    <link rel="canonical" href="https://starfall-agent.vercel.app/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Starfall Agent" />
+    <meta property="og:title" content="Starfall Agent — talk, and it helps" />
+    <meta property="og:description" content="Humane voice agent. Talk, and it helps through your MCP connectors. Bring your own free Gemini key." />
+    <meta property="og:url" content="https://starfall-agent.vercel.app/" />
+    <meta property="og:image" content="https://starfall-agent.vercel.app/og.png?v=203f24eb" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Starfall logo" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Starfall Agent — talk, and it helps" />
+    <meta name="twitter:description" content="Humane voice agent. Talk, and it helps through your MCP connectors. Bring your own free Gemini key." />
+    <meta name="twitter:image" content="https://starfall-agent.vercel.app/og.png?v=203f24eb" />
+    <meta name="twitter:image:alt" content="Starfall logo" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FFFFFF" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121212" />
+    <!-- Theme from first paint: parser-blocking, sets data-shade-theme + canvas
+         background before <body> exists (dark never white loader, vice versa). -->
+    <script src="/boot-theme.js"></script>
     <!-- Strict CSP protects the BYOK vault: no third-party scripts except the
          pinned MediaPipe wasm CDN (only loaded if eye/mouth is enabled).
          connect-src allows Google APIs + user-paired HTTPS MCP servers. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://generativelanguage.googleapis.com https://cdn.jsdelivr.net https://storage.googleapis.com https: wss:; manifest-src 'self'; base-uri 'self'; form-action 'self'" />
-    <link rel="preconnect" href="https://generativelanguage.googleapis.com" crossorigin />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://avatars.githubusercontent.com; media-src 'self' blob:; connect-src 'self' https://generativelanguage.googleapis.com https://cdn.jsdelivr.net https://storage.googleapis.com https: wss:; manifest-src 'self'; base-uri 'self'; form-action 'self'" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" /><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin /><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" media="print" onload="this.media='all'" /><link rel="preconnect" href="https://generativelanguage.googleapis.com" crossorigin />
     <link rel="dns-prefetch" href="https://generativelanguage.googleapis.com" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Starfall Agent" />
-    <title>Starfall</title>
+    <!-- Boot loader: animated WebP of the real 3D extruded metallic PBR
+         logo rotating horizontally (neutral studio lights, real scanned
+         metal texture, seamless, no backglow; Three.js WebGL2 render,
+         scripts/loader-frames-three.html) — one image, no Three.js
+         runtime, no CSS sprite stepping. Versioned URL (?v=content hash)
+         so HTTP/SW caches can never serve a stale loader. Theme-aware
+         from first paint, no Hello loader. -->
+    <link rel="preload" as="image" href="/loader.webp?v=ba76f841" fetchpriority="high" />
+    <style>
+      html{background:#121212;color-scheme:dark}
+      @media (prefers-color-scheme:light){html{background:#FFFFFF;color-scheme:light}}
+      html[data-shade-theme="dark"]{background:#121212;color-scheme:dark}
+      html[data-shade-theme="light"]{background:#FFFFFF;color-scheme:light}
+      body{margin:0;background:inherit}
+      #boot{min-height:100dvh;display:flex;align-items:center;justify-content:center}
+      .boot-stage{position:relative;width:84px;height:84px;perspective:520px}
+      .boot-img{position:absolute;left:50%;top:50%;width:168px;height:168px;transform:translate(-50%,-50%)}
+      .boot-img{position:absolute;left:50%;top:50%;width:168px;height:168px;transform:translate(-50%,-50%)}
+    </style>
+    <title>Starfall Agent — talk, and it helps</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div id="boot" role="status" aria-label="Loading Starfall"><div class="boot-stage"><picture><source media="(prefers-reduced-motion: reduce)" srcset="/loader-static.webp?v=4b5543b5" /><img class="boot-img" src="/loader.webp?v=ba76f841" width="168" height="168" alt="" fetchpriority="high" decoding="sync" /></picture></div></div></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

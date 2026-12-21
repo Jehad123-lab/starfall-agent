@@ -6,12 +6,13 @@
 // automation/<vault>.json. Same $0 Hobby tier, server-side executor
 // reads them even when the PWA/phone is closed.
 //
-// Security: opt-in per user. MCP tokens/headers and the optional BYOK
+// Security: 24/7 scheduling is ON by default for every GitHub account
+// (auto-provisioned profile, opt-out toggle, pause-all). MCP tokens/headers and the optional BYOK
 // cloud key vault are AES-GCM encrypted at rest with a key derived
 // from AUTH_SECRET; plain values exist only in function memory during
 // a run, never logged, never returned by any API.
 import { del, get, list, put } from "@vercel/blob";
-import { readSession, sha256Hex } from "./_auth.js";
+import { readSession, serverSecret, sha256Hex } from "./_auth.js";
 
 export interface CloudSchedule {
   id: string; title: string; actionText: string;
@@ -27,9 +28,14 @@ export interface CloudServer {
   id: string; name: string; url: string;
   tokenEnc?: string; headersEnc?: string;
   scopes: string[]; paused: boolean;
-  tools: { name: string; description: string; scope: string; allowed: boolean;
-    inputSchema?: Record<string, unknown>;
-    annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }[];
+  tools: { name: string; description: string; scope: string; allowed: boolean }[];
+}
+export interface UpsyGrant {
+  clientId: string;
+  accessEnc?: string;
+  refreshEnc?: string;
+  expiresAt?: number;
+  pendingEnc?: string;
 }
 export interface CloudProfile {
   authHash: string;
@@ -40,15 +46,24 @@ export interface CloudProfile {
   servers: CloudServer[];
   pushSubscription: unknown | null;
   byokEnc: string | null;
+  /** Overnight executor may use the stored Gemini key (default off). */
+  keyOvernight?: boolean;
   history: { at: number; scheduleId: string; status: string; note: string }[];
   runs: Record<string, string>;
   confirmQueue: { id: string; scheduleId: string; actionText: string; at: number }[];
+  /** The one server-side Upsy grant (api/upsy.ts): live app + 24/7, machine-off. */
+  /** Owner stamp: cron only spends quota on the deployment owner. */
+  ownerLogin?: string;
+  ownerSub?: string;
+  upsy?: UpsyGrant;
+  /** Legacy name for the same grant; migrated to `upsy` on first read. */
+  upsyCloud?: UpsyGrant;
   updatedAt: number;
 }
 
 export const VAULT_RE = /^[a-f0-9]{32,64}$/;
 
-export async function resolveVault(req: Request): Promise<{ vault: string; auth: string } | null> {
+export async function resolveVault(req: Request): Promise<{ vault: string; auth: string; sub?: string; login?: string } | null> {
   const url = new URL(req.url);
   if (url.searchParams.get("mode") === "github") {
     const user = await readSession(req);
@@ -56,6 +71,7 @@ export async function resolveVault(req: Request): Promise<{ vault: string; auth:
     return {
       vault: (await sha256Hex(`starfall-vault:github:${user.sub}`)).slice(0, 40),
       auth: await sha256Hex(`starfall-auth:github:${user.sub}`),
+      sub: user.sub, login: user.login,
     };
   }
   const vault = url.searchParams.get("vault") ?? "";
@@ -65,7 +81,7 @@ export async function resolveVault(req: Request): Promise<{ vault: string; auth:
 }
 
 async function aesKey(): Promise<CryptoKey> {
-  const secret = process.env.AUTH_SECRET || "";
+  const secret = serverSecret() || "";
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`starfall-cloud:${secret}`));
   return crypto.subtle.importKey("raw", digest, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
 }
@@ -73,7 +89,7 @@ const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 const unb64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
 export async function encryptSecret(plain: string): Promise<string> {
-  if (!process.env.AUTH_SECRET) throw new Error("AUTH_SECRET not configured");
+  if (!serverSecret()) throw new Error("server secret not configured");
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const cipher = await crypto.subtle.encrypt(
     { name: "AES-GCM", iv }, await aesKey(), new TextEncoder().encode(plain));
@@ -121,4 +137,20 @@ export function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
   });
+}
+
+/* ---- best-effort per-instance rate limit (account/automation APIs) ---- */
+const hits = new Map<string, { count: number; resetAt: number }>();
+export function rateLimited(key: string, limit = 120): boolean {
+  const now = Date.now();
+  const entry = hits.get(key);
+  if (!entry || entry.resetAt < now) {
+    hits.set(key, { count: 1, resetAt: now + 60_000 });
+    return false;
+  }
+  entry.count += 1;
+  return entry.count > limit;
+}
+export function clientIp(req: Request): string {
+  return req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
 }
