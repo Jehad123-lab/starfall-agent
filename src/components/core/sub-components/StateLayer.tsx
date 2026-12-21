@@ -4,8 +4,19 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import React, { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence, type MotionValue } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion, type MotionValue } from 'framer-motion';
 import { useHost, useHostEvents, useHostRect } from '../../../hooks/useHost';
+import { shadeTokens } from '../../../theme';
+
+const STATE_GROW_TRANSITION = {
+  duration: shadeTokens.Time.Subtle[1] / 1000,
+  ease: [0.22, 1, 0.36, 1] as const,
+};
+const STATE_SHRINK_TRANSITION = {
+  duration: shadeTokens.Time['1x'] / 1000,
+  ease: [0.4, 0, 1, 1] as const,
+};
+const FORCED_SPRING = { type: 'spring', stiffness: 600, damping: 34 } as const;
 
 interface LayerInstance {
   id: number;
@@ -29,11 +40,12 @@ export interface StateLayerProps {
 export default function StateLayer({
   color,
   opacity = 0.1,
-  transition = { duration: 1.05, ease: 'easeInOut' },
+  transition,
   forced = false,
   parentRef,
   mode = 'parent'
 }: StateLayerProps) {
+  const reducedMotion = useReducedMotion();
   const containerRef = useRef<HTMLDivElement>(null);
   const target = useHost(containerRef, mode);
   const activeTarget = parentRef?.current || target;
@@ -100,15 +112,21 @@ export default function StateLayer({
   if (forced) {
     return (
       <div style={containerStyle}>
-        <motion.div 
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: opacity, scale: 1 }}
-            transition={{ type: "spring", stiffness: 300, damping: 30 }}
-            style={{ position: 'absolute', inset: 0, backgroundColor: color as any }}
+        <motion.div
+          initial={reducedMotion ? false : { opacity: 0, scale: 0.95, filter: 'blur(4px)' }}
+          animate={{ opacity: opacity, scale: 1, filter: 'blur(0px)' }}
+          transition={reducedMotion ? { duration: 0 } : (transition || FORCED_SPRING)}
+          style={{ position: 'absolute', inset: 0, backgroundColor: color as any }}
         />
       </div>
     );
   }
+
+  const getLayerTransition = (active: boolean) => {
+    if (reducedMotion) return { duration: 0 };
+    if (transition) return transition;
+    return active ? STATE_GROW_TRANSITION : STATE_SHRINK_TRANSITION;
+  };
 
   return (
     <div ref={containerRef} style={containerStyle}>
@@ -131,8 +149,8 @@ export default function StateLayer({
               }}
               initial={{ width: 0, height: 0 }}
               animate={{ width: layer.isActive ? maxDiameter : 0, height: layer.isActive ? maxDiameter : 0 }}
-              exit={{ width: 0, height: 0 }}
-              transition={transition}
+              exit={{ width: 0, height: 0, transition: reducedMotion ? { duration: 0 } : (transition || STATE_SHRINK_TRANSITION) }}
+              transition={getLayerTransition(layer.isActive)}
               onAnimationComplete={() => { if (!layer.isActive) setLayers(prev => prev.filter(l => l.id !== layer.id)); }}
             />
           );

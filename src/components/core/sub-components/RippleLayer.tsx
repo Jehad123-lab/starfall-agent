@@ -4,8 +4,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import React, { useState, useRef, useMemo } from 'react';
-import { motion, AnimatePresence, type MotionValue } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion, type MotionValue } from 'framer-motion';
 import { useHost, useHostEvents, useHostRect } from '../../../hooks/useHost';
+import { shadeTokens } from '../../../theme';
+
+const RIPPLE_FADE_S = shadeTokens.Time['3x'] / 1000;
+const FORCED_SPRING = { type: 'spring', stiffness: 600, damping: 34 } as const;
 
 export interface Ripple {
   id: number;
@@ -28,11 +32,12 @@ export interface RippleLayerProps {
 export default function RippleLayer({
   color,
   opacity = 0.15,
-  transition = { type: 'spring', stiffness: 40, damping: 20 },
+  transition = { type: 'spring', stiffness: 180, damping: 26 },
   forced = false,
   parentRef,
   mode = 'parent'
 }: RippleLayerProps) {
+  const reducedMotion = useReducedMotion();
   const containerRef = useRef<HTMLDivElement>(null);
   const target = useHost(containerRef, mode);
   const activeTarget = parentRef?.current || target;
@@ -64,28 +69,36 @@ export default function RippleLayer({
   };
 
   const effectiveTransition = useMemo(() => {
+    if (reducedMotion) return { duration: 0 };
     const base = typeof transition === 'object' && transition !== null ? transition : {};
+    const fadeDuration = typeof base.duration === 'number' ? base.duration : RIPPLE_FADE_S;
+    const fadeTiming = {
+      duration: fadeDuration,
+      ease: 'easeOut' as const,
+      times: [0, 0.2, 1],
+    };
     return {
       ...base,
-      opacity: {
-        duration: typeof base.duration === 'number' ? base.duration : 0.7,
-        ease: 'easeOut',
-        times: [0, 0.2, 1],
-      },
+      opacity: fadeTiming,
+      filter: fadeTiming,
     };
-  }, [transition]);
+  }, [transition, reducedMotion]);
 
   if (forced) {
     return (
       <div style={containerStyle}>
         <motion.div
-          initial={{ opacity: 0, scale: 0.98 }}
-          animate={{ opacity: opacity, scale: 1 }}
-          transition={{ type: "spring", stiffness: 300, damping: 30 }}
+          initial={reducedMotion ? false : { opacity: 0, scale: 0.98, filter: 'blur(4px)' }}
+          animate={{ opacity: opacity, scale: 1, filter: 'blur(0px)' }}
+          transition={reducedMotion ? { duration: 0 } : FORCED_SPRING}
           style={{ width: '100%', height: '100%', backgroundColor: color as any, pointerEvents: 'none' }}
         />
       </div>
     );
+  }
+
+  if (reducedMotion) {
+    return null;
   }
 
   return (
@@ -94,9 +107,15 @@ export default function RippleLayer({
         {ripples.map((ripple) => (
           <motion.div
             key={ripple.id}
-            initial={{ width: 0, height: 0, opacity: 0, borderWidth: 0 }}
-            animate={{ width: maxDiameter, height: maxDiameter, opacity: [opacity * 0.5, opacity, 0], borderWidth: 80 }}
-            exit={{ opacity: 0 }}
+            initial={{ width: 0, height: 0, opacity: 0, filter: 'blur(0px)', borderWidth: 0 }}
+            animate={{
+              width: maxDiameter,
+              height: maxDiameter,
+              opacity: [opacity * 0.5, opacity, 0],
+              filter: ['blur(0px)', 'blur(2px)', 'blur(8px)'],
+              borderWidth: 80,
+            }}
+            exit={{ opacity: 0, filter: 'blur(8px)' }}
             style={{
               position: 'absolute',
               top: ripple.y,

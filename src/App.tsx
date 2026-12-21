@@ -1,4 +1,7 @@
 import { type ComponentType, useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { motion } from "framer-motion";
+import { animateLayout, animateView } from "framer-motion/dom";
 import { ArrowCounterClockwise } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise";
 import { ArrowLeft } from "@phosphor-icons/react/dist/csr/ArrowLeft";
 import { ArrowUp } from "@phosphor-icons/react/dist/csr/ArrowUp";
@@ -78,7 +81,15 @@ import {
 import { Button } from "./components/core/Button";
 import { MagneticWaterButton } from "./components/MagneticWaterButton";
 import { McpIcon } from "./components/McpIcon";
+import { MorphIcon } from "./components/MorphIcon";
 import { shadeTokens } from "./theme";
+import {
+  isSoundsEnabled,
+  playUiSound,
+  setSoundsEnabled,
+  setVoiceListening,
+  unlockUiSounds,
+} from "./ui-sounds";
 
 interface FeedItem { id: number; text: string; source: string; at: string }
 interface ChatMsg { id: number; role: "user" | "assistant"; text: string; attachments?: AttachmentMeta[] }
@@ -167,6 +178,27 @@ const now = () => new Date().toLocaleTimeString([], { hour: "numeric", minute: "
 const argsKey = (args: Record<string, unknown>) =>
   JSON.stringify(Object.fromEntries(Object.entries(args).filter(([k]) => k !== "_starfall_confirmed").sort()));
 
+const MOTION_EASE = [0.22, 1, 0.36, 1] as const;
+const VIEW_OUT_S = shadeTokens.Time.Subtle[2] / 1000;
+const VIEW_IN_S = shadeTokens.Time["3x"] / 1000;
+const LAYOUT_S = shadeTokens.Time["2x"] / 1000;
+const LAYOUT_TAB_S = shadeTokens.Time.Subtle[2] / 1000;
+
+function isReducedMotion(): boolean {
+  if (typeof window === "undefined" || !window.matchMedia) return false;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function canUseViewTransition(): boolean {
+  return typeof document !== "undefined"
+    && typeof document.startViewTransition === "function"
+    && !isReducedMotion();
+}
+
+function routesEqual(a: Route, b: Route): boolean {
+  return a.page === b.page && (a.page !== "settings" || b.page !== "settings" || a.section === b.section);
+}
+
 const BTN_M_STYLE = {
   fontSize: shadeTokens.Type.Readable.Label.L.fontSize,
   lineHeight: shadeTokens.Type.Readable.Label.L.lineHeight,
@@ -245,6 +277,10 @@ export default function App() {
   const [agentText, setAgentText] = useState("");
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
+  const [pillSection, setPillSection] = useState<SettingsSection>(() => route.page === "settings" ? route.section : "connectors");
+  const [railSection, setRailSection] = useState<SettingsSection | null>(() => route.page === "settings" ? route.section : null);
+  const [soundsOn, setSoundsOn] = useState<boolean>(() => isSoundsEnabled());
+  const [reducedMotion, setReducedMotion] = useState<boolean>(() => isReducedMotion());
   const [panelOpen, setPanelOpen] = useState(false);
   const [typed, setTyped] = useState("");
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
@@ -312,6 +348,11 @@ export default function App() {
   const msgIdRef = useRef(1);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const attachStripRef = useRef<HTMLDivElement | null>(null);
+  const routeRef = useRef<Route>(route);
+  routeRef.current = route;
+  const panelOpenRef = useRef(panelOpen);
+  panelOpenRef.current = panelOpen;
   const attachmentsRef = useRef<PendingAttachment[]>([]);
   attachmentsRef.current = attachments;
   const typedRef = useRef("");
@@ -374,6 +415,31 @@ export default function App() {
     setFileStatus({ text, isError });
     setStatus(text);
   }, []);
+
+  // Unlock WebAudio strictly on first real user gesture, and track reduced motion.
+  useEffect(() => {
+    const onFirstGesture = () => unlockUiSounds();
+    window.addEventListener("pointerdown", onFirstGesture, { once: true, passive: true, capture: true });
+    window.addEventListener("keydown", onFirstGesture, { once: true, passive: true, capture: true });
+    return () => {
+      window.removeEventListener("pointerdown", onFirstGesture, true);
+      window.removeEventListener("keydown", onFirstGesture, true);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    setReducedMotion(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  useEffect(() => {
+    setVoiceListening(liveState === "live" || demoListening);
+  }, [liveState, demoListening]);
+  useEffect(() => () => setVoiceListening(false), []);
 
   const pushMessage = useCallback((role: "user" | "assistant", raw: string, msgAttachments?: AttachmentMeta[]) => {
     const text = raw.trim();
@@ -903,6 +969,7 @@ export default function App() {
             : `Could not send ${failedCount} images.`,
           true,
         );
+        playUiSound("error");
       }
     } else if (mode === "not-live") {
       // Show attachments in the thread right away with an honest status so
@@ -931,10 +998,20 @@ export default function App() {
     const { accepted, error } = validateAndBuildAttachments(picked, attachmentsRef.current);
     if (accepted.length) {
       for (const item of accepted) trackUrl(item.previewUrl);
-      setAttachments((prev) => [...prev, ...accepted]);
+      if (attachStripRef.current && !isReducedMotion()) {
+        animateLayout(
+          attachStripRef.current,
+          () => { flushSync(() => setAttachments((prev) => [...prev, ...accepted])); },
+          { duration: LAYOUT_S, ease: MOTION_EASE },
+        );
+      } else {
+        setAttachments((prev) => [...prev, ...accepted]);
+      }
+      playUiSound("chipAdd");
     }
     if (error) {
       setFileMessage(error, true);
+      playUiSound("error");
     } else if (fileStatus && status === fileStatus.text) {
       setFileStatus(null);
       if (liveState === "off" && !demoListening) setStatus("Ready when you are.");
@@ -944,7 +1021,16 @@ export default function App() {
   const removeAttachment = (id: string) => {
     const target = attachmentsRef.current.find((a) => a.id === id);
     if (target) revokeUrl(target.previewUrl);
-    setAttachments((prev) => prev.filter((a) => a.id !== id));
+    if (attachStripRef.current && attachmentsRef.current.length > 1 && !isReducedMotion()) {
+      animateLayout(
+        attachStripRef.current,
+        () => { flushSync(() => setAttachments((prev) => prev.filter((a) => a.id !== id))); },
+        { duration: LAYOUT_S, ease: MOTION_EASE },
+      );
+    } else {
+      setAttachments((prev) => prev.filter((a) => a.id !== id));
+    }
+    playUiSound("chipRemove");
     if (fileStatus && status === fileStatus.text) {
       setFileStatus(null);
       if (liveState === "off" && !demoListening) setStatus("Ready when you are.");
@@ -1055,6 +1141,7 @@ export default function App() {
       setLiveState("off");
       setStatus(`Could not start voice chat: ${msg}. Check your AI key and connection, then try again.`);
       log(`Could not start voice chat: ${msg}`, "live");
+      playUiSound("error");
     }
   }, [handleLiveToolCall, log, memoryGate, pushMessage, saveFact, sendAttachmentsAndText, thinking, toolCandidates, touchMemory, voice]);
 
@@ -1194,10 +1281,13 @@ export default function App() {
 
   const listening = liveState === "live" || demoListening;
   const startTalking = () => {
+    unlockUiSounds();
+    playUiSound("talkStart");
     if (keyRef.current) void startLive();
     else startDemoVoice();
   };
   const stopTalking = () => {
+    if (liveState !== "off" || demoListening) playUiSound("talkStop");
     if (liveState !== "off") stopLive();
     if (demoListening) stopDemoVoice();
   };
@@ -1216,6 +1306,8 @@ export default function App() {
     const text = typed.trim();
     const items = attachmentsRef.current;
     if (!text && items.length === 0) return;
+    unlockUiSounds();
+    playUiSound("send");
     setTyped("");
     setUserText("");
     setAttachments([]);
@@ -1229,6 +1321,8 @@ export default function App() {
   };
 
   const sendStarter = (text: string) => {
+    unlockUiSounds();
+    playUiSound("send");
     const mode = liveState === "live"
       ? "live"
       : keyRef.current
@@ -1324,10 +1418,16 @@ export default function App() {
       if (cur) applyMemory(await saveMemorySettings({
         ...cur.settings, cloud24: true, scheduling24ExplicitOff: false,
       }));
-      if (!opts.silent) setCloud24Msg(`Always-on schedules on (${data.cloudSchedules ?? 0} active). Runs about every 5 min even closed. Risky steps always ask first.`);
+      if (!opts.silent) {
+        setCloud24Msg(`Always-on schedules on (${data.cloudSchedules ?? 0} active). Runs about every 5 min even closed. Risky steps always ask first.`);
+        playUiSound("success");
+      }
       log("Always-on schedules updated.", "cloud");
     } catch (err) {
-      if (!opts.silent) setCloud24Msg(`Could not update always-on schedules: ${err instanceof Error ? err.message : "unknown"}`);
+      if (!opts.silent) {
+        setCloud24Msg(`Could not update always-on schedules: ${err instanceof Error ? err.message : "unknown"}`);
+        playUiSound("error");
+      }
     } finally { setCloud24Busy(false); }
   };
 
@@ -1390,10 +1490,19 @@ export default function App() {
 
   const saveKey = async () => {
     const key = keyInput.trim();
-    if (!key) { setKeyMsg("Paste your free key first. It stays on this device."); return; }
+    if (!key) {
+      setKeyMsg("Paste your free key first. It stays on this device.");
+      playUiSound("error");
+      return;
+    }
     setKeyBusy(true);
     const test = await testGeminiKey(key);
-    if (!test.ok) { setKeyMsg(test.message); setKeyBusy(false); return; }
+    if (!test.ok) {
+      setKeyMsg(test.message);
+      setKeyBusy(false);
+      playUiSound("error");
+      return;
+    }
     await saveGeminiKey(key);
     keyRef.current = key;
     setKeyReady(true);
@@ -1402,6 +1511,7 @@ export default function App() {
     setKeyMsg(test.message);
     setKeyBusy(false);
     setStatus("Key saved. Tap the mic to start talking.");
+    playUiSound("success");
   };
 
   const removeKey = async () => {
@@ -1431,10 +1541,12 @@ export default function App() {
       });
       log(`${server.name} connected with ${tools.length} action${tools.length === 1 ? "" : "s"}.`, "mcp");
       setStatus("Connectors connected.");
+      playUiSound("success");
     } catch (err) {
       const msg = err instanceof Error ? err.message : "unreachable";
       updateServer(server.id, { status: /HTTPS/.test(msg) ? "needs-https" : "unreachable", tools: [], note: msg });
       log(`${server.name}: ${msg}`, "mcp");
+      playUiSound("error");
       if (/auth|token|oauth|401|403|unauthorized/i.test(msg) && server.url) {
         void discoverOAuth(server.url).then((d) => {
           if (d) setOauthReadyIds((ids) => (ids.includes(server.id) ? ids : [...ids, server.id]));
@@ -1520,8 +1632,10 @@ export default function App() {
       setSyncCodeInput("");
       setSyncMsg(`Synced. Got ${result.pulled} saved item${result.pulled === 1 ? "" : "s"} from your other devices.`);
       log(result.message, "memory");
+      playUiSound("success");
     } catch (err) {
       setSyncMsg(err instanceof Error ? err.message : "Could not sync right now. Everything on this device is safe.");
+      playUiSound("error");
     } finally { setSyncBusy(false); }
   };
 
@@ -1612,6 +1726,7 @@ export default function App() {
       if (e.key === "Escape") {
         e.preventDefault();
         returnFocusRef.current = true;
+        playUiSound("panelClose");
         setPanelOpen(false);
         return;
       }
@@ -1650,19 +1765,128 @@ export default function App() {
     };
   }, [panelOpen]);
 
-  useEffect(() => {
-    const onHashChange = () => {
-      returnFocusRef.current = false;
-      setPanelOpen(false);
-      document.body.style.overflow = "";
-      setRoute(parseRoute(window.location.hash));
-    };
-    window.addEventListener("hashchange", onHashChange);
-    return () => {
-      window.removeEventListener("hashchange", onHashChange);
-      document.body.style.overflow = "";
-    };
+  const transitionToRoute = useCallback((next: Route, source: "navigate" | "history") => {
+    const prev = routeRef.current;
+    returnFocusRef.current = false;
+    setPanelOpen(false);
+    document.body.style.overflow = "";
+    if (routesEqual(prev, next)) return;
+
+    if (source === "navigate") {
+      unlockUiSounds();
+      playUiSound("navigate");
+    }
+
+    const animate = canUseViewTransition();
+    const isDesktop = typeof window !== "undefined"
+      && Boolean(window.matchMedia?.("(min-width: 881px)").matches);
+
+    if (prev.page === "settings" && next.page === "settings") {
+      if (animate) {
+        animateView(() => {
+          flushSync(() => setRoute(next));
+        }, { interrupt: "immediate" })
+          .add(".settings-body")
+          .crop(false)
+          .group(false)
+          .old(
+            {
+              opacity: [1, 0],
+              filter: ["blur(0px)", "blur(6px)"],
+              transform: ["translateY(0px) scale(1)", "translateY(6px) scale(0.992)"],
+            },
+            { duration: VIEW_OUT_S, ease: MOTION_EASE },
+          )
+          .new(
+            {
+              opacity: [0, 1],
+              filter: ["blur(6px)", "blur(0px)"],
+              transform: ["translateY(8px) scale(0.994)", "translateY(0px) scale(1)"],
+            },
+            { duration: VIEW_IN_S, ease: MOTION_EASE },
+          );
+
+        if (!isDesktop && tabsScrollRef.current) {
+          animateLayout(
+            tabsScrollRef.current,
+            () => { flushSync(() => setPillSection(next.section)); },
+            { duration: LAYOUT_TAB_S, ease: MOTION_EASE },
+          );
+        } else {
+          setPillSection(next.section);
+        }
+
+        if (isDesktop && sidePanelRef.current) {
+          animateLayout(
+            sidePanelRef.current,
+            () => { flushSync(() => setRailSection(next.section)); },
+            { duration: LAYOUT_TAB_S, ease: MOTION_EASE },
+          );
+        } else {
+          setRailSection(next.section);
+        }
+      } else {
+        setRoute(next);
+        setPillSection(next.section);
+        setRailSection(next.section);
+      }
+      return;
+    }
+
+    if (animate) {
+      const view = animateView(() => {
+        flushSync(() => {
+          setRoute(next);
+          if (next.page === "settings") {
+            setPillSection(next.section);
+            setRailSection(next.section);
+          } else {
+            setRailSection(null);
+          }
+        });
+      }, { interrupt: "immediate" })
+        .old(
+          {
+            opacity: [1, 0],
+            filter: ["blur(0px)", "blur(6px)"],
+            transform: ["translateY(0px) scale(1)", "translateY(8px) scale(0.988)"],
+          },
+          { duration: VIEW_OUT_S, ease: MOTION_EASE },
+        )
+        .new(
+          {
+            opacity: [0, 1],
+            filter: ["blur(6px)", "blur(0px)"],
+            transform: ["translateY(10px) scale(0.992)", "translateY(0px) scale(1)"],
+          },
+          { duration: VIEW_IN_S, ease: MOTION_EASE },
+        );
+      if (isDesktop) {
+        view.add(".rail").crop(false).group(false).layout({ duration: 0 });
+      }
+    } else {
+      setRoute(next);
+      if (next.page === "settings") {
+        setPillSection(next.section);
+        setRailSection(next.section);
+      } else {
+        setRailSection(null);
+      }
+    }
   }, []);
+
+  useEffect(() => {
+    const onHistoryChange = () => {
+      transitionToRoute(parseRoute(window.location.hash), "history");
+    };
+    window.addEventListener("hashchange", onHistoryChange);
+    window.addEventListener("popstate", onHistoryChange);
+    return () => {
+      window.removeEventListener("hashchange", onHistoryChange);
+      window.removeEventListener("popstate", onHistoryChange);
+      document.body.style.overflow = "";
+    };
+  }, [transitionToRoute]);
 
   useEffect(() => {
     const prev = prevRouteRef.current;
@@ -1678,23 +1902,20 @@ export default function App() {
   }, [route]);
 
   const navigate = useCallback((next: Route) => {
-    returnFocusRef.current = false;
-    setPanelOpen(false);
-    document.body.style.overflow = "";
+    const target = routeHash(next);
     if (next.page === "main" && (!window.location.hash || window.location.hash === "#")) {
-      setRoute(next);
+      transitionToRoute(next, "navigate");
       return;
     }
-    const target = routeHash(next);
     if (window.location.hash !== target) {
-      window.location.hash = target;
-    } else {
-      setRoute(next);
+      window.history.pushState(null, "", target);
     }
-  }, []);
+    transitionToRoute(next, "navigate");
+  }, [transitionToRoute]);
 
   const closePanel = (restoreFocus = false) => {
     returnFocusRef.current = restoreFocus;
+    if (panelOpenRef.current) playUiSound("panelClose");
     setPanelOpen(false);
   };
 
@@ -1809,8 +2030,10 @@ export default function App() {
       if (status.startsWith("Could not copy")) {
         setStatus("Ready when you are.");
       }
+      playUiSound("success");
     } else {
       setStatus("Could not copy. Select the text to copy it.");
+      playUiSound("error");
     }
   };
 
@@ -1900,7 +2123,9 @@ export default function App() {
             aria-label="Close sidebar"
             title="Close sidebar"
           >
-            <SidebarSimple size={20} weight="regular" aria-hidden="true" />
+            <MorphIcon iconKey={panelOpen ? "open" : "closed"} size={20} rotate={10} blur={4}>
+              <SidebarSimple size={20} weight={panelOpen ? "fill" : "regular"} aria-hidden="true" />
+            </MorphIcon>
           </Button>
         </div>
 
@@ -1932,7 +2157,19 @@ export default function App() {
             aria-current={route.page === "settings" && route.section === "connectors" ? "page" : undefined}
             onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "connectors" }); }}
           >
-            <span className="rail-icon-box"><McpIcon className="rail-icon" size={20} weight="regular" aria-hidden="true" /></span>
+            {railSection === "connectors" && (
+              <span className="rail-active-bg" data-layout-id="rail-active-bg" aria-hidden="true" />
+            )}
+            <span className="rail-icon-box">
+              <MorphIcon
+                iconKey={`connectors-${route.page === "settings" && route.section === "connectors" ? "active" : "idle"}`}
+                size={20}
+                blur={4}
+                rotate={8}
+              >
+                <McpIcon className="rail-icon" size={20} weight={route.page === "settings" && route.section === "connectors" ? "fill" : "regular"} aria-hidden="true" />
+              </MorphIcon>
+            </span>
             <span className="rail-label">Connectors</span>
           </a>
           <a
@@ -1941,7 +2178,19 @@ export default function App() {
             aria-current={route.page === "settings" && route.section === "memory" ? "page" : undefined}
             onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "memory" }); }}
           >
-            <span className="rail-icon-box"><Brain className="rail-icon" size={20} weight="regular" aria-hidden="true" /></span>
+            {railSection === "memory" && (
+              <span className="rail-active-bg" data-layout-id="rail-active-bg" aria-hidden="true" />
+            )}
+            <span className="rail-icon-box">
+              <MorphIcon
+                iconKey={`memory-${route.page === "settings" && route.section === "memory" ? "active" : "idle"}`}
+                size={20}
+                blur={4}
+                rotate={8}
+              >
+                <Brain className="rail-icon" size={20} weight={route.page === "settings" && route.section === "memory" ? "fill" : "regular"} aria-hidden="true" />
+              </MorphIcon>
+            </span>
             <span className="rail-label">Memory</span>
           </a>
           <a
@@ -1950,7 +2199,19 @@ export default function App() {
             aria-current={route.page === "settings" && route.section === "schedules" ? "page" : undefined}
             onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "schedules" }); }}
           >
-            <span className="rail-icon-box"><Clock className="rail-icon" size={20} weight="regular" aria-hidden="true" /></span>
+            {railSection === "schedules" && (
+              <span className="rail-active-bg" data-layout-id="rail-active-bg" aria-hidden="true" />
+            )}
+            <span className="rail-icon-box">
+              <MorphIcon
+                iconKey={`schedules-${route.page === "settings" && route.section === "schedules" ? "active" : "idle"}`}
+                size={20}
+                blur={4}
+                rotate={8}
+              >
+                <Clock className="rail-icon" size={20} weight={route.page === "settings" && route.section === "schedules" ? "fill" : "regular"} aria-hidden="true" />
+              </MorphIcon>
+            </span>
             <span className="rail-label">Schedules</span>
           </a>
           <a
@@ -1959,7 +2220,19 @@ export default function App() {
             aria-current={route.page === "settings" && route.section === "key" ? "page" : undefined}
             onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "key" }); }}
           >
-            <span className="rail-icon-box"><Key className="rail-icon" size={20} weight="regular" aria-hidden="true" /></span>
+            {railSection === "key" && (
+              <span className="rail-active-bg" data-layout-id="rail-active-bg" aria-hidden="true" />
+            )}
+            <span className="rail-icon-box">
+              <MorphIcon
+                iconKey={`key-${route.page === "settings" && route.section === "key" ? "active" : "idle"}`}
+                size={20}
+                blur={4}
+                rotate={8}
+              >
+                <Key className="rail-icon" size={20} weight={route.page === "settings" && route.section === "key" ? "fill" : "regular"} aria-hidden="true" />
+              </MorphIcon>
+            </span>
             <span className="rail-label">AI key</span>
             <span className="rail-hint">Free, no card</span>
           </a>
@@ -1969,7 +2242,19 @@ export default function App() {
             aria-current={route.page === "settings" && route.section === "activity" ? "page" : undefined}
             onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "activity" }); }}
           >
-            <span className="rail-icon-box"><ClockCounterClockwise className="rail-icon" size={20} weight="regular" aria-hidden="true" /></span>
+            {railSection === "activity" && (
+              <span className="rail-active-bg" data-layout-id="rail-active-bg" aria-hidden="true" />
+            )}
+            <span className="rail-icon-box">
+              <MorphIcon
+                iconKey={`activity-${route.page === "settings" && route.section === "activity" ? "active" : "idle"}`}
+                size={20}
+                blur={4}
+                rotate={8}
+              >
+                <ClockCounterClockwise className="rail-icon" size={20} weight={route.page === "settings" && route.section === "activity" ? "fill" : "regular"} aria-hidden="true" />
+              </MorphIcon>
+            </span>
             <span className="rail-label">Activity</span>
           </a>
           {showInstallNav && (
@@ -1979,7 +2264,19 @@ export default function App() {
               aria-current={route.page === "settings" && route.section === "install" ? "page" : undefined}
               onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "install" }); }}
             >
-              <span className="rail-icon-box"><DownloadSimple className="rail-icon" size={20} weight="regular" aria-hidden="true" /></span>
+              {railSection === "install" && (
+                <span className="rail-active-bg" data-layout-id="rail-active-bg" aria-hidden="true" />
+              )}
+              <span className="rail-icon-box">
+                <MorphIcon
+                  iconKey={`install-${route.page === "settings" && route.section === "install" ? "active" : "idle"}`}
+                  size={20}
+                  blur={4}
+                  rotate={8}
+                >
+                  <DownloadSimple className="rail-icon" size={20} weight={route.page === "settings" && route.section === "install" ? "fill" : "regular"} aria-hidden="true" />
+                </MorphIcon>
+              </span>
               <span className="rail-label">Install</span>
             </a>
           )}
@@ -1992,6 +2289,9 @@ export default function App() {
             aria-current={route.page === "settings" && route.section === "account" ? "page" : undefined}
             onClick={(e) => { e.preventDefault(); navigate({ page: "settings", section: "account" }); }}
           >
+            {railSection === "account" && (
+              <span className="rail-active-bg" data-layout-id="rail-active-bg" aria-hidden="true" />
+            )}
             {github?.user ? (
               <>
                 {avatarUrl && (
@@ -2003,7 +2303,16 @@ export default function App() {
               </>
             ) : (
               <>
-                <span className="rail-icon-box"><UserCircle className="rail-icon" size={20} weight="regular" aria-hidden="true" /></span>
+                <span className="rail-icon-box">
+                  <MorphIcon
+                    iconKey={`account-${route.page === "settings" && route.section === "account" ? "active" : "idle"}`}
+                    size={20}
+                    blur={4}
+                    rotate={8}
+                  >
+                    <UserCircle className="rail-icon" size={20} weight={route.page === "settings" && route.section === "account" ? "fill" : "regular"} aria-hidden="true" />
+                  </MorphIcon>
+                </span>
                 <span className="rail-label">{github?.configured ? "Sign in" : "Account"}</span>
               </>
             )}
@@ -2023,13 +2332,15 @@ export default function App() {
               customRadius="full"
               customColor={shadeTokens.Base.Content[2]}
               className="menu-btn"
-              onClick={() => setPanelOpen(true)}
+              onClick={() => { unlockUiSounds(); setPanelOpen(true); playUiSound("panelOpen"); }}
               aria-label="Open sidebar"
               title="Open sidebar"
               aria-expanded={panelOpen}
               aria-controls="side-panel"
             >
-              <SidebarSimple size={20} weight="regular" aria-hidden="true" />
+              <MorphIcon iconKey={panelOpen ? "open" : "closed"} size={20} rotate={10} blur={4}>
+                <SidebarSimple size={20} weight={panelOpen ? "fill" : "regular"} aria-hidden="true" />
+              </MorphIcon>
             </Button>
           </div>
           {topStatusLabel && (
@@ -2101,9 +2412,11 @@ export default function App() {
                             aria-label={copiedMsgId === m.id ? "Copied" : "Copy"}
                             title={copiedMsgId === m.id ? "Copied" : "Copy"}
                           >
-                            {copiedMsgId === m.id
-                              ? <Check size={16} weight="regular" aria-hidden="true" />
-                              : <Copy size={16} weight="regular" aria-hidden="true" />}
+                            <MorphIcon iconKey={copiedMsgId === m.id ? "check" : "copy"} size={16}>
+                              {copiedMsgId === m.id
+                                ? <Check size={16} weight="regular" aria-hidden="true" />
+                                : <Copy size={16} weight="regular" aria-hidden="true" />}
+                            </MorphIcon>
                           </Button>
                           <span className="sr-only" role="status" aria-live="polite">
                             {copiedMsgId === m.id ? "Copied." : ""}
@@ -2151,9 +2464,9 @@ export default function App() {
                 onChange={(e) => onPickFiles(e.target.files)}
               />
               {attachments.length > 0 && (
-                <div className="attach-strip" role="list" aria-label="Attached files">
+                <div ref={attachStripRef} className="attach-strip" role="list" aria-label="Attached files">
                   {attachments.map((a) => (
-                    <div key={a.id} className="attach-chip" role="listitem">
+                    <div key={a.id} className="attach-chip" role="listitem" data-layout="position">
                       {a.kind === "image" && a.previewUrl ? (
                         <img className="attach-thumb" src={a.previewUrl} alt="" />
                       ) : (
@@ -2195,7 +2508,22 @@ export default function App() {
                     aria-label="Add files"
                     title="Add files"
                   >
-                    <Plus size={20} weight="regular" aria-hidden="true" />
+                    <motion.span
+                      aria-hidden="true"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        width: 20,
+                        height: 20,
+                        flex: "none",
+                        pointerEvents: "none",
+                      }}
+                      animate={reducedMotion ? { rotate: 0, scale: 1 } : { rotate: attachments.length * 90, scale: attachments.length > 0 ? 1.06 : 1 }}
+                      transition={reducedMotion ? { duration: 0 } : { type: "spring", stiffness: 520, damping: 28 }}
+                    >
+                      <Plus size={20} weight="regular" aria-hidden="true" />
+                    </motion.span>
                   </Button>
                 </div>
                 <div className={`composer-input-wrap ${composerOverflow ? "has-scroll-fade" : ""}`}>
@@ -2227,11 +2555,13 @@ export default function App() {
                     aria-label={activeWorking ? "Stop" : typed.trim() ? "Send" : "Talk"}
                     title={activeWorking ? "Stop" : typed.trim() ? "Send" : "Talk"}
                   >
-                    {activeWorking
-                      ? <Stop size={20} weight="fill" aria-hidden="true" />
-                      : typed.trim()
-                        ? <ArrowUp size={20} weight="regular" aria-hidden="true" />
-                        : <Microphone size={20} weight="fill" aria-hidden="true" />}
+                    <MorphIcon iconKey={activeWorking ? "stop" : typed.trim() ? "send" : "mic"} size={20}>
+                      {activeWorking
+                        ? <Stop size={20} weight="fill" aria-hidden="true" />
+                        : typed.trim()
+                          ? <ArrowUp size={20} weight="regular" aria-hidden="true" />
+                          : <Microphone size={20} weight="fill" aria-hidden="true" />}
+                    </MorphIcon>
                   </MagneticWaterButton>
                 </div>
               </div>
@@ -2325,9 +2655,16 @@ export default function App() {
                       }}
                     >
                       <span className="settings-tab-pill">
-                        <TabIcon size={16} weight="regular" aria-hidden="true" />
-                        <span>{label}</span>
-                        {hint && <span className="settings-tab-hint">{hint}</span>}
+                        {pillSection === id && (
+                          <span className="settings-tab-active-bg" data-layout-id="settings-tab-pill" aria-hidden="true" />
+                        )}
+                        <span className="settings-tab-inner">
+                          <MorphIcon iconKey={`${id}-${isActive ? "active" : "idle"}`} size={16} blur={4} rotate={8}>
+                            <TabIcon size={16} weight={isActive ? "fill" : "regular"} aria-hidden="true" />
+                          </MorphIcon>
+                          <span>{label}</span>
+                          {hint && <span className="settings-tab-hint">{hint}</span>}
+                        </span>
                       </span>
                     </a>
                   );
@@ -2389,9 +2726,11 @@ export default function App() {
                           ) : (
                             <>
                               <Button type="button" variant="secondary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => updateServer(server.id, { paused: !server.paused })}>
-                                {server.paused
-                                  ? <Play size={16} weight="regular" aria-hidden="true" />
-                                  : <Pause size={16} weight="regular" aria-hidden="true" />}
+                                <MorphIcon iconKey={server.paused ? "play" : "pause"} size={16}>
+                                  {server.paused
+                                    ? <Play size={16} weight="regular" aria-hidden="true" />
+                                    : <Pause size={16} weight="regular" aria-hidden="true" />}
+                                </MorphIcon>
                                 <LabelSlot active={server.paused ? "Resume" : "Pause"} candidates={["Pause", "Resume"]} />
                               </Button>
                               <Button type="button" variant="destructive" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => {
@@ -2534,11 +2873,19 @@ export default function App() {
                           onChange={(e) => setNewMemText(e.target.value)}
                           onKeyDown={(e) => {
                             if (e.key === "Enter" && newMemText.trim()) {
-                              void saveFact(newMemKind, newMemText).then(() => setNewMemText(""));
+                              void saveFact(newMemKind, newMemText).then((msg) => {
+                                setNewMemText("");
+                                playUiSound(msg.startsWith("I will remember") ? "success" : "error");
+                              });
                             }
                           }} />
                         <Button type="button" variant={newMemText.trim() ? "primary" : "secondary"} size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap btn-row-action" style={BTN_M_STYLE} enableSuccess={Boolean(newMemText.trim())} successLabel="Saved" onClick={() => {
-                          if (newMemText.trim()) void saveFact(newMemKind, newMemText).then(() => setNewMemText(""));
+                          if (newMemText.trim()) {
+                            void saveFact(newMemKind, newMemText).then((msg) => {
+                              setNewMemText("");
+                              playUiSound(msg.startsWith("I will remember") ? "success" : "error");
+                            });
+                          }
                         }}>
                           <Check size={16} weight="regular" aria-hidden="true" />
                           <span>Save</span>
@@ -2781,9 +3128,11 @@ export default function App() {
                                 ...schedule, enabled: !schedule.enabled, updatedAt: Date.now(),
                                 nextRunAt: !schedule.enabled ? computeNextRun({ ...schedule, enabled: true }) : schedule.nextRunAt,
                               })}>
-                                {schedule.enabled
-                                  ? <Pause size={16} weight="regular" aria-hidden="true" />
-                                  : <Play size={16} weight="regular" aria-hidden="true" />}
+                                <MorphIcon iconKey={schedule.enabled ? "pause" : "play"} size={16}>
+                                  {schedule.enabled
+                                    ? <Pause size={16} weight="regular" aria-hidden="true" />
+                                    : <Play size={16} weight="regular" aria-hidden="true" />}
+                                </MorphIcon>
                                 <LabelSlot active={schedule.enabled ? "Pause" : "Resume"} candidates={["Pause", "Resume"]} />
                               </Button>
                               <Button type="button" variant="secondary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => void upsertSchedule({
@@ -2998,6 +3347,26 @@ export default function App() {
                     </div>
                   )}
                   {syncMsg && <p className="hint" style={{ marginTop: shadeTokens.Space.S }} role="status">{syncMsg}</p>}
+                  <div className="switch-list" style={{ marginTop: shadeTokens.Space.L }} role="group" aria-label="Preferences">
+                    <SwitchRow
+                      label="Sounds"
+                      description={reducedMotion
+                        ? "Muted while reduced motion is on."
+                        : "Subtle tones for talk, send, and actions."}
+                      checked={soundsOn && !reducedMotion}
+                      stateText={reducedMotion ? "Muted" : soundsOn ? "On" : "Off"}
+                      disabled={reducedMotion}
+                      onToggle={() => {
+                        const next = !soundsOn;
+                        setSoundsOn(next);
+                        setSoundsEnabled(next);
+                        if (next) {
+                          unlockUiSounds();
+                          playUiSound("success");
+                        }
+                      }}
+                    />
+                  </div>
                 </section>
               )}
 

@@ -83,15 +83,17 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   inset: 0;
   z-index: 40;
   background: var(--shade-scrim);
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(0px);
+  -webkit-backdrop-filter: blur(0px);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: opacity var(--shade-time-2x) ease, visibility var(--shade-time-2x) ease;
+  transition: opacity var(--shade-time-2x) ease, backdrop-filter var(--shade-time-2x) ease, -webkit-backdrop-filter var(--shade-time-2x) ease, visibility var(--shade-time-2x) ease;
 }
 .panel-scrim.is-open {
   opacity: 1;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
   visibility: visible;
   pointer-events: auto;
 }
@@ -165,6 +167,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   gap: var(--shade-space-2xs);
 }
 .rail-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--shade-space-m);
@@ -184,10 +187,21 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   transition: background var(--shade-time-1x) ease, color var(--shade-time-1x) ease;
 }
 .rail-item:hover { background: var(--shade-base-surface-2); color: var(--shade-base-content-1); }
-.rail-item.active { background: var(--shade-base-surface-2); color: var(--shade-base-content-1); }
+.rail-item.active { background: transparent; color: var(--shade-base-content-1); }
+.rail-item.active:hover { background: transparent; }
+.rail-active-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: var(--shade-radius-l);
+  background: var(--shade-base-surface-2);
+  pointer-events: none;
+}
 
 /* Fixed 20x20 icon box optically centered with label cap-height (RCA-07) */
 .rail-icon-box {
+  position: relative;
+  z-index: 1;
   width: 20px;
   height: 20px;
   flex: none;
@@ -203,12 +217,16 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   opacity: var(--shade-opacity-high);
 }
 .rail-label {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   line-height: var(--shade-label-l-lh);
   font-weight: var(--shade-label-l-weight);
 }
 .rail-hint {
+  position: relative;
+  z-index: 1;
   margin-left: auto;
   font-size: var(--shade-label-s-size);
   line-height: var(--shade-label-s-lh);
@@ -228,6 +246,8 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   min-width: 0;
 }
 .rail-account-label {
+  position: relative;
+  z-index: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -238,6 +258,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 }
 .account-avatar {
   position: relative;
+  z-index: 1;
   width: var(--shade-space-xl);
   height: var(--shade-space-xl);
   border-radius: var(--shade-radius-full);
@@ -586,6 +607,19 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   border: none;
   box-shadow: var(--shade-border-1px-surface3);
   overflow: hidden;
+  animation: chip-enter var(--shade-time-subtle-1) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes chip-enter {
+  from {
+    opacity: 0;
+    filter: blur(5px);
+    transform: translateY(6px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0) scale(1);
+  }
 }
 .attach-thumb {
   width: var(--shade-height-s);
@@ -639,6 +673,12 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   height: var(--shade-height-m);
   min-width: var(--shade-height-m);
   min-height: var(--shade-height-m);
+}
+.attach-remove svg {
+  transition: transform var(--shade-time-1x) cubic-bezier(0.22, 1, 0.36, 1);
+}
+.attach-remove:active svg {
+  transform: rotate(90deg) scale(0.8);
 }
 .composer {
   display: flex;
@@ -965,7 +1005,8 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   pointer-events: none;
   z-index: 2;
   opacity: 0;
-  transition: opacity var(--shade-time-subtle-1) ease;
+  filter: blur(6px);
+  transition: opacity var(--shade-time-subtle-1) ease, filter var(--shade-time-subtle-1) ease;
 }
 .settings-tabs-wrap::before {
   left: 0;
@@ -983,8 +1024,8 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
     color-mix(in srgb, var(--shade-base-surface-1) 0%, transparent) 100%
   );
 }
-.settings-tabs-wrap.fade-left::before { opacity: 1; }
-.settings-tabs-wrap.fade-right::after { opacity: 1; }
+.settings-tabs-wrap.fade-left::before { opacity: 1; filter: blur(0); }
+.settings-tabs-wrap.fade-right::after { opacity: 1; filter: blur(0); }
 
 .settings-tabs {
   display: flex;
@@ -1007,6 +1048,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   white-space: nowrap;
 }
 .settings-tab-pill {
+  position: relative;
   height: var(--shade-height-s);
   padding: 0 var(--shade-space-m);
   border-radius: var(--shade-radius-full);
@@ -1021,17 +1063,35 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  transition: background var(--shade-time-1x) ease, color var(--shade-time-1x) ease;
+}
+.settings-tab-active-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: var(--shade-radius-full);
+  background: var(--shade-base-surface-2);
+  box-shadow: var(--shade-border-1px-content3);
+  pointer-events: none;
+}
+.settings-tab-inner {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   gap: var(--shade-space-s);
-  transition: background var(--shade-time-1x) ease, color var(--shade-time-1x) ease, box-shadow var(--shade-time-1x) ease;
 }
 .settings-tab:hover .settings-tab-pill {
   background: var(--shade-base-surface-2);
   color: var(--shade-base-content-1);
 }
 .settings-tab.active .settings-tab-pill {
-  background: var(--shade-base-surface-2);
-  box-shadow: var(--shade-border-1px-content3);
+  background: transparent;
   color: var(--shade-base-content-1);
+}
+.settings-tab.active:hover .settings-tab-pill {
+  background: transparent;
 }
 .settings-tab svg {
   flex: none;
@@ -1425,8 +1485,8 @@ select {
 }
 
 @keyframes pulse {
-  from { transform: scale(0.92); opacity: var(--shade-opacity-high); }
-  to { transform: scale(1.12); opacity: 1; }
+  from { transform: scale(0.92); opacity: var(--shade-opacity-high); filter: blur(1.5px); }
+  to { transform: scale(1.12); opacity: 1; filter: blur(0); }
 }
 
 @media (prefers-reduced-motion: reduce) {

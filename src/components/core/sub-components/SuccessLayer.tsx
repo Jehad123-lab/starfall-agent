@@ -2,7 +2,7 @@
  * Cloned from Shade-DS components/Core/sub-components/SuccessLayer.tsx, MIT, Shifat Masud
  */
 import React, { useRef, useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { useTheme } from './theme-shim';
 import { AnimatedCheckIcon } from './AnimatedCheckIcon';
 import { useHost, useHostEvents, useHostStyles, useHostRect } from '../../../hooks/useHost';
@@ -36,6 +36,7 @@ export default function SuccessLayer({
   parentRef,
 }: SuccessLayerProps) {
   const { theme } = useTheme();
+  const reducedMotion = useReducedMotion();
   const containerRef = useRef<HTMLDivElement>(null);
   const target = useHost(containerRef, mode);
   const activeTarget = parentRef?.current || target;
@@ -144,7 +145,7 @@ export default function SuccessLayer({
             initial={{ clipPath: `circle(0px at ${instance.x}% ${instance.y}%)` }}
             animate={{ clipPath: `circle(${safeRadius}px at ${instance.x}% ${instance.y}%)` }}
             exit={{ clipPath: `circle(0px at ${instance.x}% ${instance.y}%)` }}
-            transition={{ type: 'spring', stiffness: 80, damping: 24, mass: 1 }}
+            transition={reducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 220, damping: 26, mass: 0.9 }}
             style={{
               position: 'absolute',
               inset: -1, // Overfill by 1px to prevent micro-gaps at button edges

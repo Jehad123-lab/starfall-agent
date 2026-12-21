@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import React from 'react';
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 
 interface AnimatedCheckIconProps {
   size?: number;
@@ -21,6 +21,34 @@ export const AnimatedCheckIcon: React.FC<AnimatedCheckIconProps> = ({
   color = 'currentColor',
   strokeWidth = 24 // Increased from default 16 for better visibility at small UI scales
 }) => {
+  const reducedMotion = useReducedMotion();
+
+  if (reducedMotion) {
+    return (
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 256 256"
+        style={{
+          width: size,
+          height: size,
+          flexShrink: 0,
+          display: 'block'
+        }}
+        aria-hidden="true"
+      >
+        <rect width="256" height="256" fill="none" />
+        <polyline
+          points="40 144 96 200 224 72"
+          fill="none"
+          stroke={color}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth={strokeWidth}
+        />
+      </svg>
+    );
+  }
+
   return (
     <motion.svg
       xmlns="http://www.w3.org/2000/svg"
@@ -47,7 +75,8 @@ export const AnimatedCheckIcon: React.FC<AnimatedCheckIconProps> = ({
           initial: { 
             pathLength: 0, 
             scale: 0.2, 
-            opacity: 0, 
+            opacity: 0,
+            filter: 'blur(4px)',
             rotate: -20,
             x: -5,
             y: 5
@@ -55,7 +84,8 @@ export const AnimatedCheckIcon: React.FC<AnimatedCheckIconProps> = ({
           animate: { 
             pathLength: 1, 
             scale: 1, 
-            opacity: 1, 
+            opacity: 1,
+            filter: 'blur(0px)',
             rotate: 0,
             x: 0,
             y: 0,
@@ -78,6 +108,9 @@ export const AnimatedCheckIcon: React.FC<AnimatedCheckIconProps> = ({
               },
               opacity: { 
                 duration: 0.15 
+              },
+              filter: {
+                duration: 0.15
               },
               x: { type: 'spring', stiffness: 500, damping: 20 },
               y: { type: 'spring', stiffness: 500, damping: 20 }

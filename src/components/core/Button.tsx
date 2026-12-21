@@ -19,7 +19,7 @@
  * To undo: replace its entire contents with /components/staged/Button.tsx.
  */
 import React from 'react';
-import { motion, type MotionValue, useMotionValue, AnimatePresence } from 'framer-motion';
+import { motion, type MotionValue, useMotionValue, useReducedMotion } from 'framer-motion';
 import { useTheme } from './sub-components/theme-shim';
 import StateLayer from './sub-components/StateLayer';
 import RippleLayer from './sub-components/RippleLayer';
@@ -71,6 +71,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
   ...rest
 }, ref) => {
   const { theme } = useTheme();
+  const reducedMotion = useReducedMotion();
   const localRef = React.useRef<HTMLButtonElement>(null);
 
   React.useImperativeHandle(ref, () => localRef.current!);
@@ -285,15 +286,19 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
       }}
       disabled={disabled}
       type={type}
-      whileHover={disabled ? undefined : (whileHover || { scale: 1.02, y: -1 })}
-      whileTap={disabled ? undefined : (whileTap || { scale: 0.95, y: 1 })}
-      animate={{
-        scale: isClicking ? 0.95 : (isTouchPress ? 1.05 : 1),
-        y: isClicking ? 1 : (isTouchPress ? -2 : 0),
-        boxShadow: getButtonShadow(),
-        ...(animate || {})
-      }}
-      transition={transition || { type: 'spring', stiffness: 400, damping: 30 }}
+      whileHover={disabled || reducedMotion ? undefined : (whileHover || { scale: 1.02, y: -1 })}
+      whileTap={disabled || reducedMotion ? undefined : (whileTap || { scale: 0.95, y: 1 })}
+      animate={
+        reducedMotion
+          ? { scale: 1, y: 0, boxShadow: getButtonShadow() }
+          : {
+              scale: isClicking ? 0.95 : (isTouchPress ? 1.05 : 1),
+              y: isClicking ? 1 : (isTouchPress ? -2 : 0),
+              boxShadow: getButtonShadow(),
+              ...(animate || {})
+            }
+      }
+      transition={reducedMotion ? { duration: 0 } : (transition || { type: 'spring', stiffness: 400, damping: 30 })}
       onClick={handleClick}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
