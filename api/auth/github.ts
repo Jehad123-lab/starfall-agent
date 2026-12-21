@@ -28,14 +28,17 @@ async function handler(req: Request): Promise<Response> {
   auth.searchParams.set("code_challenge", challenge);
   auth.searchParams.set("code_challenge_method", "S256");
   const cookieOpts = "HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=600";
-  return new Response(null, {
-    status: 302,
-    headers: [
-      ["Location", auth.toString()],
-      ["Set-Cookie", `starfall_oauth_state=${state}; ${cookieOpts}`],
-      ["Set-Cookie", `starfall_oauth_verifier=${verifier}; ${cookieOpts}`],
-    ] as unknown as HeadersInit,
-  });
+  const headers: [string, string][] = [
+    ["Location", auth.toString()],
+    ["Set-Cookie", `starfall_oauth_state=${state}; ${cookieOpts}`],
+    ["Set-Cookie", `starfall_oauth_verifier=${verifier}; ${cookieOpts}`],
+  ];
+  // Allowlisted continuation only: Connect Upsy chains GitHub -> Upsy
+  // server OAuth in one tap (api/upsy.ts). No open redirects.
+  if (url.searchParams.get("next") === "upsy") {
+    headers.push(["Set-Cookie", `starfall_auth_next=upsy; ${cookieOpts}`]);
+  }
+  return new Response(null, { status: 302, headers: headers as unknown as HeadersInit });
 }
 export const GET = handler;
 

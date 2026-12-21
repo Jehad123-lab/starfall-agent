@@ -1,0 +1,142 @@
+// Connectors run on the server (Shifat 2026-12-21: backend all server
+// cloud, GitHub OAuth). Pods + custom connectors are stored encrypted
+// in the account profile; the browser speaks MCP to /api/connector?id=
+// and this handler injects the stored token and forwards. Same grant
+// store the 24/7 executor uses — live and machine-off identical.
+// Upsy has its own canonical endpoint (/api/upsy).
+//
+// POST ?action=save   { id,name,url,token,headers,scopes,paused,tools }
+// POST ?action=remove { id }
+// POST/GET/DELETE ?id=  -> MCP proxy with the stored credential
+import {
+  writeProfile, encryptSecret, decryptSecret, json,
+  rateLimited, clientIp,
+} from "./_cloud.js";
+import { profileFor } from "./_profile.js";
+import { migrateUpsy, UPSY_SERVER_ID } from "./_upsy.js";
+
+function isPrivateHost(host: string): boolean {
+  const h = host.toLowerCase();
+  if (h === "localhost" || h.endsWith(".local") || h.endsWith(".internal")) return true;
+  if (h === "metadata.google.internal") return true;
+  const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(h);
+  if (m) {
+    const a = Number(m[1]); const b = Number(m[2]);
+    if (a === 10 || a === 127 || a === 0) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+  }
+  return h.includes(":");
+}
+
+async function handler(req: Request): Promise<Response> {
+  const url = new URL(req.url);
+  if (!process.env.BLOB_READ_WRITE_TOKEN || !process.env.AUTH_SECRET) {
+    return json({ error: "server not configured" }, 503);
+  }
+  if (rateLimited(`connector:${clientIp(req)}`, 480)) return json({ error: "slow down" }, 429);
+  const origin = req.headers.get("origin");
+  if (origin && origin !== url.origin) return json({ error: "same-origin only" }, 403);
+  const ctx = await profileFor(req);
+  if (!ctx) return json({ error: "sign in with GitHub first" }, 401);
+  migrateUpsy(ctx.profile);
+  const action = url.searchParams.get("action");
+
+  if (req.method === "POST" && action === "save") {
+    const body = await req.json().catch(() => null) as Record<string, unknown> | null;
+    const id = String(body?.id ?? "").slice(0, 80);
+    const target = String(body?.url ?? "").slice(0, 500);
+    if (!id || id === UPSY_SERVER_ID || id === "upsy-mcp") {
+      return json({ error: "bad connector id" }, 400);
+    }
+    let parsed: URL;
+    try { parsed = new URL(target); } catch { return json({ error: "bad connector link" }, 400); }
+    if (parsed.protocol !== "https:" || isPrivateHost(parsed.hostname)
+      || parsed.username || parsed.password) {
+      return json({ error: "connector link must be public https" }, 400);
+    }
+    const existing = ctx.profile.servers.find((s) => s.id === id);
+    const server = {
+      id,
+      name: String(body?.name ?? "Connector").slice(0, 80),
+      url: target,
+      // Empty token/headers on re-save keep the stored secret: the
+      // browser no longer holds it after the first save.
+      tokenEnc: body?.token ? await encryptSecret(String(body.token)) : existing?.tokenEnc,
+      headersEnc: body?.headers ? await encryptSecret(String(body.headers)) : existing?.headersEnc,
+      scopes: Array.isArray(body?.scopes) ? body.scopes.map(String) : existing?.scopes ?? ["read", "click"],
+      paused: Boolean(body?.paused),
+      tools: (Array.isArray(body?.tools) ? body.tools as Record<string, unknown>[] : existing?.tools ?? [])
+        .slice(0, 200).map((t) => ({
+          name: String(t.name ?? ""), description: String(t.description ?? "").slice(0, 300),
+          scope: String(t.scope ?? "read"), allowed: t.allowed !== false,
+        })),
+    };
+    ctx.profile.servers = [...ctx.profile.servers.filter((s) => s.id !== id), server];
+    await writeProfile(ctx.vault, ctx.profile);
+    return json({ ok: true, serverSide: true });
+  }
+
+  if (req.method === "POST" && action === "remove") {
+    const body = await req.json().catch(() => null) as { id?: string } | null;
+    const id = String(body?.id ?? "");
+    ctx.profile.servers = ctx.profile.servers.filter((s) => s.id !== id);
+    await writeProfile(ctx.vault, ctx.profile);
+    return json({ ok: true });
+  }
+  if (action) return json({ error: "unknown action" }, 400);
+
+  // MCP proxy by stored connector id.
+  if (!["POST", "GET", "DELETE"].includes(req.method)) {
+    return json({ error: "method not allowed" }, 405);
+  }
+  const id = url.searchParams.get("id") ?? "";
+  const server = ctx.profile.servers.find((s) => s.id === id);
+  if (!server) return json({ error: "connector is not saved on the server yet" }, 404);
+  if (server.paused) return json({ error: "connector is paused" }, 409);
+  let target: URL;
+  try { target = new URL(server.url); } catch { return json({ error: "bad connector link" }, 400); }
+  if (target.protocol !== "https:" || isPrivateHost(target.hostname)) {
+    return json({ error: "connector link must be public https" }, 400);
+  }
+  const body = req.method === "POST" ? await req.text() : undefined;
+  if (body && body.length > 1_000_000) return json({ error: "request too large" }, 413);
+  const headers: Record<string, string> = {
+    Accept: req.headers.get("accept") ?? "application/json, text/event-stream",
+  };
+  const contentType = req.headers.get("content-type");
+  if (contentType) headers["Content-Type"] = contentType;
+  const token = await decryptSecret(server.tokenEnc);
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const extra = await decryptSecret(server.headersEnc);
+  for (const line of extra.split("\n")) {
+    const i = line.indexOf(":");
+    if (i > 0) headers[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+  }
+  for (const name of ["mcp-session-id", "mcp-protocol-version", "last-event-id"]) {
+    const value = req.headers.get(name);
+    if (value) headers[name] = value;
+  }
+  try {
+    const upstream = await fetch(target, {
+      method: req.method, headers, body, redirect: "manual",
+      signal: AbortSignal.timeout(55_000),
+    });
+    if (upstream.status >= 300 && upstream.status < 400) {
+      return json({ error: "connector redirected; use its final https address" }, 502);
+    }
+    const resHeaders = new Headers();
+    for (const name of ["content-type", "mcp-session-id", "mcp-protocol-version", "cache-control"]) {
+      const value = upstream.headers.get(name);
+      if (value) resHeaders.set(name, value);
+    }
+    return new Response(upstream.body, { status: upstream.status, headers: resHeaders });
+  } catch {
+    return json({ error: "connector could not be reached from the server" }, 502);
+  }
+}
+export const GET = handler;
+export const POST = handler;
+export const DELETE = handler;

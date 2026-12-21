@@ -45,11 +45,14 @@ import { X } from "@phosphor-icons/react/dist/csr/X";
 // voice fallback + local tool matching).
 import { loadGeminiKey, hasGeminiKey, saveGeminiKey, removeGeminiKey, maskKey, saveSecret, loadSecret, removeSecret } from "./byok";
 import {
-  startOAuth, discoverOAuth, completeOAuthIfReturning, UPSY_CONNECT_URL,
-  refreshOAuthToken, clearOAuthTokens, oauthExpiresAt, shouldRefreshOAuth,
+  startOAuth, discoverOAuth, completeOAuthIfReturning,
+  refreshOAuthToken, clearOAuthTokens,
 } from "./mcp-oauth";
 import { argBool, argString, parseAppCommand, scopeFrom, sectionFrom, themeFrom, urlFrom } from "./app-tools";
-import { decide as decideDirect, testGeminiKey, matchToolLocally, type ToolCandidate } from "./gemini";
+import {
+  decide as decideDirect, testGeminiKey, matchToolLocally, type ToolCandidate,
+  SERVER_KEY, serverKeyStatus, saveServerKey, removeServerKey, fetchLiveToken,
+} from "./gemini";
 import {
   LiveSession, buildProposeDeclaration, LIVE_VOICES,
   type ThinkingLevel, type LiveToolCall,
@@ -105,8 +108,10 @@ import {
   type ToastItem, type ToastNotice,
 } from "./toasts";
 import { connectivityNotice, voiceStartErrorMessage } from "./edge";
-import { UPSY_API_KEY_SECRET, UPSY_OAUTH_TOKEN_SECRET } from "./upsy-secrets";
-import { catalogForServer, cloudLabel, isCloudUploadable, unifyServers } from "./connectors";
+import {
+  catalogForServer, cloudLabel, isCloudUploadable, unifyServers,
+  UPSY_CONNECT_PATH, UPSY_DISCONNECT_PATH, UPSY_MCP_URL, UPSY_STATUS_PATH,
+} from "./connectors";
 import { parseRoute, routeHash, routesEqual, type Route, type SettingsSection } from "./route";
 import { needsServerAuth, plainRouteLabel, plainScopeLabel, plainServerStatus } from "./labels";
 import { AccordionBody, LabelSlot, MoreDisclosure, SwitchRow } from "./components/primitives";
@@ -252,17 +257,18 @@ export default function App() {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
   const [railSection, setRailSection] = useState<SettingsSection | null>(() => route.page === "settings" ? route.section : null);
   const [upsyConnected, setUpsyConnected] = useState(false);
-  const [upsyCloudConnected, setUpsyCloudConnected] = useState(false);
   const [expandedServerId, setExpandedServerId] = useState<string | null>(null);
   const [moreConnectorsOpen, setMoreConnectorsOpen] = useState(false);
   useEffect(() => {
     const params = new URLSearchParams(window.location.hash.split("?")[1] ?? "");
-    const result = params.get("upsy-cloud");
-    if (result === "connected") setStatus("Upsy connected. Schedules now run even when your machine is off.");
-    else if (result === "failed") setStatus("Upsy sign-in did not finish. Tap Turn on cloud in Upsy to try again.");
-    void fetch("/api/upsy-cloud?action=status", { credentials: "same-origin" })
+    const result = params.get("upsy");
+    if (result === "connected") setStatus("Upsy connected.");
+    else if (result === "failed") setStatus("Upsy sign-in did not finish. Tap Connect Upsy to try again.");
+    void fetch(UPSY_STATUS_PATH, { credentials: "same-origin" })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d: { connected?: boolean } | null) => setUpsyCloudConnected(Boolean(d?.connected)))
+      .then((d: { connected?: boolean } | null) => {
+        if (d) setUpsyConnected(Boolean(d.connected));
+      })
       .catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [route.page === "settings" ? route.section : ""]);
@@ -392,9 +398,29 @@ export default function App() {
     if (keyRef.current) return keyRef.current;
     if (!keyLoadRef.current) {
       keyLoadRef.current = (async () => {
+        // Backend is server cloud (GitHub account): key lives there.
+        const server = await serverKeyStatus();
+        if (server.saved) {
+          keyRef.current = SERVER_KEY;
+          setKeyReady(true);
+          setKeyMask("Saved on server");
+          void removeGeminiKey().catch(() => undefined); // no device copy
+          return SERVER_KEY;
+        }
         for (let attempt = 0; attempt < 3; attempt++) {
           const key = await loadGeminiKey();
           if (key) {
+            if (server.signedIn) {
+              // Migrate the device key to the server, then delete it here.
+              const moved = await saveServerKey(key);
+              if (moved.ok) {
+                await removeGeminiKey().catch(() => undefined);
+                keyRef.current = SERVER_KEY;
+                setKeyReady(true);
+                setKeyMask("Saved on server");
+                return SERVER_KEY;
+              }
+            }
             keyRef.current = key;
             setKeyReady(true);
             setKeyMask(maskKey(key));
@@ -730,11 +756,50 @@ export default function App() {
       : patch));
   }, [invalidateConnectionAttempt, updateServers]);
 
+  // Backend is server cloud: signed-in connectors are stored encrypted
+  // on the server and called through it; the browser drops the token.
+  const serverizeConnector = useCallback(async (
+    server: McpServerConfig,
+  ): Promise<McpServerConfig> => {
+    if (server.id === "upsy-mcp" || !githubRef.current?.user) return server;
+    let host = "";
+    try { host = new URL(server.url).hostname; } catch { return server; }
+    if (!server.url.startsWith("https://") || host === "localhost" || host === "127.0.0.1") {
+      return server; // localhost only the browser can reach — honest exception
+    }
+    try {
+      const res = await fetch("/api/connector?action=save", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: server.id, name: server.name, url: server.url,
+          token: server.token, headers: server.headers,
+          scopes: server.scopes, paused: server.paused, tools: server.tools,
+        }),
+      });
+      if (!res.ok) return server;
+    } catch { return server; }
+    const stripped = { ...server, token: "", headers: "", serverSide: true };
+    updateServers((list) => patchServer(list, server.id,
+      { token: "", headers: "", serverSide: true }));
+    return stripped;
+  }, [updateServers]);
+
+  const removeConnectorFromServer = useCallback((id: string) => {
+    if (!githubRef.current?.user) return;
+    void fetch("/api/connector?action=remove", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    }).catch(() => undefined);
+  }, []);
+
   const testMcp = useCallback(async (
     server: McpServerConfig,
     options: { quiet?: boolean } = {},
   ): Promise<boolean> => {
-    const current = serversRef.current.find((x) => x.id === server.id) ?? server;
+    const current = await serverizeConnector(
+      serversRef.current.find((x) => x.id === server.id) ?? server);
     if (current.paused) {
       if (!options.quiet) log(`${current.name} is paused. Resume to connect.`, "mcp");
       return false;
@@ -784,10 +849,10 @@ export default function App() {
       // Access tokens expire fast (Upsy: 15 minutes). On an auth failure,
       // refresh once and retry before showing any not-connected state.
       if (/auth|token|oauth|401|403|unauthorized|sign-in/i.test(msg)) {
-        const oauthId = current.id === "upsy-mcp" ? "upsy" : current.id;
-        const fresh = await refreshOAuthToken(oauthId).catch(() => null);
+        const fresh = current.id === "upsy-mcp"
+          ? null // Upsy refreshes on the server; nothing to renew here.
+          : await refreshOAuthToken(current.id).catch(() => null);
         if (fresh && fresh !== current.token) {
-          if (current.id === "upsy-mcp") await saveSecret(UPSY_OAUTH_TOKEN_SECRET, fresh);
           const renewed = { ...current, token: fresh };
           updateServers((list) => patchServer(list, current.id, {
             token: fresh, status: "connecting", note: "Connecting…",
@@ -816,8 +881,8 @@ export default function App() {
             msg = retryErr instanceof Error ? retryErr.message : msg;
           }
         } else if (current.id === "upsy-mcp") {
-          // No usable refresh token (old sign-in or revoked): say it plainly.
-          msg = "Sign-in expired. Tap Sign in with Upsy once — after that it stays connected by itself.";
+          msg = "Upsy sign-in expired. Tap Connect Upsy once.";
+          setUpsyConnected(false);
         }
       }
       updateServers((list) => patchServer(list, current.id, {
@@ -838,29 +903,28 @@ export default function App() {
     } finally {
       testInFlightRef.current.delete(flightKey);
     }
-  }, [beginConnectionAttempt, log, updateServers]);
+  }, [beginConnectionAttempt, log, serverizeConnector, updateServers]);
 
+  // Upsy lives on the server: ask the server, join as a tokenless
+  // same-server connector. The browser never holds an Upsy credential.
+  const upsyStatusCacheRef = useRef<{ at: number; connected: boolean } | null>(null);
   const ensureUpsyServer = useCallback(async (): Promise<McpServerConfig | null> => {
-    let oauthToken = await loadSecret(UPSY_OAUTH_TOKEN_SECRET);
-    // Refresh before the 15-minute access token dies, not after it fails.
-    if (oauthToken && shouldRefreshOAuth(await oauthExpiresAt("upsy"), Date.now())) {
-      const fresh = await refreshOAuthToken("upsy").catch(() => null);
-      if (fresh) {
-        oauthToken = fresh;
-        await saveSecret(UPSY_OAUTH_TOKEN_SECRET, fresh);
-      }
+    const cached = upsyStatusCacheRef.current;
+    let connected = cached && Date.now() - cached.at < 60_000 ? cached.connected : null;
+    if (connected === null) {
+      const data = await fetch(UPSY_STATUS_PATH, { credentials: "same-origin" })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null) as { connected?: boolean } | null;
+      connected = Boolean(data?.connected);
+      upsyStatusCacheRef.current = { at: Date.now(), connected };
     }
-    const token = oauthToken || (await loadSecret(UPSY_API_KEY_SECRET));
-    if (!token) {
-      setUpsyConnected(false);
-      return null;
-    }
-    setUpsyConnected(true);
+    setUpsyConnected(connected);
+    if (!connected) return null;
     const existing = serversRef.current.find((x) => x.id === "upsy-mcp");
     const candidate: McpServerConfig = existing
-      ? { ...existing, url: UPSY_CONNECT_URL, token, paused: false }
+      ? { ...existing, url: UPSY_MCP_URL, token: "", headers: "", paused: false }
       : {
-        ...newMcpServer(), id: "upsy-mcp", name: "Upsy", url: UPSY_CONNECT_URL, token,
+        ...newMcpServer(), id: "upsy-mcp", name: "Upsy", url: UPSY_MCP_URL, token: "",
         note: "Your Upsy apps, connected automatically.",
       };
     updateServers((list) => upsertUpsyServer(list, candidate));
@@ -868,6 +932,7 @@ export default function App() {
   }, [updateServers]);
 
   const handleUpsyConnectionChange = useCallback((connected: boolean) => {
+    upsyStatusCacheRef.current = { at: Date.now(), connected };
     setUpsyConnected(connected);
     if (!connected) {
       invalidateConnectionAttempt("upsy-mcp");
@@ -879,7 +944,6 @@ export default function App() {
       if (upsy && upsy.status !== "connected") void testMcp(upsy, { quiet: true });
     });
   }, [ensureUpsyServer, invalidateConnectionAttempt, testMcp, updateServers]);
-
 
   const trackUrl = useCallback((url?: string) => {
     if (url) objectUrlsRef.current.add(url);
@@ -1034,22 +1098,26 @@ export default function App() {
           loaded = saved.map((x) => ({ ...x, status: "not-tested" as const, tools: x.tools ?? [] }));
         }
       } catch { /* corrupted config ignored */ }
-      const [oauth, upsyKey] = await Promise.all([
-        loadSecret(UPSY_OAUTH_TOKEN_SECRET), loadSecret(UPSY_API_KEY_SECRET),
-      ]).catch(() => [null, null] as const);
-      const upsyToken = oauth || upsyKey;
+      // Zero split: purge any legacy client-side Upsy credential; the
+      // server grant is the only Upsy connection now.
+      void removeSecret("upsy-api-key").catch(() => undefined);
+      void removeSecret("upsy-oauth-token").catch(() => undefined);
+      void clearOAuthTokens("upsy").catch(() => undefined);
       let list = mergeLoadedServers(serversRef.current, loaded);
-      if (upsyToken) {
+      const upsyStatus = await fetch(UPSY_STATUS_PATH, { credentials: "same-origin" })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null) as { connected?: boolean } | null;
+      if (upsyStatus?.connected) {
         const existing = list.find((x) => x.id === "upsy-mcp");
         const candidate: McpServerConfig = existing
-          ? { ...existing, url: UPSY_CONNECT_URL, token: upsyToken, paused: false }
-          : { ...newMcpServer(), id: "upsy-mcp", name: "Upsy", url: UPSY_CONNECT_URL,
-              token: upsyToken, note: "Your Upsy apps, connected automatically." };
+          ? { ...existing, url: UPSY_MCP_URL, token: "", headers: "", paused: false }
+          : { ...newMcpServer(), id: "upsy-mcp", name: "Upsy", url: UPSY_MCP_URL, token: "",
+              note: "Your Upsy apps, connected automatically." };
         list = upsertUpsyServer(list, candidate);
         setUpsyConnected(true);
-      } else if (!serversRef.current.some((x) => x.id === "upsy-mcp" && x.status === "connected")) {
-        // Do not let a stale startup read erase a just-completed sign-in.
-        setUpsyConnected((was) => was && Boolean(serversRef.current.find((x) => x.id === "upsy-mcp")?.token));
+      } else {
+        list = list.filter((x) => x.id !== "upsy-mcp");
+        setUpsyConnected(false);
       }
       replaceServers(unifyServers(list, (preset) => newMcpServer(preset)));
       serversHydratedRef.current = true;
@@ -1061,11 +1129,8 @@ export default function App() {
     void completeOAuthIfReturning().then(async (result) => {
       if (!result) return;
       if (result.serverId === "upsy") {
-        await saveSecret(UPSY_OAUTH_TOKEN_SECRET, result.token);
-        setUpsyConnected(true);
-        const upsy = await ensureUpsyServer();
-        log("Signed in to Upsy. Connecting automatically…", "mcp");
-        if (upsy) void testMcp(upsy, { quiet: true });
+        // Legacy client OAuth return: Upsy is server-side now, discard.
+        void clearOAuthTokens("upsy").catch(() => undefined);
         return;
       }
       const target = serversRef.current.find((x) => x.id === result.serverId);
@@ -1636,6 +1701,11 @@ export default function App() {
   const startLive = useCallback(async () => {
     const key = keyRef.current;
     if (!key || liveRef.current) return;
+    const serverToken = key === SERVER_KEY ? await fetchLiveToken() : undefined;
+    if (key === SERVER_KEY && !serverToken) {
+      setStatus("Voice could not connect. Tap the mic to try again.");
+      return;
+    }
     preloadMcpSdk();
     setLiveState("connecting");
     setUserText(""); setAgentText("");
@@ -1708,10 +1778,10 @@ export default function App() {
     });
     liveRef.current = session;
     try {
-      await session.connect(key, {
+      await session.connect(key === SERVER_KEY ? "" : key, {
         voice, thinking, declarations,
         memorySummary: summary,
-      });
+      }, serverToken ?? undefined);
       if (liveRef.current !== session) { session.close(); return; }
       setStatus("Allow the microphone so Starfall can hear you…");
       await session.startMic();
@@ -2020,8 +2090,7 @@ export default function App() {
             scopes: s.scopes, paused: s.paused, tools: s.tools,
           })),
           pushSubscription,
-          byokKey: mem.settings.cloudKeyVault ? keyRef.current : undefined,
-          clearByok: !mem.settings.cloudKeyVault,
+          keyOvernight: mem.settings.cloudKeyVault,
         }),
       });
       const data = await res.json() as { ok?: boolean; cloudSchedules?: number; error?: string };
@@ -2089,11 +2158,30 @@ export default function App() {
   const saveKey = async () => {
     const key = keyInput.trim();
     if (!key) {
-      setKeyMsg("Paste your free key first. It stays on this device.");
+      setKeyMsg("Paste your free key first.");
       playUiSound("error");
       return;
     }
     setKeyBusy(true);
+    if (githubRef.current?.user) {
+      // Server cloud: tested + stored encrypted on the server only.
+      const saved = await saveServerKey(key);
+      setKeyBusy(false);
+      if (!saved.ok) {
+        setKeyMsg(saved.message);
+        playUiSound("error");
+        return;
+      }
+      await removeGeminiKey().catch(() => undefined);
+      keyRef.current = SERVER_KEY;
+      setKeyReady(true);
+      setKeyMask("Saved on server");
+      setKeyInput("");
+      setKeyMsg(saved.message);
+      setStatus("Key saved on the server. Tap the mic to start talking.");
+      playUiSound("success");
+      return;
+    }
     const test = await testGeminiKey(key);
     if (!test.ok) {
       setKeyMsg(test.message);
@@ -2103,8 +2191,6 @@ export default function App() {
     }
     try {
       await saveGeminiKey(key);
-      // Read back: a silent vault failure must not look saved, or Live
-      // will ask for the key again next open.
       const readBack = await loadGeminiKey();
       if (readBack !== key) throw new Error("saved key could not be read back");
     } catch {
@@ -2117,7 +2203,7 @@ export default function App() {
     setKeyReady(true);
     setKeyMask(maskKey(key));
     setKeyInput("");
-    setKeyMsg(test.message);
+    setKeyMsg("Key saved on this device. Sign in with GitHub and it moves to the server.");
     setKeyBusy(false);
     setStatus("Key saved. Tap the mic to start talking.");
     playUiSound("success");
@@ -2125,11 +2211,12 @@ export default function App() {
 
   const removeKey = async () => {
     stopTalking();
-    await removeGeminiKey();
+    await removeServerKey();
+    await removeGeminiKey().catch(() => undefined);
     keyRef.current = null;
     setKeyReady(false);
     setKeyMask("");
-    setKeyMsg("Key removed from this device. You can still try Starfall with typed or basic voice chat.");
+    setKeyMsg("Key removed. You can still try Starfall with typed or basic voice chat.");
   };
 
   useEffect(() => {
@@ -3140,10 +3227,11 @@ export default function App() {
         invalidateConnectionAttempt(server.id);
         void disconnectMcp(server.id);
         updateServers((list) => list.filter((x) => x.id !== server.id));
+        if (server.id !== "upsy-mcp") removeConnectorFromServer(server.id);
         if (server.id === "upsy-mcp") {
-          await removeSecret(UPSY_API_KEY_SECRET);
-          await removeSecret(UPSY_OAUTH_TOKEN_SECRET);
-          await clearOAuthTokens("upsy");
+          await fetch(UPSY_DISCONNECT_PATH, { method: "POST", credentials: "same-origin" })
+            .catch(() => undefined);
+          upsyStatusCacheRef.current = { at: Date.now(), connected: false };
           setUpsyConnected(false);
         }
         return { result: `${server.name} removed.` };
@@ -3189,12 +3277,8 @@ export default function App() {
           if (after?.status === "connected") return { result: `Upsy connected, ${after.tools.length} actions ready.` };
         }
         navigate({ page: "settings", section: "upsy" });
-        try {
-          await startOAuth("upsy", UPSY_CONNECT_URL);
-          return { result: "Opening Upsy sign-in. Approve there and I will finish connecting automatically." };
-        } catch {
-          return { result: "I opened Upsy settings. Tap Sign in with Upsy, or paste an API key there — secrets never go in chat." };
-        }
+        window.location.href = UPSY_CONNECT_PATH;
+        return { result: "Opening Upsy sign-in. Approve there and I will finish connecting automatically." };
       }
       case "internal_upsy_test": {
         const upsy = await ensureUpsy();
@@ -3205,11 +3289,8 @@ export default function App() {
       }
       case "internal_upsy_disconnect": {
         if (!confirmed) return park("disconnect Upsy");
-        await fetch("/api/upsy-cloud?action=disconnect", { method: "POST", credentials: "same-origin" }).catch(() => undefined);
-        setUpsyCloudConnected(false);
-        await removeSecret(UPSY_API_KEY_SECRET);
-        await removeSecret(UPSY_OAUTH_TOKEN_SECRET);
-        await clearOAuthTokens("upsy");
+        await fetch(UPSY_DISCONNECT_PATH, { method: "POST", credentials: "same-origin" }).catch(() => undefined);
+        upsyStatusCacheRef.current = { at: Date.now(), connected: false };
         invalidateConnectionAttempt("upsy-mcp");
         void disconnectMcp("upsy-mcp");
         updateServers((list) => list.filter((x) => x.id !== "upsy-mcp"));
@@ -3218,8 +3299,8 @@ export default function App() {
       }
       case "internal_account_status":
         return { result: github?.user
-          ? `Signed in as ${github.user.login}. Memory and always-on schedules are on by default.`
-          : "Not signed in. Everything works on this device; sign-in adds cloud memory and always-on schedules." };
+          ? `Signed in as ${github.user.login}. Memory, schedules, chat, connectors and your AI key live on the server.`
+          : "Not signed in. Sign in with GitHub and everything moves to the server — memory, schedules, chat, connectors and AI key." };
       case "internal_account_sign_in":
         if (github?.user) return { result: `Already signed in as ${github.user.login}.` };
         if (!github?.configured) return { error: "Sign-in is off on this deployment. Everything stays on this device." };
@@ -3256,9 +3337,9 @@ export default function App() {
         return { result: "Opened the free key page and AI key settings. Paste the key there only — never in chat — and I will check and save it." };
       case "internal_key_remove":
         if (!keyReady) return { result: "No AI key saved." };
-        if (!confirmed) return park("remove your AI key from this device");
+        if (!confirmed) return park("remove your AI key");
         await removeKey();
-        return { result: "AI key removed from this device." };
+        return { result: "AI key removed." };
       case "internal_install": {
         if (installed) return { result: "Starfall is already installed." };
         if (installEvent) {
@@ -3811,8 +3892,12 @@ export default function App() {
             onCloseSettings={() => navigate({ page: "main" })}
             onSelectDetail={(next) => navigate({ page: "settings", section: next })}
             onUpsyConnectionChange={handleUpsyConnectionChange}
+            onTestUpsy={async () => {
+              const upsy = await ensureUpsyServer();
+              return upsy ? testMcp(upsy) : false;
+            }}
             onNotify={notifyFromSettings}
-            upsyCredentialSaved={upsyConnected}
+            upsyConnected={upsyConnected}
             upsyServerStatus={servers.find((x) => x.id === "upsy-mcp")?.status}
             summaries={{
               connectors: connectedCount ? `${connectedCount} connected` : "None",
@@ -3835,10 +3920,7 @@ export default function App() {
               const btnRadius = shadeTokens.Radius.L;
               const isBuilderPreset = (_s: McpServerConfig) => false;
               const upsyServer = servers.find((s) => s.id === "upsy-mcp");
-              const upsyCloudOn = upsyCloudConnected || (upsyServer?.token ?? "").startsWith("upsy_sk_");
-              const upsyStatusLabel = upsyConnected && !upsyCloudOn
-                ? "Cloud off"
-                : upsyDisplayStatus(upsyConnected, upsyServer?.status);
+              const upsyStatusLabel = upsyDisplayStatus(upsyConnected, upsyServer?.status);
               const upsyStatusTone = upsyStatusLabel === "Connected"
                 ? "is-connected"
                 : upsyStatusLabel === "Connecting…"
@@ -3898,7 +3980,7 @@ export default function App() {
                     </button>
                     <AccordionBody open={isExpanded} className="settings-disclosure-body connector-body">
                         {showNote && <p className="settings-card-helper">{server.note}</p>}
-                        <p className="settings-card-helper">{cloudLabel(server, upsyCloudConnected)}</p>
+                        <p className="settings-card-helper">{cloudLabel(server)}</p>
                         {(() => { const catalog = catalogForServer(server); return catalog ? (
                           <div className="settings-subblock">
                             {catalog.instructions.map((line) => (
@@ -3996,10 +4078,11 @@ export default function App() {
                                   invalidateConnectionAttempt(server.id);
                                   void disconnectMcp(server.id);
                                   updateServers((list) => list.filter((x) => x.id !== server.id));
+                                  if (server.id !== "upsy-mcp") removeConnectorFromServer(server.id);
                                   if (server.id === "upsy-mcp") {
-                                    void removeSecret(UPSY_API_KEY_SECRET);
-                                    void removeSecret(UPSY_OAUTH_TOKEN_SECRET);
-                                    void clearOAuthTokens("upsy");
+                                    void fetch(UPSY_DISCONNECT_PATH,
+                                      { method: "POST", credentials: "same-origin" }).catch(() => undefined);
+                                    upsyStatusCacheRef.current = { at: Date.now(), connected: false };
                                     setUpsyConnected(false);
                                   }
                                   setExpandedServerId((cur) => (cur === server.id ? null : cur));
@@ -4017,7 +4100,7 @@ export default function App() {
                                 type="password"
                                 className="settings-input"
                                 value={server.token}
-                                placeholder="Access code (if needed)"
+                                placeholder={server.serverSide ? "Saved on server — paste to replace" : "Access code (if needed)"}
                                 aria-label={`${server.name} access code`}
                                 autoComplete="off"
                                 onChange={(e) => updateServer(server.id, { token: e.target.value })}
@@ -4109,7 +4192,7 @@ export default function App() {
                                 <span className="settings-row-lead">
                                   <span className="settings-row-text">
                                     <span className="settings-row-label">Upsy</span>
-                                    <span className="settings-row-helper">{(upsyCloudConnected || (upsyServer?.token ?? "").startsWith("upsy_sk_")) ? "Your apps and memory — runs in the cloud." : upsyConnected ? "Connected — cloud off." : "Your apps and memory — runs in the cloud."}</span>
+                                    <span className="settings-row-helper">Your apps and memory — runs in the cloud.</span>
                                   </span>
                                 </span>
                                 <span className="settings-row-trail">
@@ -4938,7 +5021,7 @@ export default function App() {
                               <h3 className="settings-card-title">Gemini key</h3>
                               <span className="settings-status-pill is-connected mono">{keyMask}</span>
                             </div>
-                            <p className="settings-card-helper">Saved on this device and only talks to Google.</p>
+                            <p className="settings-card-helper">Saved on the server for your account. This device never holds it.</p>
                             <div className="settings-card-actions">
                               <Button transition={gentleSpring} 
                                 type="button"
@@ -4971,7 +5054,7 @@ export default function App() {
                         ) : (
                           <section className="settings-card">
                             <p className="settings-card-helper">
-                              Free, no card. Stays on this device and only talks to Google.
+                              Free, no card. Saved on the server for your account, never on this device.
                             </p>
                             <div className="settings-input-row">
                               <input

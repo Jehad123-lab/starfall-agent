@@ -78,12 +78,18 @@ with instructions and links — [Upsy](https://upsy.ai) ·
 [WinPod](https://github.com/shifatmasud/winpod) (Windows) ·
 [BrowserPod](https://github.com/shifatmasud/browserpod) (browser).
 No other preset connectors; anything else is a **custom connector** you
-add by HTTPS link. **Upsy is one connector** — connecting it also gives
-the cloud executor its own grant, so the agent runs on Vercel even when
-your machine is off;
-pods need their machine on. Pair in the UI with endpoint + token,
-scopes, allowlist, pause/revoke, log. Private MCP addresses stay on
-your device — never in this repo.
+add by HTTPS link. **Upsy is one connector, server-side only** — one
+Connect tap, OAuth on Starfall's server, token never in the browser;
+the same grant powers the live app and the 24/7 executor, machine on
+or off. Pods need their machine on.
+
+**Backend is server cloud, GitHub OAuth identity:** signed in, memory,
+schedules, chat history, connectors (stored encrypted, called through
+the server) and the Gemini key (Decision 2 runs server-side, Live
+voice gets a single-use ephemeral token minted server-side) all live
+on Vercel per account — the browser is a thin voice/UI shell with a
+local cache. Guest mode is demo/local until sign-in. Private MCP
+addresses and tokens never appear in this repo.
 
 Built to kill OpenAI Skydive where it cannot go: weak Android phones,
 anyone who cannot pay premium plans, and anyone who does not want

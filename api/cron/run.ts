@@ -12,10 +12,11 @@
 // Quiet hours 21:30–06:30 (profile timezone) hold spoken reminders.
 import * as webpush from "web-push";
 import {
-  listProfiles, writeProfile, decryptSecret, encryptSecret, json,
+  listProfiles, writeProfile, decryptSecret, json,
   type CloudProfile, type CloudSchedule, type CloudServer,
 } from "../_cloud.js";
 import { decide } from "../../server/decide.js";
+import { freshUpsyAccess, migrateUpsy } from "../_upsy.js";
 
 /* ---- auth: Vercel cron secret OR GitHub Actions OIDC ---- */
 async function verifyGithubOidc(token: string): Promise<boolean> {
@@ -103,37 +104,8 @@ async function mcpCall(server: CloudServer, tool: string, args: Record<string, u
   return text || "Done.";
 }
 
-/* ---- cloud Upsy grant refresh (machine-off runs) ---- */
-// The cloud has its OWN Upsy refresh token (api/upsy-cloud.ts); the
-// device token is never shared. Refresh a minute before expiry and
-// persist the rotated token so the next run keeps working.
-async function refreshUpsyCloud(profile: CloudProfile): Promise<boolean> {
-  const grant = profile.upsyCloud;
-  if (!grant?.refreshEnc) return false;
-  if (grant.expiresAt && grant.expiresAt > Date.now() + 60_000) return false;
-  const refresh = await decryptSecret(grant.refreshEnc);
-  if (!refresh) return false;
-  try {
-    const res = await fetch("https://upsy.ai/api/oauth/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "refresh_token", refresh_token: refresh,
-        client_id: grant.clientId, resource: "https://upsy.ai/connect",
-      }),
-      signal: AbortSignal.timeout(15_000),
-    });
-    const data = await res.json().catch(() => null) as
-      { access_token?: string; refresh_token?: string; expires_in?: number } | null;
-    if (!res.ok || !data?.access_token) return false;
-    grant.accessEnc = await encryptSecret(data.access_token);
-    if (data.refresh_token) grant.refreshEnc = await encryptSecret(data.refresh_token);
-    grant.expiresAt = Date.now() + (data.expires_in ?? 900) * 1000;
-    const server = profile.servers.find((x) => x.id === "upsy-cloud");
-    if (server) server.tokenEnc = grant.accessEnc;
-    return true;
-  } catch { return false; }
-}
+/* ---- the one server-side Upsy grant (same as live app) ---- */
+// api/_upsy.ts: refresh a minute before expiry, persist rotation.
 
 /* ---- schedule helpers ---- */
 function inQuietHours(timezone: string, now = new Date()): boolean {
@@ -252,13 +224,12 @@ async function handler(req: Request): Promise<Response> {
   let due = 0; let ran = 0; const notes: string[] = [];
   for (const { vault, profile } of profiles) {
     if (!profile.enabled || profile.pauseAll) continue;
-    const byokKey = await decryptSecret(profile.byokEnc);
-    let changed = await refreshUpsyCloud(profile);
-    // Cloud Upsy supersedes any stale device-token Upsy entry.
-    if (profile.upsyCloud?.refreshEnc) {
-      const before = profile.servers.length;
-      profile.servers = profile.servers.filter((x) => x.id !== "upsy-mcp");
-      if (profile.servers.length !== before) changed = true;
+    const byokKey = profile.keyOvernight ? await decryptSecret(profile.byokEnc) : "";
+    // Same server, same grant as the live app — refresh before running.
+    let changed = migrateUpsy(profile);
+    if (profile.upsy?.refreshEnc) {
+      const fresh = await freshUpsyAccess(profile);
+      changed = changed || fresh.changed;
     }
     for (const schedule of profile.schedules) {
       if (schedule.deleted || !schedule.enabled || schedule.cloud === false) continue; // 24/7 default-on; explicit cloud:false opts out

@@ -49,13 +49,16 @@ async function handler(req: Request): Promise<Response> {
     sub: String(user.id), login: user.login,
     name: user.name ?? "", avatar: user.avatar_url ?? "",
   });
+  // One-tap Connect Upsy: GitHub done, continue straight to Upsy OAuth.
+  const nextUpsy = cookie.match(/starfall_auth_next=([^;]+)/)?.[1] === "upsy";
   return new Response(null, {
     status: 302,
     headers: [
-      ["Location", "/?signedin=github"],
+      ["Location", nextUpsy ? "/api/upsy?action=start" : "/?signedin=github"],
       ["Set-Cookie", cookieValue],
       ["Set-Cookie", "starfall_oauth_state=; HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=0"],
       ["Set-Cookie", "starfall_oauth_verifier=; HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=0"],
+      ["Set-Cookie", "starfall_auth_next=; HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=0"],
     ] as unknown as HeadersInit,
   });
 }

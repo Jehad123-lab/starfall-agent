@@ -10,6 +10,7 @@ import {
 } from "./_cloud.js";
 import { ensureAccount } from "./_account.js";
 import { sha256Hex } from "./_auth.js";
+import { UPSY_SERVER_ID, migrateUpsy } from "./_upsy.js";
 
 async function handler(req: Request): Promise<Response> {
   const url = new URL(req.url);
@@ -57,18 +58,23 @@ async function handler(req: Request): Promise<Response> {
       return json({ error: "bad json" }, 400);
     }
     const serversIn = Array.isArray(body.servers) ? body.servers as Record<string, unknown>[] : [];
-    const servers = await Promise.all(serversIn.slice(0, 20).map(async (s) => ({
+    if (existing) migrateUpsy(existing);
+    const servers = await Promise.all(serversIn.slice(0, 20).map(async (s) => {
+      const prior = existing?.servers.find((x) => x.id === String(s.id ?? ""));
+      return {
       id: String(s.id ?? ""), name: String(s.name ?? "MCP server").slice(0, 80),
       url: String(s.url ?? "").slice(0, 500),
-      tokenEnc: s.token ? await encryptSecret(String(s.token)) : undefined,
-      headersEnc: s.headers ? await encryptSecret(String(s.headers)) : undefined,
+      // Server-side connectors: browser sends no token; keep stored secret.
+      tokenEnc: s.token ? await encryptSecret(String(s.token)) : prior?.tokenEnc,
+      headersEnc: s.headers ? await encryptSecret(String(s.headers)) : prior?.headersEnc,
       scopes: Array.isArray(s.scopes) ? s.scopes.map(String) : ["read"],
       paused: Boolean(s.paused),
       tools: (Array.isArray(s.tools) ? s.tools as Record<string, unknown>[] : []).slice(0, 200).map((t) => ({
         name: String(t.name ?? ""), description: String(t.description ?? "").slice(0, 300),
         scope: String(t.scope ?? "read"), allowed: t.allowed !== false,
-      })),
-    })));
+        })),
+      };
+    }));
     const profile: CloudProfile = {
       authHash,
       enabled: body.enabled !== false,
@@ -76,16 +82,21 @@ async function handler(req: Request): Promise<Response> {
       timezone: String(body.timezone ?? "Asia/Dhaka").slice(0, 60),
       schedules: (Array.isArray(body.schedules) ? body.schedules : []).slice(0, 200)
         .map((s) => ({ ...(s as object), cloud: (s as { cloud?: boolean }).cloud !== false })) as CloudProfile["schedules"],
+      // Upsy lives on this server already; client uploads never carry it.
       servers: [
-        ...servers.filter((s) => s.id !== "upsy-cloud"),
-        ...(existing?.servers.filter((s) => s.id === "upsy-cloud") ?? []),
+        ...servers.filter((s) => s.id !== UPSY_SERVER_ID && s.id !== "upsy-mcp"),
+        ...(existing?.servers.filter((s) => s.id === UPSY_SERVER_ID) ?? []),
       ],
       pushSubscription: body.pushSubscription ?? existing?.pushSubscription ?? null,
+      // Gemini key lives on the server (api/gemini.ts); automation
+      // uploads never clear it. A key sent here (legacy) still stores.
       byokEnc: body.byokKey
         ? await encryptSecret(String(body.byokKey))
-        : body.clearByok ? null : existing?.byokEnc ?? null,
-      // The cloud's own Upsy grant + server entry survive client uploads.
-      upsyCloud: existing?.upsyCloud,
+        : existing?.byokEnc ?? null,
+      keyOvernight: typeof body.keyOvernight === "boolean"
+        ? body.keyOvernight : existing?.keyOvernight,
+      // The one server-side Upsy grant survives client uploads.
+      upsy: existing?.upsy,
       history: existing?.history ?? [],
       runs: existing?.runs ?? {},
       confirmQueue: existing?.confirmQueue ?? [],

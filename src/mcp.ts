@@ -10,7 +10,7 @@
 import {
   isAuthError, mcpRouteOrder, proxyHeaders, singleFlight, TimeoutError, withTimeout,
 } from "./connecting";
-import { POD_PRESETS } from "./connectors";
+import { POD_PRESETS, UPSY_MCP_URL } from "./connectors";
 
 type McpRequestOptions = { timeout?: number; maxTotalTimeout?: number };
 type McpClient = {
@@ -54,7 +54,9 @@ export interface McpServerConfig {
   status: "not-tested" | "connecting" | "connected" | "unreachable" | "needs-https";
   tools: McpToolInfo[];
   note: string;
-  route?: string; // "direct" | "via Starfall proxy" — honest UI label
+  route?: string; // "direct" | "via Starfall proxy" | "server" — honest UI label
+  /** Stored + called on Starfall's server; browser holds no token. */
+  serverSide?: boolean;
 }
 
 export const MCP_PRESETS: { name: string; url: string; note: string }[] = [
@@ -105,15 +107,24 @@ async function connect(server: McpServerConfig): Promise<McpClient> {
 }
 
 async function connectOnce(server: McpServerConfig, identity: string): Promise<McpClient> {
+  // Upsy + saved connectors are server-side: same-server endpoint,
+  // no client token ever. Localhost stays direct (server can't reach it).
+  const isUpsy = server.id === "upsy-mcp";
+  const isServerSide = isUpsy || Boolean(server.serverSide);
   const existing = clients.get(server.id);
   if (existing?.identity === identity) return existing.client;
   if (existing) await disconnectMcp(server.id);
   const generation = connectGeneration.get(server.id) ?? 0;
   if (!server.url) throw new Error("Paste the connector link first.");
   let url: URL;
-  try { url = new URL(server.url); } catch { throw new Error("That link does not look right."); }
+  try {
+    url = isUpsy ? new URL(UPSY_MCP_URL, window.location.origin)
+      : isServerSide ? new URL(`/api/connector?id=${encodeURIComponent(server.id)}`, window.location.origin)
+      : new URL(server.url);
+  }
+  catch { throw new Error("That link does not look right."); }
   const isLocalhost = ["localhost", "127.0.0.1"].includes(url.hostname);
-  if (url.protocol !== "https:" && !isLocalhost) {
+  if (!isServerSide && url.protocol !== "https:" && !isLocalhost) {
     throw new Error("Use a link starting with https:// for safety. Regular http:// links are blocked by the browser.");
   }
   const [{ Client }, { StreamableHTTPClientTransport }] = await Promise.all([
@@ -121,14 +132,16 @@ async function connectOnce(server: McpServerConfig, identity: string): Promise<M
     import("@modelcontextprotocol/sdk/client/streamableHttp.js"),
   ]);
   const headers: Record<string, string> = {};
-  if (server.token) headers.Authorization = `Bearer ${server.token}`;
-  for (const line of (server.headers || "").split("\n")) {
+  if (!isServerSide && server.token) headers.Authorization = `Bearer ${server.token}`;
+  for (const line of (isServerSide ? "" : server.headers || "").split("\n")) {
     const i = line.indexOf(":");
     if (i > 0) headers[line.slice(0, i).trim()] = line.slice(i + 1).trim();
   }
   const attempt = async (target: URL, hdrs: Record<string, string>) => {
     const transport = new StreamableHTTPClientTransport(target, {
-      requestInit: Object.keys(hdrs).length ? { headers: hdrs } : undefined,
+      requestInit: isServerSide
+        ? { headers: hdrs, credentials: "same-origin" as const }
+        : Object.keys(hdrs).length ? { headers: hdrs } : undefined,
       reconnectionOptions: {
         maxReconnectionDelay: 5_000,
         initialReconnectionDelay: 500,
@@ -156,9 +169,11 @@ async function connectOnce(server: McpServerConfig, identity: string): Promise<M
     : new URL(`/api/mcp?url=${encodeURIComponent(url.toString())}`, window.location.origin);
   // Relay first for remote servers (most send no CORS headers, so a direct
   // attempt is a doomed preflight); direct second, localhost direct only.
-  const routes = mcpRouteOrder(isLocalhost).map((route) => route === "proxy"
-    ? { target: proxyTarget(), label: "via Starfall proxy", hdrs: proxyHeaders(headers) }
-    : { target: url, label: "direct", hdrs: headers });
+  const routes = isServerSide
+    ? [{ target: url, label: "server", hdrs: headers }]
+    : mcpRouteOrder(isLocalhost).map((route) => route === "proxy"
+      ? { target: proxyTarget(), label: "via Starfall proxy", hdrs: proxyHeaders(headers) }
+      : { target: url, label: "direct", hdrs: headers });
   let lastErr: unknown = null;
   for (const route of routes) {
     try {
@@ -179,7 +194,9 @@ async function connectOnce(server: McpServerConfig, identity: string): Promise<M
     }
   }
   if (isAuthError(lastErr)) {
-    throw new Error("This connector needs sign-in. Add an access code in More options, or use Sign in below.");
+    throw new Error(isUpsy
+      ? "Upsy sign-in expired. Tap Connect Upsy once."
+      : "This connector needs sign-in. Add an access code in More options, or use Sign in below.");
   }
   throw new Error("Could not reach this connector. Check the link and try again.");
 
@@ -229,7 +246,9 @@ export async function callMcpTool(
     return text || "Done.";
   } catch (err) {
     if (isAuthError(err)) {
-      throw new Error("This connector needs sign-in. Add an access code in More options, or use Sign in below.");
+      throw new Error(server.id === "upsy-mcp"
+        ? "Upsy sign-in expired. Tap Connect Upsy once."
+        : "This connector needs sign-in. Add an access code in More options, or use Sign in below.");
     }
     if (err instanceof TimeoutError || /timed out|timeout/i.test(err instanceof Error ? err.message : "")) {
       // The action may already have run: never retry a timed-out call.

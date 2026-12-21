@@ -1,9 +1,14 @@
-// Unified connectors: only Upsy + pods by default, custom feature kept,
-// cloud readiness honest (Upsy cloud vs pods need machine on).
+// Unified connectors: only Upsy + pods by default, custom feature kept.
+// Upsy is ONE server-side connector (Shifat 2026-12-21 22:37 Dhaka):
+// "It should be same server. No need extra cloud. No need client side."
+// One Connect -> server OAuth; token lives only on Starfall's server,
+// never in the browser, no "Turn on cloud" second step, no API-key paste.
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
 import {
   DEFAULT_CONNECTORS, POD_PRESETS, unifyServers, catalogForServer,
-  cloudLabel, isCloudUploadable, upsyUnifiedState,
+  cloudLabel, isCloudUploadable, upsyState,
+  UPSY_MCP_URL, UPSY_CONNECT_PATH,
 } from "../src/connectors.ts";
 
 // Default list = Upsy + 3 pods, each with instructions + links. Nothing else.
@@ -18,8 +23,18 @@ assert.ok(DEFAULT_CONNECTORS.slice(1).every((c) => c.cloud === "device"));
 assert.deepEqual(POD_PRESETS.map((p) => p.name),
   ["DroidPod (phone)", "WinPod (computer)", "BrowserPod (browser)"]);
 
+// Upsy instructions: one connect, server-side, no key paste, no cloud toggle.
+const upsyCopy = DEFAULT_CONNECTORS[0].instructions.join(" ");
+assert.match(upsyCopy, /connect upsy once/i);
+assert.ok(!/api key|paste|turn on cloud|cloud off/i.test(upsyCopy), upsyCopy);
+
+// Same server: browser talks to Starfall's own /api/upsy, never holds a token.
+assert.equal(UPSY_MCP_URL, "/api/upsy");
+assert.equal(UPSY_CONNECT_PATH, "/api/upsy?action=start");
+
 // Unify: empty legacy presets dropped, pod presets ensured once,
-// user customs + connected legacy + Upsy kept untouched.
+// user customs + connected legacy kept; legacy client-side Upsy entry is
+// rewritten to the server endpoint with NO token (migration, not data loss).
 const legacy = [
   { id: "a", name: "Phone", url: "", note: "Paste link from phone app." },
   { id: "b", name: "Other app", url: "", note: "Paste any connector link." },
@@ -27,7 +42,7 @@ const legacy = [
   { id: "d", name: "Files, read-only (builders)", url: "", note: "x" },
   { id: "e", name: "Computer", url: "https://win.example/mcp", note: "" },
   { id: "f", name: "My custom", url: "https://custom.example/mcp", note: "" },
-  { id: "upsy-mcp", name: "Upsy", url: "https://upsy.ai/connect", note: "" },
+  { id: "upsy-mcp", name: "Upsy", url: "https://upsy.ai/connect", token: "client-token", note: "" },
 ];
 const unified = unifyServers(legacy);
 const names = unified.map((s) => s.name);
@@ -35,6 +50,9 @@ assert.ok(!names.includes("Other app") && !names.some((n) => n.includes("builder
 assert.ok(names.includes("My custom") && names.includes("Upsy"));
 assert.ok(names.includes("Computer")); // connected legacy kept, never delete user data
 for (const p of POD_PRESETS) assert.equal(names.filter((n) => n === p.name).length, 1, p.name);
+const migratedUpsy = unified.find((s) => s.id === "upsy-mcp");
+assert.equal(migratedUpsy.url, "/api/upsy");
+assert.equal(migratedUpsy.token ?? "", "");
 // Idempotent.
 assert.deepEqual(unifyServers(unified).map((s) => s.id), unified.map((s) => s.id));
 
@@ -43,34 +61,29 @@ assert.equal(catalogForServer({ name: "WinPod (computer)" })?.id, "winpod");
 assert.equal(catalogForServer({ name: "Computer" })?.id, "winpod");
 assert.equal(catalogForServer({ name: "My custom" }), null);
 
-// Cloud labels: honest about machine-off.
-assert.match(cloudLabel({ id: "upsy-mcp", name: "Upsy" }, true), /cloud.*machine is off/i);
-assert.match(cloudLabel({ id: "x", name: "WinPod (computer)" }, true), /machine on/i);
-assert.match(cloudLabel({ id: "y", name: "My custom", url: "https://c.example/mcp" }, false), /cloud/i);
+// Labels: Upsy always server/cloud, pods need machine on. No second state.
+assert.match(cloudLabel({ id: "upsy-mcp", name: "Upsy" }), /cloud.*machine is off/i);
+assert.match(cloudLabel({ id: "x", name: "WinPod (computer)" }), /machine on/i);
+assert.match(cloudLabel({ id: "y", name: "My custom", url: "https://c.example/mcp" }), /cloud/i);
 
-// Cloud upload: 15-min Upsy OAuth token must not go to cloud (dies, and its
-// rotating refresh token must never be shared); Upsy API key + pods + customs may.
-assert.equal(isCloudUploadable({ id: "upsy-mcp", url: "https://upsy.ai/connect", token: "oauth-access" }), false);
-assert.equal(isCloudUploadable({ id: "upsy-mcp", url: "https://upsy.ai/connect", token: "upsy_sk_abc" }), true);
+// Nothing Upsy-shaped is ever uploaded from the client: server already has it.
+assert.equal(isCloudUploadable({ id: "upsy-mcp", url: "/api/upsy", token: "" }), false);
+assert.equal(isCloudUploadable({ id: "upsy-mcp", url: "https://upsy.ai/connect", token: "upsy_sk_abc" }), false);
 assert.equal(isCloudUploadable({ id: "p", url: "https://pod.example/mcp", token: "t" }), true);
 assert.equal(isCloudUploadable({ id: "p", url: "", token: "" }), false);
 
-// ONE Upsy connector (Shifat 2026-12-21 "Why 2 connector?"): device +
-// cloud are one state, one pill, one next action. No second connector.
-assert.deepEqual(upsyUnifiedState(false, false, null),
-  { pill: "Not connected", cloudOn: false, action: "connect" });
-assert.deepEqual(upsyUnifiedState(true, false, "oauth"),
-  { pill: "Cloud off", cloudOn: false, action: "turn-on-cloud" });
-assert.deepEqual(upsyUnifiedState(true, true, "oauth"),
-  { pill: "Connected", cloudOn: true, action: "none" });
-// API key uploads to cloud itself — already one connected connector.
-assert.deepEqual(upsyUnifiedState(true, false, "api_key"),
-  { pill: "Connected", cloudOn: true, action: "none" });
-assert.deepEqual(upsyUnifiedState(false, true, null),
-  { pill: "Cloud on", cloudOn: true, action: "connect" });
-// Copy never presents a second "Upsy for cloud" connector.
-for (const c of DEFAULT_CONNECTORS)
-  for (const line of c.instructions) assert.ok(!/for cloud/i.test(line), line);
-assert.ok(!/for cloud/i.test(cloudLabel({ id: "upsy-mcp", name: "Upsy" }, false)));
+// ONE state: connected or not. No cloud-off / turn-on-cloud anywhere.
+assert.deepEqual(upsyState(false), { pill: "Not connected", action: "connect" });
+assert.deepEqual(upsyState(true), { pill: "Connected", action: "none" });
+
+// Source guard: the two-step client+cloud design is gone for good.
+assert.equal(existsSync(new URL("../api/upsy-cloud.ts", import.meta.url)), false,
+  "api/upsy-cloud.ts must be replaced by same-server api/upsy.ts");
+assert.equal(existsSync(new URL("../api/upsy.ts", import.meta.url)), true);
+for (const file of ["../src/App.tsx", "../src/components/SettingsView.tsx", "../src/connectors.ts"]) {
+  const src = readFileSync(new URL(file, import.meta.url), "utf8");
+  assert.ok(!/turn on cloud|cloud off|upsy-cloud|Upsy for cloud/i.test(src), file);
+  assert.ok(!/UPSY_API_KEY_SECRET|UPSY_OAUTH_TOKEN_SECRET/.test(src), `${file} holds no client Upsy secret`);
+}
 
 console.log("test-connectors: ok");

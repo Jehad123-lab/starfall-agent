@@ -30,6 +30,13 @@ export interface CloudServer {
   scopes: string[]; paused: boolean;
   tools: { name: string; description: string; scope: string; allowed: boolean }[];
 }
+export interface UpsyGrant {
+  clientId: string;
+  accessEnc?: string;
+  refreshEnc?: string;
+  expiresAt?: number;
+  pendingEnc?: string;
+}
 export interface CloudProfile {
   authHash: string;
   enabled: boolean;
@@ -39,17 +46,15 @@ export interface CloudProfile {
   servers: CloudServer[];
   pushSubscription: unknown | null;
   byokEnc: string | null;
+  /** Overnight executor may use the stored Gemini key (default off). */
+  keyOvernight?: boolean;
   history: { at: number; scheduleId: string; status: string; note: string }[];
   runs: Record<string, string>;
   confirmQueue: { id: string; scheduleId: string; actionText: string; at: number }[];
-  /** Cloud's own Upsy grant (api/upsy-cloud.ts): runs machine-off. */
-  upsyCloud?: {
-    clientId: string;
-    accessEnc?: string;
-    refreshEnc?: string;
-    expiresAt?: number;
-    pendingEnc?: string;
-  };
+  /** The one server-side Upsy grant (api/upsy.ts): live app + 24/7, machine-off. */
+  upsy?: UpsyGrant;
+  /** Legacy name for the same grant; migrated to `upsy` on first read. */
+  upsyCloud?: UpsyGrant;
   updatedAt: number;
 }
 

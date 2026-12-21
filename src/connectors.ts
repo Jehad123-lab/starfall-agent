@@ -1,10 +1,23 @@
 // Unified connectors (Shifat 2026-12-21): Upsy + pods are the only
 // defaults, listed with instructions + links. No other preset connectors.
 // Anything else is a custom connector the person adds by link.
-// Cloud honesty: Upsy runs in the cloud even when the machine is off
-// (its own cloud grant, api/upsy-cloud.ts); pods run on their device, so
-// they need that machine on. Custom https connectors run from the cloud
-// executor too. Pure module — mock-tested in scripts/test-connectors.mjs.
+//
+// Upsy is ONE server-side connector, zero split (Shifat 2026-12-21
+// 22:37 Dhaka: "It should be same server. No need extra cloud. No need
+// client side."). One Connect tap starts server OAuth (api/upsy.ts);
+// the token lives only on Starfall's server, encrypted per account.
+// The browser talks to Starfall's own /api/upsy MCP endpoint and never
+// holds an Upsy token or API key. The same server grant powers the
+// live app and the 24/7 executor, machine on or off. Pods run on
+// their device, so they need that machine on.
+// Pure module — mock-tested in scripts/test-connectors.mjs.
+
+/** Same-server Upsy MCP endpoint the browser talks to (no token client-side). */
+export const UPSY_MCP_URL = "/api/upsy";
+/** One Connect tap: server OAuth start (chains GitHub sign-in if needed). */
+export const UPSY_CONNECT_PATH = "/api/upsy?action=start";
+export const UPSY_STATUS_PATH = "/api/upsy?action=status";
+export const UPSY_DISCONNECT_PATH = "/api/upsy?action=disconnect";
 
 export interface ConnectorCatalogEntry {
   id: "upsy" | "droidpod" | "winpod" | "browserpod";
@@ -23,8 +36,8 @@ export const DEFAULT_CONNECTORS: ConnectorCatalogEntry[] = [
     helper: "Your apps and memory. Runs in the cloud, even when your machine is off.",
     cloud: "cloud",
     instructions: [
-      "Tap Connect Upsy once — sign in, or paste an Upsy API key.",
-      "Starfall then keeps running in the cloud, even when your machine is off.",
+      "Tap Connect Upsy once and sign in — that is all.",
+      "Starfall keeps it on the server, so it works everywhere, even when your machine is off.",
       "Your phone, mail, calendar and other Upsy apps work from anywhere.",
     ],
     links: [
@@ -85,19 +98,23 @@ const LEGACY_EMPTY = new Set([
   "Web automation (builders)", "Files, read-only (builders)",
 ]);
 
-interface ServerLike { id: string; name: string; url: string; note?: string }
+interface ServerLike { id: string; name: string; url: string; note?: string; token?: string }
 
 /**
  * One unified list: drop empty legacy presets, ensure each pod preset is
- * listed once, keep Upsy, customs, and anything the person connected.
- * Never deletes a connector that has a link.
+ * listed once, keep customs and anything the person connected.
+ * Never deletes a connector that has a link. A legacy client-side Upsy
+ * entry is migrated to the same-server endpoint with its token dropped —
+ * the server grant is the only Upsy credential now.
  */
 export function unifyServers<T extends ServerLike>(
   servers: T[],
   makePreset: (preset: (typeof POD_PRESETS)[number]) => T = (p) =>
     ({ id: `preset-${p.name}`, name: p.name, url: "", note: p.note }) as T,
 ): T[] {
-  const kept = servers.filter((s) => s.url || !LEGACY_EMPTY.has(s.name));
+  const migrated = servers.map((s) =>
+    s.id === "upsy-mcp" ? { ...s, url: UPSY_MCP_URL, token: "" } : s);
+  const kept = migrated.filter((s) => s.url || !LEGACY_EMPTY.has(s.name));
   const names = new Set(kept.map((s) => s.name));
   const missing = POD_PRESETS.filter((p) => !names.has(p.name)).map(makePreset);
   // Pods first (catalog order), then customs in their existing order.
@@ -121,12 +138,9 @@ export function catalogForServer(server: { name: string }): ConnectorCatalogEntr
 /** Plain cloud-readiness line for a connector row. */
 export function cloudLabel(
   server: { id: string; name: string; url?: string },
-  upsyCloudConnected: boolean,
 ): string {
   if (server.id === "upsy-mcp" || server.name === "Upsy") {
-    return upsyCloudConnected
-      ? "Runs in the cloud — even when your machine is off."
-      : "Turn on cloud in Upsy to run even when your machine is off.";
+    return "Runs in the cloud — even when your machine is off.";
   }
   const catalog = catalogForServer(server);
   if (catalog?.cloud === "device") return "Needs that machine on.";
@@ -134,31 +148,23 @@ export function cloudLabel(
 }
 
 /**
- * What may be uploaded to the 24/7 cloud executor. The Upsy OAuth access
- * token lasts 15 minutes and its refresh token is single-use rotating —
- * uploading either would die fast or break the device sign-in. Cloud Upsy
- * uses its own grant (api/upsy-cloud.ts) or a long-lived Upsy API key.
+ * ONE Upsy state: connected on the server, or not. No second step,
+ * no client half, no cloud half.
  */
-/**
- * ONE Upsy connector (Shifat 2026-12-21: "Why 2 connector?"). Device
- * sign-in and the cloud grant are two halves of the same connector —
- * one pill, one next action, never a second "Upsy for cloud" card.
- * An API key uploads to the cloud executor itself, so it is cloud-on.
- */
-export function upsyUnifiedState(
-  deviceConnected: boolean,
-  cloudConnected: boolean,
-  method: "oauth" | "api_key" | null,
-): { pill: string; cloudOn: boolean; action: "connect" | "turn-on-cloud" | "none" } {
-  const cloudOn = cloudConnected || (deviceConnected && method === "api_key");
-  if (deviceConnected && cloudOn) return { pill: "Connected", cloudOn, action: "none" };
-  if (deviceConnected) return { pill: "Cloud off", cloudOn, action: "turn-on-cloud" };
-  if (cloudOn) return { pill: "Cloud on", cloudOn, action: "connect" };
-  return { pill: "Not connected", cloudOn, action: "connect" };
+export function upsyState(
+  connected: boolean,
+): { pill: string; action: "connect" | "none" } {
+  return connected
+    ? { pill: "Connected", action: "none" }
+    : { pill: "Not connected", action: "connect" };
 }
 
+/**
+ * What may be uploaded to the 24/7 executor from the client. Upsy never:
+ * it already lives on the same server, so there is nothing to upload
+ * and no client token to leak or expire.
+ */
 export function isCloudUploadable(server: { id: string; url: string; token?: string }): boolean {
-  if (!server.url) return false;
-  if (server.id === "upsy-mcp") return (server.token ?? "").startsWith("upsy_sk_");
-  return true;
+  if (server.id === "upsy-mcp") return false;
+  return Boolean(server.url);
 }

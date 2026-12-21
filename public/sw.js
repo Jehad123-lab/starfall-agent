@@ -1,6 +1,6 @@
 /* Starfall service worker — offline shell only.
    Never caches API/model responses or anything carrying the user's key. */
-const VERSION = "starfall-v15";
+const VERSION = "starfall-v16";
 const SHELL = [
   "/",
   "/index.html",

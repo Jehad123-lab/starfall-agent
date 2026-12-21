@@ -244,11 +244,12 @@ export class LiveSession {
     });
   }
 
-  async connect(apiKey: string, opts: LiveOptions): Promise<void> {
+  async connect(apiKey: string, opts: LiveOptions, serverToken?: string): Promise<void> {
     this.closed = false;
     this.setupDone = false;
     this.callbacks.onStatus("Connecting voice chat…");
-    const token = await mintEphemeralToken(apiKey);
+    // Server-minted ephemeral token: key stayed on Starfall's server.
+    const token = serverToken ?? (apiKey ? await mintEphemeralToken(apiKey) : null);
     if (this.closed) throw new Error("Voice chat stopped while connecting");
     if (token) {
       try {
@@ -264,6 +265,7 @@ export class LiveSession {
       }
     }
     if (this.closed) throw new Error("Voice chat stopped while connecting");
+    if (!apiKey) throw new Error("Voice chat could not connect. Tap the mic to try again.");
     this.authRoute = "your key (direct)";
     await this.attempt(
       `${WS_BASE}/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(apiKey)}`,

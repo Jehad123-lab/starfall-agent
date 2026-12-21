@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useId, useRef, useState } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { motion } from "framer-motion";
 import { ArrowLeft } from "@phosphor-icons/react/dist/csr/ArrowLeft";
 import { Brain } from "@phosphor-icons/react/dist/csr/Brain";
 import { CaretDown } from "@phosphor-icons/react/dist/csr/CaretDown";
@@ -7,18 +7,14 @@ import { CaretRight } from "@phosphor-icons/react/dist/csr/CaretRight";
 import { Clock } from "@phosphor-icons/react/dist/csr/Clock";
 import { ClockCounterClockwise } from "@phosphor-icons/react/dist/csr/ClockCounterClockwise";
 import { DownloadSimple } from "@phosphor-icons/react/dist/csr/DownloadSimple";
-import { Eye } from "@phosphor-icons/react/dist/csr/Eye";
-import { EyeSlash } from "@phosphor-icons/react/dist/csr/EyeSlash";
 import { GearSix } from "@phosphor-icons/react/dist/csr/GearSix";
 import { Key } from "@phosphor-icons/react/dist/csr/Key";
 import { Link as LinkIcon } from "@phosphor-icons/react/dist/csr/Link";
 import { SunDim } from "@phosphor-icons/react/dist/csr/SunDim";
 import { UserCircle } from "@phosphor-icons/react/dist/csr/UserCircle";
 import { Button } from "./core/Button";
-import { gentleSpring, accordionOpenTransition, accordionCloseTransition } from "../motion";
+import { gentleSpring } from "../motion";
 import { McpIcon } from "./McpIcon";
-import { loadSecret, maskKey, removeSecret, saveSecret } from "../byok";
-import { clearOAuthTokens, refreshOAuthToken, startOAuth, UPSY_CONNECT_URL } from "../mcp-oauth";
 import {
   shadeTokens,
   type ShadeResolvedTheme,
@@ -37,11 +33,9 @@ export type SettingsDetailId =
   | "install";
 
 type UpsyStatus = "not_connected" | "connecting" | "connected" | "error" | "disconnecting";
-type UpsyMethod = "oauth" | "api_key" | null;
 
 
-import { UPSY_API_KEY_SECRET, UPSY_OAUTH_TOKEN_SECRET } from "../upsy-secrets";
-import { upsyUnifiedState } from "../connectors";
+import { UPSY_CONNECT_PATH, UPSY_DISCONNECT_PATH, UPSY_STATUS_PATH, upsyState } from "../connectors";
 import type { ToastNotice, ToastTone } from "../toasts";
 export interface SettingsViewProps {
   /** Initial detail section when navigated via deep link; null = list-first. */
@@ -52,10 +46,12 @@ export interface SettingsViewProps {
   onCloseSettings: () => void;
   onSelectDetail: (detail: SettingsDetailId | null) => void;
   onUpsyConnectionChange?: (connected: boolean) => void;
+  /** Test the server-side Upsy connection (App owns the MCP session). */
+  onTestUpsy?: () => Promise<boolean>;
   /** Status outcomes join App's stacked bottom-center popups. */
   onNotify?: (notice: ToastNotice, record?: boolean) => void;
-  /** App already knows a credential is saved; never flash Not connected. */
-  upsyCredentialSaved?: boolean;
+  /** Server already holds the Upsy grant; never flash Not connected. */
+  upsyConnected?: boolean;
   /** Live connector status from App; wins over credential-presence guesses. */
   upsyServerStatus?: "not-tested" | "connecting" | "connected" | "unreachable" | "needs-https";
   summaries: {
@@ -88,7 +84,7 @@ const DETAIL_TITLES: Record<SettingsDetailId, string> = {
  * ChatGPT-style list-first Settings for Starfall:
  * - Grouped, scannable rows first (one primary action per row, >= 48px touch targets).
  * - Tapping a row drills into its detail via Motion animateView (reduced-motion safe).
- * - Dedicated Upsy detail with OAuth 2.1 + PKCE + Dynamic Registration AND Paste API key.
+ * - Dedicated Upsy detail: one server-side Connect (api/upsy.ts), no client token.
  * - Uses Shade-DS Button clone and getBorder1px CSS vars exclusively (zero plain CSS borders).
  */
 export function SettingsView({
@@ -99,13 +95,13 @@ export function SettingsView({
   onCloseSettings,
   onSelectDetail,
   onUpsyConnectionChange,
+  onTestUpsy,
   onNotify,
-  upsyCredentialSaved = false,
+  upsyConnected = false,
   upsyServerStatus,
   summaries,
   renderSectionContent,
 }: SettingsViewProps) {
-  const reducedMotion = useReducedMotion();
   // Detail is controlled by the route (initialDetail prop). App owns the ONE
   // animateView for every route change; a second animateView here used to
   // interrupt/skip the first, so drill-in transitions rendered instant.
@@ -115,20 +111,22 @@ export function SettingsView({
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const disclosureScopeRef = useRef<HTMLDivElement | null>(null);
 
-  // Upsy connection state
-  const [upsyStatus, setUpsyStatus] = useState<UpsyStatus>(upsyCredentialSaved ? "connecting" : "not_connected");
-  const [upsyMethod, setUpsyMethod] = useState<UpsyMethod>(null);
-  const [maskedSavedKey, setMaskedSavedKey] = useState<string | null>(null);
-  const [lastAction, setLastAction] = useState<"oauth" | "test" | "disconnect" | null>(null);
-  const [upsyCloudConnected, setUpsyCloudConnected] = useState(false);
+  // Upsy connection state — one server-side grant, zero split. The
+  // browser only asks the server whether Upsy is connected.
+  const [upsyStatus, setUpsyStatus] = useState<UpsyStatus>(upsyConnected ? "connected" : "not_connected");
+  const [lastAction, setLastAction] = useState<"connect" | "test" | "disconnect" | null>(null);
   useEffect(() => {
     if (detail !== "upsy") return;
-    void fetch("/api/upsy-cloud?action=status", { credentials: "same-origin" })
+    void fetch(UPSY_STATUS_PATH, { credentials: "same-origin" })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d: { connected?: boolean } | null) => setUpsyCloudConnected(Boolean(d?.connected)))
+      .then((d: { connected?: boolean } | null) => {
+        if (!d) return;
+        setUpsyStatus(d.connected ? "connected" : "not_connected");
+        onUpsyConnectionChange?.(Boolean(d.connected));
+      })
       .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail]);
-  const upsyActionGenerationRef = useRef(0);
   const notifyUpsy = useCallback((
     text: string,
     tone: ToastTone,
@@ -139,49 +137,6 @@ export function SettingsView({
       opts.record ?? true,
     );
   }, [onNotify]);
-
-  // Paste-API-key disclosure & form state
-  const [apiKeyOpen, setApiKeyOpen] = useState(false);
-  const [apiKeyInput, setApiKeyInput] = useState("");
-  const [showKey, setShowKey] = useState(false);
-  const [keyValidationError, setKeyValidationError] = useState<string | null>(null);
-
-  const apiKeyPanelId = useId();
-  const apiKeyInputId = useId();
-  const apiKeyHelpId = useId();
-  const apiKeyErrId = useId();
-
-  // Hydrate saved Upsy credentials from Starfall's encrypted on-device vault (src/byok.ts)
-  useEffect(() => {
-    let cancelled = false;
-    const generation = upsyActionGenerationRef.current;
-    void (async () => {
-      const oauthToken = await loadSecret(UPSY_OAUTH_TOKEN_SECRET);
-      const apiKey = await loadSecret(UPSY_API_KEY_SECRET);
-      // A save/sign-in that finished while hydration was reading is newer;
-      // stale hydration must not flip Connected back to Not connected.
-      if (cancelled || generation !== upsyActionGenerationRef.current) return;
-      if (oauthToken) {
-        setUpsyStatus("connected");
-        setUpsyMethod("oauth");
-        setMaskedSavedKey(null);
-        onUpsyConnectionChange?.(true);
-      } else if (apiKey) {
-        setUpsyStatus("connected");
-        setUpsyMethod("api_key");
-        setMaskedSavedKey(maskKey(apiKey));
-        onUpsyConnectionChange?.(true);
-      } else {
-        setUpsyStatus("not_connected");
-        setUpsyMethod(null);
-        setMaskedSavedKey(null);
-        onUpsyConnectionChange?.(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [onUpsyConnectionChange]);
 
   const openDetail = useCallback(
     (next: SettingsDetailId) => {
@@ -215,167 +170,60 @@ export function SettingsView({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [detail, backToList]);
 
-  const toggleApiKeyDisclosure = useCallback(() => {
-    setApiKeyOpen((prev) => !prev);
-  }, []);
+  /* ---- Upsy Actions: one Connect (server OAuth), Test, Disconnect ---- */
 
-  /* ---- Upsy Actions ---- */
-
-  const handleUpsyOAuth = async () => {
-    upsyActionGenerationRef.current++;
+  const handleConnectUpsy = () => {
     setUpsyStatus("connecting");
-    setLastAction("oauth");
-    notifyUpsy("Preparing Upsy sign-in…", "neutral", { record: false });
-    try {
-      await startOAuth("upsy", UPSY_CONNECT_URL);
-    } catch (err: unknown) {
-      setUpsyStatus("error");
-      notifyUpsy(
-        err instanceof Error
-          ? err.message
-          : "Unable to start Upsy sign-in. You can paste an API key below.",
-        "error",
-        { actionLabel: "Retry", onAction: () => void handleUpsyOAuth() },
-      );
-    }
-  };
-
-  const handleSaveApiKey = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const trimmed = apiKeyInput.trim();
-    if (!trimmed) {
-      setKeyValidationError("Paste an Upsy API key before saving.");
-      return;
-    }
-    setKeyValidationError(null);
-    upsyActionGenerationRef.current++;
-    setUpsyStatus("connecting");
-    try {
-      // Stored encrypted on-device in Starfall's WebCrypto vault (src/byok.ts).
-      // Per https://upsy.ai/guides/upsy-api, never expose API keys in public browser bundles.
-      await saveSecret(UPSY_API_KEY_SECRET, trimmed);
-      await removeSecret(UPSY_OAUTH_TOKEN_SECRET);
-      await clearOAuthTokens("upsy");
-      const masked = maskKey(trimmed);
-      setApiKeyInput("");
-      setShowKey(false);
-      setUpsyMethod("api_key");
-      setMaskedSavedKey(masked);
-      setUpsyStatus("connected");
-      notifyUpsy(
-        trimmed.startsWith("upsy_sk_")
-          ? "API key saved in encrypted device storage."
-          : "API key saved (note: Upsy keys normally begin with upsy_sk_).",
-        "success",
-      );
-      onUpsyConnectionChange?.(true);
-    } catch {
-      setUpsyStatus("error");
-      notifyUpsy("Could not save the API key to on-device storage.", "error");
-    }
+    setLastAction("connect");
+    notifyUpsy("Opening Upsy sign-in…", "neutral", { record: false });
+    // Same server does the whole OAuth; chains GitHub sign-in if needed.
+    window.location.href = UPSY_CONNECT_PATH;
   };
 
   const handleTestConnection = useCallback(async () => {
-    upsyActionGenerationRef.current++;
     setUpsyStatus("connecting");
     setLastAction("test");
     notifyUpsy("Testing Upsy connection…", "neutral", { record: false });
-    try {
-      let token =
-        (await loadSecret(UPSY_OAUTH_TOKEN_SECRET)) ?? (await loadSecret(UPSY_API_KEY_SECRET));
-      if (!token) {
-        setUpsyStatus("not_connected");
-        notifyUpsy("Sign in with Upsy or save an API key first.", "warning");
-        return;
-      }
-      // Through the same-origin relay: Upsy sends no CORS headers, so a
-      // direct browser fetch always failed even with a good credential.
-      const probe = (bearer: string) => fetch(
-        `/api/mcp?url=${encodeURIComponent(UPSY_CONNECT_URL)}`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json, text/event-stream",
-            Authorization: `Bearer ${bearer}`,
-          },
-          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
-        },
-      );
-      let res = await probe(token);
-      if (res.status === 401 || res.status === 403) {
-        // Access tokens last 15 minutes: refresh once, then probe again.
-        const fresh = await refreshOAuthToken("upsy").catch(() => null);
-        if (fresh) {
-          token = fresh;
-          await saveSecret(UPSY_OAUTH_TOKEN_SECRET, fresh);
-          res = await probe(fresh);
-        }
-      }
-      if (res.status === 401 || res.status === 403) {
-        throw new Error(
-          "Sign-in expired. Tap Sign in with Upsy once — after that it stays connected by itself.",
-        );
-      }
-      if (!res.ok) {
-        throw new Error(`Connection check failed (HTTP ${res.status}).`);
-      }
+    const ok = await onTestUpsy?.().catch(() => false);
+    if (ok) {
       setUpsyStatus("connected");
       notifyUpsy("Upsy connection verified.", "success");
-    } catch (err: unknown) {
+    } else {
       setUpsyStatus("error");
-      notifyUpsy(
-        err instanceof Error ? err.message : "Could not reach Upsy. Try again in a moment.",
-        "error",
-        { actionLabel: "Retry", onAction: () => void handleTestConnection() },
-      );
+      notifyUpsy("Could not reach Upsy. Tap Connect Upsy to sign in again.", "error",
+        { actionLabel: "Connect Upsy", onAction: handleConnectUpsy });
     }
-  }, [notifyUpsy]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notifyUpsy, onTestUpsy]);
 
   const handleDisconnectUpsy = async () => {
-    upsyActionGenerationRef.current++;
     setUpsyStatus("disconnecting");
     setLastAction("disconnect");
     try {
-      // One connector: disconnect clears device sign-in AND cloud grant.
-      await fetch("/api/upsy-cloud?action=disconnect", { method: "POST", credentials: "same-origin" })
-        .catch(() => undefined);
-      setUpsyCloudConnected(false);
-      await removeSecret(UPSY_API_KEY_SECRET);
-      await removeSecret(UPSY_OAUTH_TOKEN_SECRET);
-      await clearOAuthTokens("upsy");
-      setApiKeyInput("");
-      setShowKey(false);
-      setMaskedSavedKey(null);
-      setUpsyMethod(null);
+      const res = await fetch(UPSY_DISCONNECT_PATH,
+        { method: "POST", credentials: "same-origin" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setUpsyStatus("not_connected");
       notifyUpsy("Disconnected from Upsy.", "neutral");
       onUpsyConnectionChange?.(false);
     } catch {
       setUpsyStatus("error");
-      notifyUpsy("Could not clear saved Upsy credentials.", "error", {
-        actionLabel: "Retry", onAction: () => void handleDisconnectUpsy(),
-      });
+      notifyUpsy("Could not disconnect Upsy. Try again in a moment.", "error",
+        { actionLabel: "Retry", onAction: () => void handleDisconnectUpsy() });
     }
   };
 
   const upsySummary =
     upsyServerStatus === "unreachable" || upsyServerStatus === "needs-https"
       ? "Can't reach"
-      : upsyServerStatus === "connected"
+      : upsyServerStatus === "connected" || upsyStatus === "connected"
         ? "Connected"
         : upsyStatus === "connecting"
-      ? "Connecting…"
-      : upsyStatus === "disconnecting"
-        ? "Disconnecting…"
-        : upsyStatus === "connected"
-          ? maskedSavedKey
-            ? `Connected · ${maskedSavedKey}`
-            : "Connected · OAuth"
-          : upsyStatus === "error"
-            ? "Needs attention"
-            : upsyCredentialSaved
-              ? "Connecting…"
+          ? "Connecting…"
+          : upsyStatus === "disconnecting"
+            ? "Disconnecting…"
+            : upsyStatus === "error"
+              ? "Needs attention"
               : "Not connected";
 
   const appearanceSummary =
@@ -595,20 +443,19 @@ export function SettingsView({
         </motion.div>
       ) : detail === "upsy" ? (
         <motion.div key={detail} layout="position" className="settings-detail-stack settings-scroll" ref={disclosureScopeRef}>
-          {/* ONE Upsy connector: device sign-in + cloud are one state,
-              one pill, one primary action (never a second cloud card). */}
+          {/* ONE Upsy connector, server-side only: one state, one pill,
+              one Connect. No client token, no second step. */}
           <motion.section layout="position" className="settings-card">
             {(() => {
-              const unified = upsyUnifiedState(
-                upsyStatus === "connected", upsyCloudConnected, upsyMethod);
+              const state = upsyState(upsyStatus === "connected");
               const busy = upsyStatus === "connecting" || upsyStatus === "disconnecting";
-              const pill = busy || upsyStatus === "error" ? upsySummary : unified.pill;
+              const pill = busy || upsyStatus === "error" ? upsySummary : state.pill;
               return (
                 <>
                   <div className="settings-card-head">
                     <h3 className="settings-card-title">Upsy</h3>
                     <span
-                      className={`settings-status-pill ${unified.pill === "Connected" || unified.pill === "Cloud on" ? "is-connected" : `is-${upsyStatus}`}`}
+                      className={`settings-status-pill ${state.pill === "Connected" ? "is-connected" : `is-${upsyStatus}`}`}
                       role="status"
                       aria-live="polite"
                     >
@@ -616,13 +463,11 @@ export function SettingsView({
                     </span>
                   </div>
                   <p className="settings-card-helper">
-                    {unified.action === "none"
+                    {state.action === "none"
                       ? "Your apps and memory. Runs in the cloud, even when your machine is off."
-                      : unified.action === "turn-on-cloud"
-                        ? "Connected. Turn on cloud so Starfall keeps running when your machine is off. Needs GitHub sign-in under Account."
-                        : "Connect once. Your apps and memory, in the cloud — even when your machine is off."}
+                      : "Connect once. Your apps and memory, in the cloud — even when your machine is off."}
                   </p>
-                  {unified.action === "connect" && (
+                  {state.action === "connect" && (
                     <Button transition={gentleSpring}
                       type="button"
                       variant="primary"
@@ -630,27 +475,14 @@ export function SettingsView({
                       customRadius={shadeTokens.Radius.L}
                       style={{ width: "100%" }}
                       disabled={busy}
-                      onClick={() => void handleUpsyOAuth()}
+                      onClick={handleConnectUpsy}
                     >
                       <LinkIcon size={16} aria-hidden="true" />
                       <span>
-                        {upsyStatus === "connecting" && lastAction === "oauth"
+                        {upsyStatus === "connecting" && lastAction === "connect"
                           ? "Starting sign-in…"
                           : "Connect Upsy"}
                       </span>
-                    </Button>
-                  )}
-                  {unified.action === "turn-on-cloud" && (
-                    <Button transition={gentleSpring}
-                      type="button"
-                      variant="primary"
-                      size="M"
-                      customRadius={shadeTokens.Radius.L}
-                      style={{ width: "100%" }}
-                      disabled={busy}
-                      onClick={() => { window.location.href = "/api/upsy-cloud?action=start"; }}
-                    >
-                      <span>Turn on cloud</span>
                     </Button>
                   )}
                   {upsyStatus === "connected" && (
@@ -678,97 +510,6 @@ export function SettingsView({
                 </>
               );
             })()}
-            <div className="settings-disclosure">
-            <button
-              type="button"
-              className="settings-disclosure-trigger"
-              aria-expanded={apiKeyOpen}
-              aria-controls={apiKeyPanelId}
-              onClick={toggleApiKeyDisclosure}
-            >
-              <span className="settings-row-text">
-                <span className="settings-row-label">Use an API key instead</span>
-                <span className="settings-row-helper">
-                  Paste your Upsy key.
-                </span>
-              </span>
-              <CaretDown
-                size={16}
-                aria-hidden="true"
-                className={`settings-chevron ${apiKeyOpen ? "is-open" : ""}`}
-              />
-            </button>
-
-            <AnimatePresence initial={false}>
-            {apiKeyOpen && (
-              <motion.form
-                initial={reducedMotion ? false : { height: 0 }}
-                animate={{ height: "auto", transition: accordionOpenTransition }}
-                exit={{ height: 0, transition: accordionCloseTransition }}
-                transition={reducedMotion ? { duration: 0 } : undefined}
-                style={{ overflow: "hidden" }}
-                id={apiKeyPanelId}
-                className="settings-disclosure-body"
-                onSubmit={(e) => void handleSaveApiKey(e)}
-                noValidate
-              >
-                <label htmlFor={apiKeyInputId} className="settings-field-label">
-                  Upsy API key
-                </label>
-                <div className="settings-input-row">
-                  <input
-                    id={apiKeyInputId}
-                    type={showKey ? "text" : "password"}
-                    className="settings-input"
-                    value={apiKeyInput}
-                    onChange={(e) => {
-                      setApiKeyInput(e.target.value);
-                      if (keyValidationError) setKeyValidationError(null);
-                    }}
-                    placeholder="upsy_sk_…"
-                    autoComplete="off"
-                    spellCheck={false}
-                    aria-invalid={Boolean(keyValidationError)}
-                    aria-describedby={
-                      keyValidationError ? `${apiKeyHelpId} ${apiKeyErrId}` : apiKeyHelpId
-                    }
-                  />
-                  <Button transition={gentleSpring} 
-                    type="button"
-                    variant="secondary"
-                    size="M"
-                    customRadius={shadeTokens.Radius.L}
-                    aria-pressed={showKey}
-                    aria-label={showKey ? "Hide API key" : "Show API key"}
-                    onClick={() => setShowKey((prev) => !prev)}
-                  >
-                    {showKey ? <EyeSlash size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
-                    <span>{showKey ? "Hide" : "Show"}</span>
-                  </Button>
-                </div>
-                <p id={apiKeyHelpId} className="settings-card-helper">
-                  Saved safely on this device.
-                </p>
-                {keyValidationError && (
-                  <div id={apiKeyErrId} className="settings-notice is-error" role="alert">
-                    {keyValidationError}
-                  </div>
-                )}
-                <div className="settings-card-actions">
-                  <Button transition={gentleSpring} 
-                    type="submit"
-                    variant="primary"
-                    size="M"
-                    customRadius={shadeTokens.Radius.L}
-                    disabled={upsyStatus === "connecting" || upsyStatus === "disconnecting"}
-                  >
-                    Save key
-                  </Button>
-                </div>
-              </motion.form>
-            )}
-            </AnimatePresence>
-            </div>
           </motion.section>
         </motion.div>
       ) : detail === "appearance" ? (
