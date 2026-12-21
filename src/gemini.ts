@@ -16,10 +16,10 @@ export async function testGeminiKey(apiKey: string): Promise<{ ok: boolean; mess
       headers: { "x-goog-api-key": apiKey },
     });
     if (res.ok) {
-      return { ok: true, message: "Key works. Gemini Live and Decision 2 are ready." };
+      return { ok: true, message: "Key works. Voice and smart actions are ready." };
     }
     if (res.status === 400 || res.status === 403) {
-      return { ok: false, message: "Google did not accept that key. Check you copied the whole key from AI Studio." };
+      return { ok: false, message: "Google did not accept that key. Check that you copied the whole key." };
     }
     return { ok: false, message: `Google answered HTTP ${res.status}. Try again in a moment.` };
   } catch {

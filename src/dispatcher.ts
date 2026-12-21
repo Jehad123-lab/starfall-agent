@@ -76,13 +76,13 @@ export class Dispatcher {
   get queuedCount(): number { return this.queued.length; }
 
   /** Voice interrupt / stop: cancel queued + ignore in-flight results. */
-  cancelAll(reason = "Cancelled — nothing else will run."): void {
+  cancelAll(reason = "Stopped — nothing else will run."): void {
     this.generation += 1;
     const had = this.queued.length;
     this.queued = [];
     this.deps.onEvent({
       stage: "cancelled", latencyMs: 0,
-      message: `Dispatcher cancelled (${had} queued dropped). ${reason}`,
+      message: had ? `Stopped (${had} pending cancelled).` : reason,
       speak: "Okay, stopped.",
     });
   }
@@ -95,14 +95,14 @@ export class Dispatcher {
   dispatch(intent: DispatchIntent): void {
     void this.run(intent).catch((err) => {
       this.emit(intent, "blocked",
-        `Dispatcher error: ${err instanceof Error ? err.message : "unknown"}`,
+        `Something went wrong: ${err instanceof Error ? err.message : "unknown"}`,
         "That hit a problem. Nothing else was touched.");
     });
   }
 
   async run(intent: DispatchIntent): Promise<Record<string, unknown>> {
     const gen = this.generation;
-    this.emit(intent, "heard", `Heard intent: “${intent.text}” (${intent.source})`);
+    this.emit(intent, "heard", `Heard: “${intent.text}”`);
     const tools = this.deps.candidates().slice(0, 200);
     const descriptions: Record<string, string> = { ...INTERNAL };
     const byId = new Map<string, DispatchCandidate>();
@@ -130,12 +130,13 @@ export class Dispatcher {
     }, this.deps.apiKey());
     this.deps.onCycles();
     if (gen !== this.generation) {
-      this.emit(intent, "cancelled", "Decision arrived after cancel — dropped.");
+      this.emit(intent, "cancelled", "Action was stopped before finishing.");
       return { cancelled: true };
     }
     const action = verdict.action;
-    this.emit(intent, "decided",
-      `Decision 2 (${verdict.source}) chose ${action} · intent ${(verdict.intentNow * 100).toFixed(0)}% · safe ${(verdict.safeToProceed * 100).toFixed(0)}% · urgency ${verdict.urgency}`);
+    const plannedLabel = byId.get(action)?.tool.replaceAll("_", " ")
+      ?? action.replace(/^internal_/, "").replaceAll("_", " ");
+    this.emit(intent, "decided", `Planned: ${plannedLabel}.`);
 
     // Decision 2 unavailable: queue, never guess-execute. Demo is the
     // labelled exception (local matcher, safe only) handled by caller
@@ -143,54 +144,54 @@ export class Dispatcher {
     if (verdict.source !== "gemini-decision-2" && intent.source !== "demo") {
       this.queued.push(intent);
       this.emit(intent, "queued",
-        "Decision 2 unavailable — intent queued, nothing executed. Add/check your free key, then say it again.",
-        "I heard you, but my decision brain is offline, so I queued that and did not run anything.");
+        "Needs your AI key to decide safely — nothing ran yet.",
+        "I heard you, but I need your AI key to decide safely, so I did not run anything yet.");
       return { queued: true };
     }
     if (action === "do_nothing" || action === "wait") {
-      this.emit(intent, "waiting", `Decision 2: ${action} — no tool run.`,
+      this.emit(intent, "waiting", action === "wait" ? "Waiting for more details." : "No action needed.",
         action === "wait" ? "Tell me a little more and I will do it." : undefined);
       return { waiting: true };
     }
     if (action === "ask_confirm") {
-      this.emit(intent, "needs_confirm", "Decision 2: ask confirm before acting.",
+      this.emit(intent, "needs_confirm", "Waiting for your yes before acting.",
         `Just to be safe: ${intent.text} — should I go ahead?`);
       return { needs_confirmation: true };
     }
     if (action.startsWith("internal_")) {
-      this.emit(intent, "tool_started", `Executor: ${action}`);
+      this.emit(intent, "tool_started", `Working on: ${plannedLabel}`);
       const result = await this.deps.executeInternal(action, intent);
       if (gen !== this.generation) return { cancelled: true };
       const msg = String(result.result ?? result.error ?? "Done.");
-      this.emit(intent, result.error ? "blocked" : "done", `${action}: ${msg}`, msg);
+      this.emit(intent, result.error ? "blocked" : "done", `${plannedLabel}: ${msg}`, msg);
       return result;
     }
     const candidate = byId.get(action);
     if (!candidate) {
-      this.emit(intent, "blocked", `Decision 2 chose unknown candidate ${action} — nothing ran.`,
-        "I could not match that to a connector yet. Pair a pod below and try again.");
+      this.emit(intent, "blocked", "No matching connector found — nothing ran.",
+        "I could not match that to a connector yet. Connect one in Settings and try again.");
       return { error: "no candidate" };
     }
     const execute = async (): Promise<Record<string, unknown>> => {
       this.emit(intent, "tool_started",
-        `Executor calling MCP ${candidate.serverName} · ${candidate.tool}`,
+        `Running ${candidate.tool.replaceAll("_", " ")} on ${candidate.serverName}`,
         `Working on it — ${candidate.tool.replaceAll("_", " ")}.`);
       const result = await this.deps.executeTool(
         candidate, intent.args ?? {}, intent.text);
       if (gen !== this.generation) {
-        this.emit(intent, "cancelled", "Tool finished after cancel — result ignored.");
+        this.emit(intent, "cancelled", "Action was stopped before finishing.");
         return { cancelled: true };
       }
       if (result.needs_confirmation) {
         this.emit(intent, "needs_confirm",
-          `Confirm needed: ${candidate.serverName} ${candidate.tool}`,
+          `Waiting for your yes: ${candidate.tool.replaceAll("_", " ")} on ${candidate.serverName}`,
           String(result.message ?? "Should I go ahead?"));
       } else if (result.error) {
-        this.emit(intent, "blocked", `${candidate.tool}: ${String(result.error)}`,
+        this.emit(intent, "blocked", `${candidate.tool.replaceAll("_", " ")}: ${String(result.error)}`,
           String(result.error));
       } else {
         this.emit(intent, "done",
-          `${candidate.serverName} · ${candidate.tool}: ${String(result.result ?? "Done.").slice(0, 300)}`,
+          `${candidate.serverName} · ${candidate.tool.replaceAll("_", " ")}: ${String(result.result ?? "Done.").slice(0, 300)}`,
           "Done.");
       }
       return result;

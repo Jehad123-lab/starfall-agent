@@ -206,18 +206,18 @@ export class LiveSession {
       this.ws = ws;
       const timer = window.setTimeout(() => {
         try { ws.close(); } catch { /* already closed */ }
-        reject(new Error("Live setup timed out"));
+        reject(new Error("Voice chat took too long to connect"));
       }, 10_000);
       ws.onopen = () => ws.send(this.setupMessage(opts));
       ws.onerror = () => {
-        if (!this.setupDone) { window.clearTimeout(timer); reject(new Error("Live socket error")); }
+        if (!this.setupDone) { window.clearTimeout(timer); reject(new Error("Voice chat connection error")); }
       };
       ws.onclose = (event) => {
         if (!this.setupDone) {
           window.clearTimeout(timer);
-          reject(new Error(`Live closed before setup (${event.code})`));
+          reject(new Error(`Voice chat closed while connecting (${event.code})`));
         } else if (!this.closed) {
-          this.callbacks.onClose(`Live session ended (${event.code}). Tap talk to reconnect.`);
+          this.callbacks.onClose(`Voice chat ended (${event.code}). Tap the mic to reconnect.`);
         }
       };
       ws.onmessage = (event) => {
@@ -232,7 +232,7 @@ export class LiveSession {
   async connect(apiKey: string, opts: LiveOptions): Promise<void> {
     this.closed = false;
     this.setupDone = false;
-    this.callbacks.onStatus("Connecting to Gemini Live…");
+    this.callbacks.onStatus("Connecting voice chat…");
     const token = await mintEphemeralToken(apiKey);
     if (token) {
       try {
@@ -244,7 +244,7 @@ export class LiveSession {
         return;
       } catch {
         this.setupDone = false;
-        this.callbacks.onStatus("Ephemeral token route failed — trying your key directly…");
+        this.callbacks.onStatus("Still connecting voice chat…");
       }
     }
     this.authRoute = "your key (direct)";
@@ -311,7 +311,7 @@ export class LiveSession {
     }
     const cancelled = msg.toolCallCancellation as { ids?: string[] } | undefined;
     if (cancelled?.ids?.length) this.callbacks.onToolCallCancelled(cancelled.ids);
-    if (msg.goAway) this.callbacks.onStatus("Live session is ending soon — tap talk again to reconnect fresh.");
+    if (msg.goAway) this.callbacks.onStatus("Voice chat is ending soon. Tap the mic to reconnect.");
   }
 
   private send(payload: unknown): void {
