@@ -16,6 +16,12 @@ import { loadSecret, saveSecret, removeSecret } from "./byok";
 import { winsOver } from "./auto-sync";
 import type { McpServerConfig, McpToolInfo } from "./mcp";
 import { mergeThreadMessages, sanitizeThread, type ThreadMessage } from "./thread";
+import {
+  applyCandidate, buildEvidencePack, buildWorkingMemory, consolidationPlan,
+  detectTemporalIntent, extractFactV2, isCurrent, isForgetRequestV2,
+  planManualEdit, rankedRecall, reconcileImport, undoSupersession,
+  verifyCitations, type EvidencePack, type KhataRecord,
+} from "./memory-engine";
 
 export type MemoryKind =
   | "profile" | "preference" | "routine" | "person" | "place" | "episode" | "correction";
@@ -43,6 +49,20 @@ export interface MemoryRecord {
   deviceId?: string;
   /** Run in 24/7 cloud even when phone/PWA closed. */
   cloud?: boolean;
+  // Khata ledger fields (all optional, backward compatible with old
+  // records, merge, export and cloud sync — see memory-engine.ts).
+  validFrom?: number;
+  validTo?: number;
+  supersedes?: string;
+  supersededBy?: string;
+  importance?: number;
+  lastUsedAt?: number;
+  learnedAt?: number;
+  trust?: "user-explicit" | "user-stated" | "inferred" | "tool" | "import" | "manual";
+  confirmed?: boolean;
+  tainted?: boolean;
+  quarantined?: boolean;
+  expiresAt?: number;
 }
 
 export interface MemorySettings {
@@ -232,9 +252,18 @@ export async function saveMemorySettings(settings: MemorySettings): Promise<Memo
 
 export interface AddResult { state: MemoryState; record: MemoryRecord | null; reason?: string }
 
+export interface AddMemoryOpts {
+  trust?: MemoryRecord["trust"];
+  confirmed?: boolean;
+  tainted?: boolean;
+  /** Explicit quarantine override; see memory-engine write gate. */
+  quarantine?: boolean;
+}
+
 export async function addMemory(
   kind: MemoryKind, text: string,
   source: MemoryRecord["source"] = "you said", confidence = 0.9,
+  opts: AddMemoryOpts = {},
 ): Promise<AddResult> {
   const state = await loadMemory();
   const clean = cleanMemoryText(text);
@@ -242,29 +271,76 @@ export async function addMemory(
   if (looksSecret(clean)) {
     return { state, record: null, reason: "That looks like a secret, so I will not save it. Secrets never go in memory." };
   }
-  const dupe = state.records.find(
-    (r) => !r.deleted && r.kind === kind && r.text.toLowerCase() === clean.toLowerCase(),
-  );
-  if (dupe) return { state, record: dupe, reason: "I already remember that." };
-  const record: MemoryRecord = {
+  const now = Date.now();
+  // Provenance is stamped here, in code, from the call path — never taken
+  // from model/tool text. Synced records come from a memory server the
+  // person paired themselves: stamped tool/tainted/unconfirmed (lower
+  // recall weight, surfaced in consolidation) but not quarantined, while
+  // generic tool-derived writes and procedural rules are quarantined.
+  const trust = opts.trust ?? (source === "you said" ? "user-stated"
+    : source === "imported" ? "import"
+    : source === "synced" ? "tool" : "inferred");
+  const retractMatch = clean.match(/^No longer lives in\s+(.+)$/i)
+    ?? clean.match(/^Not allergic to\s+(.+)$/i);
+  const candidate: MemoryRecord & { retract?: { slot: string; value: string }; quarantine?: boolean } = {
     id: newId(), kind, text: clean,
-    createdAt: Date.now(), updatedAt: Date.now(), source,
+    createdAt: now, updatedAt: now, source,
     confidence: Math.min(1, Math.max(0, confidence)),
     deviceId: deviceId(),
+    trust,
+    confirmed: opts.confirmed ?? (trust === "user-stated" || trust === "user-explicit"),
+    tainted: opts.tainted ?? trust === "tool",
+    quarantine: opts.quarantine ?? (source === "synced" ? false : undefined),
+    ...(retractMatch
+      ? { retract: clean.toLowerCase().startsWith("not allergic")
+          ? { slot: `allergy:${retractMatch[1].trim().toLowerCase().replace(/s$/, "")}`,
+              value: `allergic to ${retractMatch[1].trim().toLowerCase()}` }
+          : { slot: "lives-in", value: retractMatch[1].trim().toLowerCase() } }
+      : {}),
   };
-  const next = { ...state, records: [record, ...state.records].slice(0, MAX_RECORDS) };
+  // Khata reconciliation: ADD / UPDATE / SUPERSEDE / NOOP / QUARANTINE.
+  // A corrected fact closes the old line instead of coexisting with it.
+  const applied = applyCandidate(state.records as KhataRecord[], candidate as KhataRecord, now);
+  if (applied.action === "noop") {
+    return { state, record: applied.record as MemoryRecord | null, reason: "I already remember that." };
+  }
+  const records = (applied.records as (MemoryRecord & { retract?: unknown; quarantine?: unknown })[])
+    .map(({ retract: _retract, quarantine: _q, ...r }) => r as MemoryRecord)
+    .slice(0, MAX_RECORDS);
+  const next = { ...state, records };
   await persist(next);
-  return { state: next, record };
+  const record = applied.record
+    ? records.find((r) => r.id === applied.record!.id) ?? null
+    : null;
+  return {
+    state: next, record,
+    reason: applied.action === "quarantine"
+      ? "Held for your review — unconfirmed memories do not get used until you confirm them."
+      : applied.action === "supersede"
+        ? "Updated — the old version is kept in history, not used."
+        : applied.action === "update" ? "Refreshed what I already remembered." : undefined,
+  };
 }
 
 export async function updateMemory(id: string, text: string): Promise<MemoryState> {
   const state = await loadMemory();
   const clean = cleanMemoryText(text);
   if (!clean || looksSecret(clean)) return state;
+  // Manual edit = correction by the person: stamp manual/confirmed and
+  // close any other current line it now contradicts.
+  const records = planManualEdit(state.records as KhataRecord[], id, clean)
+    .map((r) => r.id === id ? { ...r, deviceId: deviceId() } : r) as MemoryRecord[];
+  const next = { ...state, records };
+  await persist(next);
+  return next;
+}
+
+/** Undo a supersession (restore the closed line, close its replacement). */
+export async function undoMemorySupersession(id: string): Promise<MemoryState> {
+  const state = await loadMemory();
   const next = {
     ...state,
-    records: state.records.map((r) =>
-      r.id === id ? { ...r, text: clean, updatedAt: Date.now(), deviceId: deviceId() } : r),
+    records: undoSupersession(state.records as KhataRecord[], id) as MemoryRecord[],
   };
   await persist(next);
   return next;
@@ -306,40 +382,42 @@ export function mergeRecords(local: MemoryRecord[], remote: MemoryRecord[]): Mem
     .slice(0, MAX_RECORDS);
 }
 
-/** Keyword recall — local, instant, no model call needed. */
+/** Ranked recall (Khata BM25 + recency/confidence/kind/trust).
+ *  Current facts only, unless the question is about the past. */
 export function recallMemories(all: MemoryRecord[], query: string, limit = 6): MemoryRecord[] {
-  const records = visibleRecords(all);
-  const words = query.toLowerCase().split(/[^a-z0-9\u0980-\u09FF]+/).filter((w) => w.length > 2);
-  if (!words.length) return records.slice(0, limit);
-  const scored = records.map((r) => {
-    const hay = `${r.kind} ${r.text}`.toLowerCase();
-    let score = words.filter((w) => hay.includes(w)).length;
-    if (r.kind === "profile" || r.kind === "preference") score += 0.25;
-    return { r, score };
-  }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
-  return scored.slice(0, limit).map((x) => x.r);
+  return rankedRecall(all as KhataRecord[], query, {
+    limit, includeSuperseded: detectTemporalIntent(query),
+  }).map((h) => h.record as MemoryRecord);
+}
+
+/** Records that are the current truth (not deleted/superseded/quarantined). */
+export const currentRecords = (records: MemoryRecord[]): MemoryRecord[] =>
+  records.filter((r) => isCurrent(r as KhataRecord));
+
+/** Evidence pack for one question: answer / clarify / abstain, cited. */
+export function recallEvidence(all: MemoryRecord[], query: string): EvidencePack {
+  return buildEvidencePack(all as KhataRecord[], query, { budgetChars: SUMMARY_CHAR_CAP });
+}
+
+/** Strip model-cited [mem:] ids that retrieval never returned. */
+export function verifyMemoryCitations(text: string, allowedIds: Iterable<string>) {
+  return verifyCitations(text, allowedIds);
+}
+
+/** Sleep-consolidation diff proposals (never auto-applied). */
+export function memoryConsolidationPlan(all: MemoryRecord[]) {
+  return consolidationPlan(all as KhataRecord[], { isSecret: looksSecret });
 }
 
 /**
- * Compact summary for the Live system instruction — never a raw dump.
- * Profile/preferences first, then routines/people/places, recent episodes
- * last, hard-capped so the voice loop stays lite.
+ * Working memory for Live / dispatcher: a small cited set under budget,
+ * query-focused when an intent is known, framed as data (not
+ * instructions), omitted count stated outright — never a raw dump.
  */
-export function memorySummary(all: MemoryRecord[]): string {
-  const records = visibleRecords(all);
-  if (!records.length) return "";
-  const order: MemoryKind[] = ["profile", "preference", "routine", "person", "place", "correction", "episode"];
-  const lines: string[] = [];
-  let used = 0;
-  for (const kind of order) {
-    for (const r of records.filter((x) => x.kind === kind)) {
-      const line = `- (${kind}) ${r.text}`;
-      if (used + line.length > SUMMARY_CHAR_CAP) break;
-      lines.push(line);
-      used += line.length + 1;
-    }
-  }
-  return lines.join("\n");
+export function memorySummary(all: MemoryRecord[], query?: string): string {
+  return buildWorkingMemory(all as KhataRecord[], {
+    query, budgetChars: SUMMARY_CHAR_CAP,
+  });
 }
 
 /** Portable export — one JSON file the user owns. */
@@ -365,62 +443,50 @@ export async function importMemory(json: string): Promise<{ state: MemoryState; 
     throw new Error("That file does not look like a Starfall memory export.");
   }
   const state = await loadMemory();
-  const seen = new Set(visibleRecords(state.records).map((r) => `${r.kind}:${r.text.toLowerCase()}`));
-  let added = 0;
-  let skipped = 0;
+  const now = Date.now();
   const incoming: MemoryRecord[] = [];
+  let skipped = 0;
   for (const raw of parsed.records.slice(0, MAX_RECORDS)) {
     if (!isRecord(raw)) { skipped++; continue; }
     const text = cleanMemoryText(raw.text);
-    const key = `${raw.kind}:${text.toLowerCase()}`;
-    if (!text || looksSecret(text) || seen.has(key)) { skipped++; continue; }
-    seen.add(key);
+    if (!text || looksSecret(text)) { skipped++; continue; }
     incoming.push({
       ...raw, text, id: newId(), source: "imported",
-      createdAt: typeof raw.createdAt === "number" ? raw.createdAt : Date.now(),
-      updatedAt: Date.now(),
+      createdAt: typeof raw.createdAt === "number" ? raw.createdAt : now,
+      updatedAt: now,
       confidence: typeof raw.confidence === "number" ? raw.confidence : 0.8,
     });
-    added++;
   }
+  // Import reconciles like a live write: duplicates skipped, contradictions
+  // supersede instead of coexisting, provenance stamped import/unconfirmed.
+  const reconciled = reconcileImport(
+    state.records as KhataRecord[], incoming as KhataRecord[], now, { isSecret: looksSecret },
+  );
   const incomingSchedules = (parsed.schedules ?? []).filter(isSchedule)
     .map((s) => ({ ...s, cloud: s.cloud !== false }));
   const next = {
     ...state,
-    records: [...incoming, ...state.records].slice(0, MAX_RECORDS),
+    records: (reconciled.records as MemoryRecord[]).slice(0, MAX_RECORDS),
     schedules: mergeSchedules(state.schedules, incomingSchedules),
   };
   await persist(next);
-  return { state: next, added, skipped };
+  return { state: next, added: reconciled.added + reconciled.quarantined, skipped: skipped + reconciled.skipped };
 }
 
 /**
- * Clear durable statements worth auto-saving. Deliberately narrow:
- * explicit "remember…", name/language/voice preferences, routines.
- * Everything else needs the person (or Live, with their approval) to ask.
+ * Clear durable statements worth auto-saving (Khata extraction v2:
+ * corrections, retractions, negation/allergy/dislike, Bangla + roman
+ * Bangla, person/episode hints; questions, hypotheticals and third-party
+ * attribution refused). Deliberately narrow — secrets refused.
  */
 export function extractDurableFact(transcript: string): { kind: MemoryKind; text: string } | null {
-  const t = transcript.trim().replace(/[.!?]+$/, "");
-  if (!t || looksSecret(t)) return null;
-  const remember = t.match(/\bremember(?: that| this)?[:,]?\s+(.+)$/i);
-  if (remember?.[1] && remember[1].length > 3) {
-    return { kind: "preference", text: cleanMemoryText(remember[1]) };
-  }
-  const name = t.match(/\bmy name is\s+([A-Za-z][A-Za-z' -]{1,40})$/i);
-  if (name) return { kind: "profile", text: `Name: ${cleanMemoryText(name[1])}` };
-  const callMe = t.match(/\bcall me\s+([A-Za-z][A-Za-z' -]{1,40})$/i);
-  if (callMe) return { kind: "profile", text: `Call them: ${cleanMemoryText(callMe[1])}` };
-  const prefer = t.match(/\bi (?:prefer|like|love)\s+(.{3,120})$/i);
-  if (prefer) return { kind: "preference", text: `Prefers ${cleanMemoryText(prefer[1])}` };
-  const routine = t.match(/\bevery (morning|evening|night|day)\b(.{3,120})$/i);
-  if (routine) return { kind: "routine", text: cleanMemoryText(t) };
-  const liveIn = t.match(/\bi live in\s+(.{2,80})$/i);
-  if (liveIn) return { kind: "place", text: `Lives in ${cleanMemoryText(liveIn[1])}` };
-  return null;
+  const fact = extractFactV2(transcript, { isSecret: looksSecret });
+  return fact ? { kind: fact.kind, text: cleanMemoryText(fact.text) } : null;
 }
 
+/** Negation-guarded: "don't forget that X" remembers X, never deletes. */
 export function isForgetRequest(transcript: string): boolean {
-  return /\bforget (that|this|everything|all)\b/i.test(transcript);
+  return isForgetRequestV2(transcript);
 }
 
 /* ---- Optional sync through the user's own MCP memory server ---- */
