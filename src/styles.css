@@ -7,7 +7,12 @@
    (a11y) via getOutline1px/getBorder1px; control fills identify inputs/composer.
    Zero idle drop shadows (deliberate override per Shifat standing rule). */
 
-*, *::before, *::after { box-sizing: border-box; }
+*, *::before, *::after {
+  box-sizing: border-box;
+  /* No browser tap flash anywhere (Shifat 2026-12-21): press feedback
+     comes from Shade-DS state layers / glow only. */
+  -webkit-tap-highlight-color: transparent;
+}
 :root {
   /* Z ladder (only these): content 0 < rail-active 0/label 1 < composer 20
      < sticky headers 30 < scrim 40 < rail drawer 50. */
