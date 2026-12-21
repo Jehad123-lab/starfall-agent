@@ -1,6 +1,13 @@
 # Starfall architecture — module map (DX)
 
 Rule: small pure modules, one token source, App.tsx is composition only.
+
+**Quota isolation (2026-12-22):** hosting is the only shared thing.
+Every Vercel feature (Sandbox/computer/browser, Blob vault, cron,
+server functions) is owner-only per deployment (`api/_owner.ts`);
+each GitHub account connects their own Vercel by one-click deploying
+their own copy, where repo-owner detection makes them the owner.
+Nobody spends another account's Vercel quota.
 New code goes in the module that owns the concern — never grow App.tsx.
 
 ## Tokens (single source)

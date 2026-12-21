@@ -135,6 +135,41 @@ on Vercel per account — the browser is a thin voice/UI shell with a
 local cache. Guest mode is demo/local until sign-in. Private MCP
 addresses and tokens never appear in this repo.
 
+**Connect your own Vercel — hosting is the only shared thing:**
+every GitHub account that wants Vercel features (Sandbox computer +
+browser, Blob memory/vault, cron/24/7, server functions) connects
+their **own** Vercel account by deploying their own free copy below;
+the hosted instance only hosts the PWA shell. This includes the
+hosted owner, whose cloud runs on his own Vercel project. a deployment runs on one
+person's Vercel project, so its Sandbox CPU, Blob storage, function
+time and cron would all spend that owner's free quota. Per-account
+budgets would still spend it, so Starfall does the honest thing:
+**server cloud on a deployment is owner-only** (cloud computer,
+browser, memory, chat sync, connectors, Upsy, Decision, 24/7 cron).
+The hosted instance therefore serves its owner; everyone else gets
+the quiet PWA locally and can **deploy their own free copy** to their
+own Vercel project — one tap, no Vercel token ever given to Starfall,
+no secret paste to us:
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fshifatmasud%2Fstarfall-agent&project-name=starfall-agent&repository-name=starfall-agent&env=GITHUB_CLIENT_ID,GITHUB_CLIENT_SECRET&envDescription=GitHub%20OAuth%20app%20id%2Fsecret%3A%20create%20one%20at%20github.com%2Fsettings%2Fdevelopers%20with%20callback%20https%3A%2F%2FYOUR-DEPLOYMENT.vercel.app%2Fapi%2Fauth%2Fcallback)
+
+The deploy clones this repo into your GitHub and creates the project
+in **your** Vercel account, so quota isolation is physical, not a
+promise: your Sandbox/Blob/cron usage counts against your project,
+never the hosted owner's. Owner is detected automatically from the
+repo owner (`VERCEL_GIT_REPO_OWNER`); override with
+`STARFALL_OWNER_GITHUB_LOGIN` or the stronger
+`STARFALL_OWNER_GITHUB_ID` if you deploy without Git. Remaining
+one-time steps on your copy: create a private Blob store in your
+project's Storage tab (injects its token), and a GitHub OAuth app
+whose callback is `https://YOUR-DEPLOYMENT.vercel.app/api/auth/callback`
+(id/secret go in the deploy form above; no invented secret needed —
+the server secret derives from your project's own Blob token unless
+you set `AUTH_SECRET` yourself). No Vercel account yet? The hosted PWA still
+works locally on your device with your own Gemini key and your own
+pods/connectors where they allow direct browser access — it just
+never spends the hosted owner's cloud quota.
+
 **Vercel features used (ROI only):** Fluid Compute for the I/O-heavy
 server functions, private Blob for the per-account vault, Vercel Cron
 as the daily backup trigger (GitHub Actions calls the same executor
@@ -211,7 +246,7 @@ fields → say it / tap example (1); sign in + sync code + opt-ins
 
 ## Memory — cloud persistent portable (Vercel), ON by default
 
-**Persistent memory is on by default for every GitHub account.**
+**Persistent memory is on by default for the deployment owner.**
 Signing in auto-provisions your account vault in Vercel Blob — no
 sync-code step, no opt-in wall. Opt-out toggles (Memory / Cloud
 memory) and delete-account-data live in the Memory card. Local/demo
@@ -248,7 +283,7 @@ Say "every weekday 9am open WhatsApp", "tomorrow 7pm remind me to
 call home", or set event schedules that poll a paired read tool
 (new mail, notifications, calendar).
 
-- **24/7 scheduling is ON by default for every GitHub account** —
+- **24/7 scheduling is ON by default for the deployment owner** —
   auto-provisioned at login, every schedule is cloud by default, and
   the Vercel executor runs due time/date + event schedules every
   ~5 minutes (GitHub Actions OIDC cron + Vercel daily backup) even
@@ -269,8 +304,8 @@ call home", or set event schedules that poll a paired read tool
 ## GitHub OAuth + Starfall Agent as MCP host
 
 Sign in with GitHub (`read:user` only, state + PKCE, httpOnly signed
-session, access token discarded after profile read) and persistent
-memory + 24/7 scheduling turn on by default for your account —
+session, access token discarded after profile read) and, on your own
+deployment, persistent memory + 24/7 scheduling turn on by default —
 auto-provisioned per-account vault + executor profile in Vercel Blob,
 isolated by GitHub account id, no sync code required. Toggles are
 opt-out; export and delete-account-data are in the Memory card.
@@ -311,8 +346,8 @@ host, both ways.
 3. Pair DroidPod (its HTTPS MCP address + token), tap **Talk to
    Starfall**, say one safe thing: "What can you do?" then one real
    phone action. Watch the activity feed latency trail.
-4. Sign in with GitHub — persistent memory + 24/7 scheduling are
-   already on by default. Set a test reminder, allow notifications
+4. On your own deployment, sign in with GitHub — persistent memory
+   + 24/7 scheduling are already on by default. Set a test reminder, allow notifications
    if you want push. Optional: generate a sync code for the extra
    end-to-end encrypted copy.
 
