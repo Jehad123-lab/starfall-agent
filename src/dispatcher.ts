@@ -11,9 +11,9 @@
 // (no key / API failure), intent is queued and said plainly — risky
 // tools never run on a fallback guess. Demo mode is the one labelled
 // exception: local matcher, safe tools only, clearly announced.
-import { decide, type DecideResponse } from "./gemini";
-import type { ToolCandidate } from "./gemini";
-import { APP_TOOL_DESCRIPTIONS } from "./app-tools";
+import { decide, type DecideResponse } from "./gemini.ts";
+import type { ToolCandidate } from "./gemini.ts";
+import { APP_TOOL_DESCRIPTIONS } from "./app-tools.ts";
 
 export interface DispatchIntent {
   /** Person's words / action text. */
@@ -41,7 +41,9 @@ export interface DispatchEvent {
 }
 
 export interface DispatchDeps {
-  apiKey: () => string | undefined;
+  /** May be async: a saved key still loading from the vault must be
+   *  awaited, never read as "no key" (that made Live ask for the key). */
+  apiKey: () => string | undefined | Promise<string | undefined>;
   candidates: () => DispatchCandidate[];
   contextText: () => string;
   executeTool: (c: DispatchCandidate, args: Record<string, unknown>, why: string) =>
@@ -56,12 +58,34 @@ export interface DispatchDeps {
 // control, so the LLM operates Starfall itself on demand (src/app-tools.ts).
 const INTERNAL: Record<string, string> = APP_TOOL_DESCRIPTIONS;
 
+const CORE_INTERNAL = [
+  "internal_confirm", "internal_cancel", "ask_confirm", "wait", "do_nothing",
+];
+
+/** Rank candidates by relevance so Decision 2 gets a lean shortlist.
+ *  Sending every Upsy tool (96, ~29k chars of descriptions) plus all
+ *  internal controls made each decision heavy and brittle on a phone. */
+function rankByWords<T extends { text: string }>(items: T[], intent: string, suggested?: string): T[] {
+  const words = new Set(intent.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2));
+  return items
+    .map((item, i) => {
+      const hay = item.text.toLowerCase();
+      let score = 0;
+      for (const w of words) if (hay.includes(w)) score += 1;
+      if (suggested && hay.includes(suggested.toLowerCase())) score += 100;
+      return { item, i, score };
+    })
+    .sort((a, b) => b.score - a.score || a.i - b.i)
+    .map((x) => x.item);
+}
+
 export class Dispatcher {
   private generation = 0;
   private writeChains = new Map<string, Promise<unknown>>();
   private queued: DispatchIntent[] = [];
+  private deps: DispatchDeps;
 
-  constructor(private deps: DispatchDeps) {}
+  constructor(deps: DispatchDeps) { this.deps = deps; }
 
   get queuedCount(): number { return this.queued.length; }
 
@@ -90,25 +114,43 @@ export class Dispatcher {
     });
   }
 
-  async run(intent: DispatchIntent): Promise<Record<string, unknown>> {
-    const gen = this.generation;
-    this.emit(intent, "heard", `Heard: “${intent.text}”`);
-    const tools = this.deps.candidates().slice(0, 200);
-    const descriptions: Record<string, string> = { ...INTERNAL };
+  /** One Decision 2 attempt over a ranked shortlist (cap = total candidates). */
+  private async decideOnce(
+    intent: DispatchIntent,
+    apiKey: string | undefined,
+    cap: number,
+  ): Promise<{ verdict: DecideResponse; byId: Map<string, DispatchCandidate> }> {
+    const allTools = this.deps.candidates();
+    const rankedTools = rankByWords(
+      allTools.map((c) => ({ c, text: `${c.serverName} ${c.tool} ${c.description}` })),
+      intent.text, intent.suggestedTool,
+    ).map((x) => x.c);
+    const rankedInternal = rankByWords(
+      Object.entries(INTERNAL)
+        .filter(([id]) => !CORE_INTERNAL.includes(id))
+        .map(([id, desc]) => ({ id, desc, text: `${id} ${desc}` })),
+      intent.text, intent.suggestedTool,
+    );
+    const toolBudget = Math.max(8, cap - CORE_INTERNAL.length - 20);
+    const tools = rankedTools.slice(0, toolBudget);
+    const descriptions: Record<string, string> = {};
+    for (const id of CORE_INTERNAL) descriptions[id] = INTERNAL[id];
+    for (const { id, desc } of rankedInternal.slice(0, cap - CORE_INTERNAL.length - tools.length)) {
+      descriptions[id] = desc;
+    }
     const byId = new Map<string, DispatchCandidate>();
     tools.forEach((c, i) => {
       const id = `tool_${i}`;
       byId.set(id, c);
       descriptions[id] =
-        `[${c.serverName}] ${c.tool.replaceAll("_", " ")} — ${c.description || c.tool}` +
+        `[${c.serverName}] ${c.tool} — ${(c.description || c.tool).slice(0, 180)}` +
         (c.destructive ? " (destructive: send/delete, needs confirm)" : "");
     });
-    const candidateIds = Object.keys(descriptions);
-    const catalog = tools.map((c) => `${c.serverName}/${c.tool}${c.destructive ? " (destructive)" : ""}`).join(", ");
-    const verdict: DecideResponse = await decide({
-      candidates: candidateIds,
+    const catalog = tools.map((c) => `${c.serverName}/${c.tool}`).join(", ");
+    const verdict = await decide({
+      candidates: Object.keys(descriptions),
       candidateDescriptions: descriptions,
-      contextText: `${this.deps.contextText()}\nAvailable MCP tools: ${catalog || "none paired"}.` +
+      contextText: `${this.deps.contextText()}\nShortlisted MCP tools (${tools.length} of ${allTools.length}): ${catalog || "none paired"}.` +
         (intent.suggestedTool ? `\nLive suggested tool: ${intent.suggestedTool} (suggestion only, you decide).` : ""),
       state: {
         gazeTarget: null, gazePoint: { x: 0.5, y: 0.5 }, dwellMs: 0, blink: "none",
@@ -117,8 +159,23 @@ export class Dispatcher {
         screen: { openApp: "starfall-dispatcher", scrollMode: false, recentActions: [] },
         trigger: `dispatch_${intent.source}`,
       },
-    }, this.deps.apiKey());
+    }, apiKey);
     this.deps.onCycles();
+    return { verdict, byId };
+  }
+
+  async run(intent: DispatchIntent): Promise<Record<string, unknown>> {
+    const gen = this.generation;
+    this.emit(intent, "heard", `Heard: “${intent.text}”`);
+    const apiKey = await this.deps.apiKey();
+    let { verdict, byId } = await this.decideOnce(intent, apiKey, 64);
+    // A key exists but the Decisions call failed: retry once with a much
+    // smaller shortlist before giving up. Never blame the key.
+    if (verdict.source !== "gemini-decision-2" && verdict.failure?.kind === "api" && intent.source !== "demo") {
+      this.emit(intent, "waiting",
+        `Decision 2 call failed (${verdict.failure.message}); retrying with a smaller shortlist.`);
+      ({ verdict, byId } = await this.decideOnce(intent, apiKey, 24));
+    }
     if (gen !== this.generation) {
       this.emit(intent, "cancelled", "Action was stopped before finishing.");
       return { cancelled: true };
@@ -126,18 +183,24 @@ export class Dispatcher {
     const action = verdict.action;
     const plannedLabel = byId.get(action)?.tool.replaceAll("_", " ")
       ?? action.replace(/^internal_/, "").replaceAll("_", " ");
-    this.emit(intent, "decided", `Planned: ${plannedLabel}.`);
 
-    // Decision 2 unavailable: queue, never guess-execute. Demo is the
-    // labelled exception (local matcher, safe only) handled by caller
-    // marking source "demo".
+    // Decision 2 unavailable: never guess-execute. Demo is the labelled
+    // exception (local matcher, safe only). Only a genuinely missing key
+    // may ask for one; an API failure is said plainly as a brain problem.
     if (verdict.source !== "gemini-decision-2" && intent.source !== "demo") {
-      this.queued.push(intent);
-      this.emit(intent, "queued",
-        "Needs your AI key to decide safely — nothing ran yet.",
-        "I heard you, but I need your AI key to decide safely, so I did not run anything yet.");
-      return { queued: true };
+      if (verdict.failure?.kind === "no-key") {
+        this.queued.push(intent);
+        this.emit(intent, "queued",
+          "Needs your AI key to decide safely — nothing ran yet.",
+          "I heard you, but I need your AI key to decide safely, so I did not run anything yet.");
+        return { queued: true };
+      }
+      this.emit(intent, "blocked",
+        `Decision 2 failed (${verdict.failure?.message ?? "unknown"}) — nothing ran. Your AI key is saved; this is not a key problem.`,
+        "I heard you, but my decision brain hit a problem, so nothing ran yet. Please say it once more.");
+      return { error: "decision-2-failed" };
     }
+    this.emit(intent, "decided", `Planned: ${plannedLabel}.`);
     if (action === "do_nothing" || action === "wait") {
       this.emit(intent, "waiting", action === "wait" ? "Waiting for more details." : "No action needed.",
         action === "wait" ? "Tell me a little more and I will do it." : undefined);

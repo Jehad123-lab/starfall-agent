@@ -1,0 +1,122 @@
+// Mock-only parallel dispatch tests: Live 1 proposes, Decision 2 decides,
+// executor runs the Upsy phone tool — voice lane never waits. No network:
+// global fetch is mocked to act as the Decisions API.
+import assert from "node:assert/strict";
+import { Dispatcher } from "../src/dispatcher.ts";
+
+const realFetch = globalThis.fetch;
+let fetchCalls = [];
+let fetchImpl = null;
+globalThis.fetch = async (url, init) => {
+  fetchCalls.push({ url: String(url), body: JSON.parse(init.body) });
+  return fetchImpl(url, init);
+};
+
+const okDecision = (choice) => async () => ({
+  ok: true,
+  status: 200,
+  json: async () => ({
+    answers: {
+      intended_action: { type: "choice", choice, confidence: 0.95, probabilities: { [choice]: 0.95 } },
+      intending_to_interact: { type: "noul", noul: 0.98, confidence: 0.98 },
+      safe_to_proceed: { type: "noul", noul: 0.9, confidence: 0.9 },
+      intent_strength: { type: "score", score: 2.8, confidence: 0.9 },
+    },
+  }),
+});
+
+// 96 mock Upsy tools, like the real connector, incl. phone control tools.
+const upsyTools = Array.from({ length: 96 }, (_, i) => ({
+  serverId: "upsy-mcp",
+  serverName: "Upsy",
+  tool: i === 0 ? "phone_tap" : i === 1 ? "phone_screenshot" : `upsy_tool_${i}`,
+  description: i === 0
+    ? "Tap on the person's Android phone screen at coordinates"
+    : `Upsy connected-app action number ${i} with a fairly long description of what it does and when to use it`,
+  inputSchema: { type: "object" },
+  destructive: false,
+}));
+
+function makeDispatcher(events, executed, apiKey = "mock-key") {
+  if (apiKey === null) apiKey = undefined;
+  return new Dispatcher({
+    apiKey: () => apiKey,
+    candidates: () => upsyTools,
+    contextText: () => "Memory summary: none. Starfall app state: aiKey=ready.",
+    executeTool: async (c, args) => { executed.push({ tool: c.tool, args }); return { result: "tapped" }; },
+    executeInternal: async () => ({ result: "internal done" }),
+    onEvent: (e) => events.push(e),
+    onCycles: () => {},
+  });
+}
+
+// 1) Parallel success: dispatch returns instantly, phone tool executes.
+{
+  fetchCalls = [];
+  const phoneId = null; // resolved below from request criteria order
+  fetchImpl = async (url, init) => {
+    const body = JSON.parse(init.body);
+    const criteria = body.questions.intended_action.criteria;
+    const id = Object.keys(criteria).find((k) => criteria[k].includes("phone_tap"));
+    assert.ok(id, "phone_tap must be a Decision 2 candidate");
+    return okDecision(id)(url, init);
+  };
+  const events = []; const executed = [];
+  const d = makeDispatcher(events, executed);
+  const t0 = Date.now();
+  d.dispatch({ text: "use Upsy to tap my phone", suggestedTool: "phone_tap", args: { x: 10, y: 20 }, source: "live", heardAt: Date.now() });
+  assert.ok(Date.now() - t0 < 50, "dispatch must not block the voice lane");
+  await new Promise((r) => setTimeout(r, 300));
+  assert.deepEqual(executed, [{ tool: "phone_tap", args: { x: 10, y: 20 } }]);
+  assert.ok(events.some((e) => e.stage === "done"));
+  // Candidate payload must stay lean: ranked shortlist, not all 96+60.
+  const criteria = fetchCalls[0].body.questions.intended_action.criteria;
+  assert.ok(Object.keys(criteria).length <= 64,
+    `candidate count ${Object.keys(criteria).length} must be a ranked shortlist <= 64`);
+}
+
+// 2) Decisions API error WITH a key present: never ask for the API key,
+//    and retry once with a smaller candidate set before giving up plainly.
+{
+  fetchCalls = [];
+  let n = 0;
+  fetchImpl = async (url, init) => {
+    n += 1;
+    if (n === 1) return { ok: false, status: 400, json: async () => ({ error: { message: "bad" } }) };
+    const body = JSON.parse(init.body);
+    const criteria = body.questions.intended_action.criteria;
+    const id = Object.keys(criteria).find((k) => criteria[k].includes("phone_tap"));
+    return okDecision(id)(url, init);
+  };
+  const events = []; const executed = [];
+  const d = makeDispatcher(events, executed);
+  const out = await d.run({ text: "use Upsy to tap my phone", suggestedTool: "phone_tap", args: {}, source: "live", heardAt: Date.now() });
+  assert.equal(n, 2, "one retry with smaller set");
+  assert.deepEqual(executed.map((x) => x.tool), ["phone_tap"]);
+  assert.ok(!events.some((e) => /need your AI key/i.test(e.speak ?? "")),
+    "must never ask for AI key when a key is present");
+}
+
+// 3) Decisions API hard failure with key: plain brain-failure message,
+//    still never an API-key ask.
+{
+  fetchImpl = async () => ({ ok: false, status: 403, json: async () => ({}) });
+  const events = []; const executed = [];
+  const d = makeDispatcher(events, executed);
+  await d.run({ text: "use Upsy to tap my phone", source: "live", heardAt: Date.now() });
+  assert.equal(executed.length, 0);
+  const spoken = events.map((e) => e.speak ?? "").join(" ");
+  assert.ok(!/need your AI key/i.test(spoken), `spoke key ask despite key: ${spoken}`);
+  assert.ok(/decision|brain/i.test(spoken), `plain failure expected: ${spoken}`);
+}
+
+// 4) No key at all: the one honest key ask.
+{
+  const events = []; const executed = [];
+  const d = makeDispatcher(events, executed, null);
+  await d.run({ text: "use Upsy to tap my phone", source: "live", heardAt: Date.now() });
+  assert.ok(events.some((e) => /AI key/i.test(e.speak ?? "")));
+}
+
+globalThis.fetch = realFetch;
+console.log("dispatch parallel mock tests passed (4)");

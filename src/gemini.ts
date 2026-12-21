@@ -2,8 +2,8 @@
 // One free key powers Gemini Live 1 (voice agent) and Decision 2
 // (fast safety gate). The key is only ever sent to
 // generativelanguage.googleapis.com and is never logged.
-import { decide, type DecideRequest, type DecideResponse } from "../server/decide";
-import { fetchWithTimeout } from "./connecting";
+import { decide, type DecideRequest, type DecideResponse } from "../server/decide.ts";
+import { fetchWithTimeout } from "./connecting.ts";
 
 export type { DecideRequest, DecideResponse };
 export { decide };

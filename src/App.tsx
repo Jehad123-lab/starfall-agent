@@ -43,7 +43,7 @@ import { X } from "@phosphor-icons/react/dist/csr/X";
 // progress events stream back for Live to speak. No pod code here. Eye/mouth tracking is deferred — voice alone
 // is sufficient. Without a key: clearly labelled demo (typed + browser
 // voice fallback + local tool matching).
-import { loadGeminiKey, saveGeminiKey, removeGeminiKey, maskKey, saveSecret, loadSecret, removeSecret } from "./byok";
+import { loadGeminiKey, hasGeminiKey, saveGeminiKey, removeGeminiKey, maskKey, saveSecret, loadSecret, removeSecret } from "./byok";
 import {
   startOAuth, discoverOAuth, completeOAuthIfReturning, UPSY_CONNECT_URL,
   refreshOAuthToken, clearOAuthTokens, oauthExpiresAt, shouldRefreshOAuth,
@@ -338,6 +338,31 @@ export default function App() {
   const [notifMsg, setNotifMsgState] = useState("");
 
   const keyRef = useRef<string | null>(null);
+  const keyLoadRef = useRef<Promise<string | null> | null>(null);
+  /** Await the saved key instead of reading a still-empty ref as "no key"
+   *  (slow vault on a weak phone made Live ask for the key every time).
+   *  Retries while a saved record exists but decrypt/load hiccups. */
+  const ensureKeyLoaded = useCallback(async (): Promise<string | null> => {
+    if (keyRef.current) return keyRef.current;
+    if (!keyLoadRef.current) {
+      keyLoadRef.current = (async () => {
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const key = await loadGeminiKey();
+          if (key) {
+            keyRef.current = key;
+            setKeyReady(true);
+            setKeyMask(maskKey(key));
+            return key;
+          }
+          const saved = await hasGeminiKey().catch(() => false);
+          if (!saved) return null;
+          await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+        }
+        return null;
+      })().finally(() => { keyLoadRef.current = null; });
+    }
+    return keyLoadRef.current;
+  }, []);
   const liveRef = useRef<LiveSession | null>(null);
   const dispatcherRef = useRef<Dispatcher | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
@@ -890,9 +915,7 @@ export default function App() {
       log(`Memory ready: ${visibleRecords(state.records).length} saved, ${state.schedules.filter((x) => !x.deleted && x.enabled).length} scheduled.`, "memory");
     });
     void loadSyncSecret().then((code) => setHasSyncCode(Boolean(code)));
-    void loadGeminiKey().then((key) => {
-      if (key) { keyRef.current = key; setKeyReady(true); setKeyMask(maskKey(key)); }
-    });
+    void ensureKeyLoaded();
     // Auto-setup: nobody taps Connect after reload. Saved connectors and a
     // signed-in Upsy reconnect themselves; tools refresh in background.
     // Hydration merges into live state instead of replacing it: a manual or
@@ -963,7 +986,7 @@ export default function App() {
       for (const url of objectUrlsRef.current) URL.revokeObjectURL(url);
       objectUrlsRef.current.clear();
     };
-  }, [ensureUpsyServer, log, replaceServers, testMcp, updateServers]);
+  }, [ensureKeyLoaded, ensureUpsyServer, log, replaceServers, testMcp, updateServers]);
 
   useEffect(() => {
     if (!updateReady) return;
@@ -1061,7 +1084,7 @@ export default function App() {
   const getDispatcher = useCallback((): Dispatcher => {
     if (!dispatcherRef.current) {
       dispatcherRef.current = new Dispatcher({
-        apiKey: () => keyRef.current ?? undefined,
+        apiKey: async () => (await ensureKeyLoaded()) ?? undefined,
         candidates: () => toolCandidates(),
         contextText: () => {
           const mem = memoryRef.current;
@@ -1080,7 +1103,7 @@ export default function App() {
       });
     }
     return dispatcherRef.current;
-  }, [onDispatchEvent, toolCandidates]);
+  }, [ensureKeyLoaded, onDispatchEvent, toolCandidates]);
 
   /**
    * Live function call = propose_action ONLY. Returns instantly so the
@@ -1758,8 +1781,12 @@ export default function App() {
   const startTalking = () => {
     unlockUiSounds();
     playUiSound("talkStart");
-    if (keyRef.current) void startLive();
-    else startDemoVoice();
+    // Await the vault: tapping Talk before the saved key finished loading
+    // used to drop into demo voice asking for a key that was already saved.
+    void ensureKeyLoaded().then((key) => {
+      if (key) void startLive();
+      else startDemoVoice();
+    });
   };
   const stopTalking = () => {
     if (liveState !== "off" || demoListening) playUiSound("talkStop");
@@ -1954,7 +1981,18 @@ export default function App() {
       playUiSound("error");
       return;
     }
-    await saveGeminiKey(key);
+    try {
+      await saveGeminiKey(key);
+      // Read back: a silent vault failure must not look saved, or Live
+      // will ask for the key again next open.
+      const readBack = await loadGeminiKey();
+      if (readBack !== key) throw new Error("saved key could not be read back");
+    } catch {
+      setKeyMsg("Key works, but this device could not save it. Free some space or try again.");
+      setKeyBusy(false);
+      playUiSound("error");
+      return;
+    }
     keyRef.current = key;
     setKeyReady(true);
     setKeyMask(maskKey(key));

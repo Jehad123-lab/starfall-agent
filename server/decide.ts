@@ -11,7 +11,7 @@
 // with header x-goog-api-key (from Google's blog/guides; not live-verified in this
 // build because no API key was available — failures fall back honestly).
 
-import { fetchWithTimeout } from "../src/connecting";
+import { fetchWithTimeout } from "../src/connecting.ts";
 
 export interface IntentState {
   gazeTarget: string | null;
@@ -45,6 +45,10 @@ export interface DecideResponse {
   urgency: number;
   source: "gemini-decision-2" | "local-fallback";
   note: string;
+  /** Why Decision 2 did not decide — "no-key" is the ONLY case that may
+   *  ask the person for a key; "api" means a key exists but the call
+   *  failed, and the person must hear that plainly instead. */
+  failure?: { kind: "no-key" | "api"; status?: number; message: string };
 }
 
 export const ACTION_DESCRIPTIONS: Record<string, string> = {
@@ -154,7 +158,11 @@ function localIntent(req: DecideRequest): DecideResponse {
 export async function decide(req: DecideRequest, apiKey: string | undefined): Promise<DecideResponse> {
   const candidates = [...new Set(req.candidates.length ? req.candidates : DEFAULT_CANDIDATES)].slice(0, 255);
   const clean: DecideRequest = { state: req.state, candidates, candidateDescriptions: req.candidateDescriptions, contextText: req.contextText };
-  if (!apiKey) return localIntent(clean);
+  if (!apiKey) {
+    const fallback = localIntent(clean);
+    fallback.failure = { kind: "no-key", message: "No AI key saved on this device." };
+    return fallback;
+  }
 
   const criteria: Record<string, string> = {};
   for (const c of candidates) criteria[c] = req.candidateDescriptions?.[c] ?? ACTION_DESCRIPTIONS[c] ?? c.replaceAll("_", " ");
@@ -213,7 +221,11 @@ export async function decide(req: DecideRequest, apiKey: string | undefined): Pr
       headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
       body: JSON.stringify(body),
     }, 12_000);
-    if (!res.ok) throw new Error(`Decisions API HTTP ${res.status}`);
+    if (!res.ok) {
+      const err = new Error(`Decisions API HTTP ${res.status}`) as Error & { status?: number };
+      err.status = res.status;
+      throw err;
+    }
     const data = (await res.json()) as {
       answers?: Record<
         string,
@@ -242,7 +254,13 @@ export async function decide(req: DecideRequest, apiKey: string | undefined): Pr
     };
   } catch (err) {
     const fallback = localIntent(clean);
-    fallback.note = `Decision 2 call failed (${err instanceof Error ? err.message : "unknown error"}); local fallback used. Check your key in the app.`;
+    const message = err instanceof Error ? err.message : "unknown error";
+    fallback.note = `Decision 2 call failed (${message}); local fallback used.`;
+    fallback.failure = {
+      kind: "api",
+      status: (err as { status?: number })?.status,
+      message,
+    };
     return fallback;
   }
 }
