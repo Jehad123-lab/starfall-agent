@@ -119,6 +119,14 @@ export function SettingsView({
   const [upsyMethod, setUpsyMethod] = useState<UpsyMethod>(null);
   const [maskedSavedKey, setMaskedSavedKey] = useState<string | null>(null);
   const [lastAction, setLastAction] = useState<"oauth" | "test" | "disconnect" | null>(null);
+  const [upsyCloudConnected, setUpsyCloudConnected] = useState(false);
+  useEffect(() => {
+    if (detail !== "upsy") return;
+    void fetch("/api/upsy-cloud?action=status", { credentials: "same-origin" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { connected?: boolean } | null) => setUpsyCloudConnected(Boolean(d?.connected)))
+      .catch(() => undefined);
+  }, [detail]);
   const upsyActionGenerationRef = useRef(0);
   const notifyUpsy = useCallback((
     text: string,
@@ -660,6 +668,46 @@ export function SettingsView({
                   : "Sign in with Upsy"}
               </span>
             </Button>
+          </motion.section>
+
+          <motion.section layout="position" className="settings-card">
+            <div className="settings-card-head">
+              <h3 className="settings-card-title">Upsy for cloud</h3>
+              <span className={`settings-status-pill ${upsyCloudConnected ? "is-connected" : ""}`} role="status">
+                {upsyCloudConnected ? "Cloud on" : "Cloud off"}
+              </span>
+            </div>
+            <p className="settings-card-helper">
+              {upsyCloudConnected
+                ? "Starfall runs in the cloud through Upsy, even when your machine is off."
+                : "Connect once and Starfall runs in the cloud through Upsy, even when your machine is off. Needs GitHub sign-in under Account."}
+            </p>
+            <div className="settings-card-actions">
+              {upsyCloudConnected ? (
+                <Button transition={gentleSpring}
+                  type="button"
+                  variant="destructive"
+                  size="M"
+                  customRadius={shadeTokens.Radius.L}
+                  onClick={() => void fetch("/api/upsy-cloud?action=disconnect", { method: "POST", credentials: "same-origin" })
+                    .then(() => setUpsyCloudConnected(false))
+                    .catch(() => undefined)}
+                >
+                  Disconnect cloud
+                </Button>
+              ) : (
+                <Button transition={gentleSpring}
+                  type="button"
+                  variant="primary"
+                  size="M"
+                  customRadius={shadeTokens.Radius.L}
+                  style={{ width: "100%" }}
+                  onClick={() => { window.location.href = "/api/upsy-cloud?action=start"; }}
+                >
+                  <span>Connect Upsy for cloud</span>
+                </Button>
+              )}
+            </div>
           </motion.section>
 
           <motion.section layout="position" className="settings-card settings-disclosure" data-layout="position">

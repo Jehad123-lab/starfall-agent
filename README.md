@@ -72,13 +72,17 @@ YOU SPEAK ──► GEMINI LIVE 1 (ears + mouth) ──► talks back, barge-in
   and Starfall says so plainly. Risky tools never run on a guess.
   No-key demo mode uses a labelled local matcher, safe tools only.
 
-**Connectors are your existing pods, already MCP servers — no rebuild:**
-DroidPod (Android) · BrowserPod (browser) · WinPod (Windows), any
-remote MCP server you paste by HTTPS address (for example
-`https://your-mcp.example.com/mcp`), Playwright MCP, Filesystem MCP
-read-only. Pair in the UI with endpoint + token, scopes, allowlist,
-pause/revoke, log. Private MCP addresses stay on your device — never
-in this repo.
+**Connectors, unified:** Upsy + your pods are the only defaults, listed
+with instructions and links — [Upsy](https://upsy.ai) ·
+[DroidPod](https://github.com/HyunSeob/droidpod) (Android) ·
+[WinPod](https://github.com/shifatmasud/winpod) (Windows) ·
+[BrowserPod](https://github.com/shifatmasud/browserpod) (browser).
+No other preset connectors; anything else is a **custom connector** you
+add by HTTPS link. **Upsy for cloud** gives the cloud executor its own
+Upsy grant, so the agent runs on Vercel even when your machine is off;
+pods need their machine on. Pair in the UI with endpoint + token,
+scopes, allowlist, pause/revoke, log. Private MCP addresses stay on
+your device — never in this repo.
 
 Built to kill OpenAI Skydive where it cannot go: weak Android phones,
 anyone who cannot pay premium plans, and anyone who does not want

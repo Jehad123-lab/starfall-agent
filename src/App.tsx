@@ -106,6 +106,7 @@ import {
 } from "./toasts";
 import { connectivityNotice, voiceStartErrorMessage } from "./edge";
 import { UPSY_API_KEY_SECRET, UPSY_OAUTH_TOKEN_SECRET } from "./upsy-secrets";
+import { catalogForServer, cloudLabel, isCloudUploadable, unifyServers } from "./connectors";
 import { parseRoute, routeHash, routesEqual, type Route, type SettingsSection } from "./route";
 import { needsServerAuth, plainRouteLabel, plainScopeLabel, plainServerStatus } from "./labels";
 import { AccordionBody, LabelSlot, MoreDisclosure, SwitchRow } from "./components/primitives";
@@ -251,8 +252,20 @@ export default function App() {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
   const [railSection, setRailSection] = useState<SettingsSection | null>(() => route.page === "settings" ? route.section : null);
   const [upsyConnected, setUpsyConnected] = useState(false);
+  const [upsyCloudConnected, setUpsyCloudConnected] = useState(false);
   const [expandedServerId, setExpandedServerId] = useState<string | null>(null);
   const [moreConnectorsOpen, setMoreConnectorsOpen] = useState(false);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.hash.split("?")[1] ?? "");
+    const result = params.get("upsy-cloud");
+    if (result === "connected") setStatus("Upsy connected for cloud. Schedules now run even when your machine is off.");
+    else if (result === "failed") setStatus("Upsy cloud sign-in did not finish. Tap Connect Upsy for cloud to try again.");
+    void fetch("/api/upsy-cloud?action=status", { credentials: "same-origin" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { connected?: boolean } | null) => setUpsyCloudConnected(Boolean(d?.connected)))
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route.page === "settings" ? route.section : ""]);
   const [addMemoryOpen, setAddMemoryOpen] = useState(false);
   const [otherDeviceOpen, setOtherDeviceOpen] = useState(false);
   const [otherAppsOpen, setOtherAppsOpen] = useState(false);
@@ -1038,7 +1051,7 @@ export default function App() {
         // Do not let a stale startup read erase a just-completed sign-in.
         setUpsyConnected((was) => was && Boolean(serversRef.current.find((x) => x.id === "upsy-mcp")?.token));
       }
-      replaceServers(list);
+      replaceServers(unifyServers(list, (preset) => newMcpServer(preset)));
       serversHydratedRef.current = true;
       for (const server of list) {
         if (!server.url || server.paused || server.status === "connected") continue;
@@ -2002,7 +2015,7 @@ export default function App() {
           pauseAll: mem.settings.schedulesPaused,
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Dhaka",
           schedules: mem.schedules,
-          servers: serversRef.current.filter((s) => s.url).map((s) => ({
+          servers: serversRef.current.filter(isCloudUploadable).map((s) => ({
             id: s.id, name: s.name, url: s.url, token: s.token, headers: s.headers,
             scopes: s.scopes, paused: s.paused, tools: s.tools,
           })),
@@ -3818,8 +3831,7 @@ export default function App() {
             }}
             renderSectionContent={(section) => {
               const btnRadius = shadeTokens.Radius.L;
-              const isBuilderPreset = (s: McpServerConfig) =>
-                /\(builders\)/i.test(s.name) && s.status !== "connected" && s.status !== "connecting";
+              const isBuilderPreset = (_s: McpServerConfig) => false;
               const upsyServer = servers.find((s) => s.id === "upsy-mcp");
               const upsyStatusLabel = upsyDisplayStatus(upsyConnected, upsyServer?.status);
               const upsyStatusTone = upsyStatusLabel === "Connected"
@@ -3881,6 +3893,21 @@ export default function App() {
                     </button>
                     <AccordionBody open={isExpanded} className="settings-disclosure-body connector-body">
                         {showNote && <p className="settings-card-helper">{server.note}</p>}
+                        <p className="settings-card-helper">{cloudLabel(server, upsyCloudConnected)}</p>
+                        {(() => { const catalog = catalogForServer(server); return catalog ? (
+                          <div className="settings-subblock">
+                            {catalog.instructions.map((line) => (
+                              <p className="settings-card-helper" key={line}>{line}</p>
+                            ))}
+                            <p className="settings-card-helper">
+                              {catalog.links.map((link, i) => (
+                                <span key={link.url}>{i > 0 ? " · " : ""}
+                                  <a href={link.url} target="_blank" rel="noreferrer">{link.label}</a>
+                                </span>
+                              ))}
+                            </p>
+                          </div>
+                        ) : null; })()}
                         <div className="settings-input-row">
                           <input
                             type="text"
@@ -4065,7 +4092,7 @@ export default function App() {
                     <section className="settings-section" id="connectors" aria-labelledby="connectors-heading">
                       <h2 id="connectors-heading" className="sr-only">Connectors</h2>
                       <div className="settings-detail-stack">
-                        <p className="settings-card-helper">Starfall asks before anything risky.</p>
+                        <p className="settings-card-helper">Upsy and your pods by default. Upsy runs in the cloud even when your machine is off; pods need their machine on. Starfall asks before anything risky.</p>
                         <div className="settings-group">
                           <ul className="settings-row-list">
                             <li className="settings-row-item">
@@ -4077,7 +4104,7 @@ export default function App() {
                                 <span className="settings-row-lead">
                                   <span className="settings-row-text">
                                     <span className="settings-row-label">Upsy</span>
-                                    <span className="settings-row-helper">Sign in or paste a key.</span>
+                                    <span className="settings-row-helper">{upsyCloudConnected ? "Cloud on — runs even when your machine is off." : "Sign in, paste a key, or connect for cloud."}</span>
                                   </span>
                                 </span>
                                 <span className="settings-row-trail">
@@ -4100,8 +4127,8 @@ export default function App() {
                             onClick={() => setMoreConnectorsOpen((prev) => !prev)}
                           >
                             <span className="settings-row-text">
-                              <span className="settings-row-label">More connectors</span>
-                              <span className="settings-row-helper">Presets and custom links for builders.</span>
+                              <span className="settings-row-label">Custom connectors</span>
+                              <span className="settings-row-helper">Add any other connector by its link.</span>
                             </span>
                             <CaretDown
                               size={16}
@@ -4130,7 +4157,7 @@ export default function App() {
                                   }}
                                 >
                                   <Plus size={16} weight="regular" aria-hidden="true" />
-                                  <span>Add connector</span>
+                                  <span>Add custom connector</span>
                                 </Button>
                               </div>
                               <div className="settings-subblock">

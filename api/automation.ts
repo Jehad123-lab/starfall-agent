@@ -76,11 +76,16 @@ async function handler(req: Request): Promise<Response> {
       timezone: String(body.timezone ?? "Asia/Dhaka").slice(0, 60),
       schedules: (Array.isArray(body.schedules) ? body.schedules : []).slice(0, 200)
         .map((s) => ({ ...(s as object), cloud: (s as { cloud?: boolean }).cloud !== false })) as CloudProfile["schedules"],
-      servers,
+      servers: [
+        ...servers.filter((s) => s.id !== "upsy-cloud"),
+        ...(existing?.servers.filter((s) => s.id === "upsy-cloud") ?? []),
+      ],
       pushSubscription: body.pushSubscription ?? existing?.pushSubscription ?? null,
       byokEnc: body.byokKey
         ? await encryptSecret(String(body.byokKey))
         : body.clearByok ? null : existing?.byokEnc ?? null,
+      // The cloud's own Upsy grant + server entry survive client uploads.
+      upsyCloud: existing?.upsyCloud,
       history: existing?.history ?? [],
       runs: existing?.runs ?? {},
       confirmQueue: existing?.confirmQueue ?? [],

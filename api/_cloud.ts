@@ -42,6 +42,14 @@ export interface CloudProfile {
   history: { at: number; scheduleId: string; status: string; note: string }[];
   runs: Record<string, string>;
   confirmQueue: { id: string; scheduleId: string; actionText: string; at: number }[];
+  /** Cloud's own Upsy grant (api/upsy-cloud.ts): runs machine-off. */
+  upsyCloud?: {
+    clientId: string;
+    accessEnc?: string;
+    refreshEnc?: string;
+    expiresAt?: number;
+    pendingEnc?: string;
+  };
   updatedAt: number;
 }
 

@@ -10,6 +10,7 @@
 import {
   isAuthError, mcpRouteOrder, proxyHeaders, singleFlight, TimeoutError, withTimeout,
 } from "./connecting";
+import { POD_PRESETS } from "./connectors";
 
 type McpRequestOptions = { timeout?: number; maxTotalTimeout?: number };
 type McpClient = {
@@ -250,7 +251,7 @@ export async function callMcpTool(
 
 export const newMcpServer = (preset?: (typeof MCP_PRESETS)[number]): McpServerConfig => ({
   id: Math.random().toString(36).slice(2, 10),
-  name: preset?.name ?? "New connector",
+  name: preset?.name ?? "Custom connector",
   url: preset?.url ?? "",
   token: "",
   headers: "",
