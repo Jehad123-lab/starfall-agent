@@ -38,6 +38,22 @@ export const getBorder1px = (color: string) => ({
   boxShadow: `0 0 1px 0px ${color}, inset 0 0 1px 0px ${color}`,
 });
 
+export type BorderEdge = "top" | "right" | "bottom" | "left";
+
+/** Single-edge variant of exact Shade-DS getBorder1px technique (outer + inset 1px blur, zero CSS border). */
+export const getBorder1pxEdge = (color: string, edge: BorderEdge) => {
+  const shadows: Record<BorderEdge, string> = {
+    top: `0 -1px 1px 0 ${color}, inset 0 1px 1px 0 ${color}`,
+    right: `1px 0 1px 0 ${color}, inset -1px 0 1px 0 ${color}`,
+    bottom: `0 1px 1px 0 ${color}, inset 0 -1px 1px 0 ${color}`,
+    left: `-1px 0 1px 0 ${color}, inset 1px 0 1px 0 ${color}`,
+  };
+  return {
+    border: "none" as const,
+    boxShadow: shadows[edge],
+  };
+};
+
 /** Exact Shade-DS Theme.tsx custom 2px inner outline technique (zero CSS border). */
 export const getOutline2px = (color: string) => ({
   border: "none" as const,
@@ -281,10 +297,10 @@ export const getShadeCssVars = (): Record<string, string> => {
     "--shade-border-1px-success": getBorder1px(Success.Content[1]).boxShadow,
     "--shade-border-1px-error": getBorder1px(Error.Content[1]).boxShadow,
 
-    // Hairline divider variants — same inset box-shadow family (zero CSS border)
-    "--shade-divider-right-surface3": `inset -1px 0 0 0 ${Base.Surface[3]}`,
-    "--shade-divider-top-surface3": `inset 0 1px 0 0 ${Base.Surface[3]}`,
-    "--shade-divider-bottom-surface3": `inset 0 -1px 0 0 ${Base.Surface[3]}`,
+    // Single-edge custom border variants — getBorder1pxEdge(color, edge) (outer + inset 1px blur, zero CSS border)
+    "--shade-border-1px-top-surface3": getBorder1pxEdge(Base.Surface[3], "top").boxShadow,
+    "--shade-border-1px-bottom-surface3": getBorder1pxEdge(Base.Surface[3], "bottom").boxShadow,
+    "--shade-border-1px-right-surface3": getBorder1pxEdge(Base.Surface[3], "right").boxShadow,
 
     // Custom focus outline — exact getOutline2px(Focus.Content.1) technique
     "--shade-outline-2px-focus": getOutline2px(Focus.Content[1]).outline,

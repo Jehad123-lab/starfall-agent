@@ -1,7 +1,7 @@
 /* Starfall Agent — Shade-DS dark tokens injected from src/theme.ts (applyShadeTokens).
    Single source of truth: https://github.com/shifatmasud/Shade-DS/blob/main/Theme.tsx
    Zero plain CSS borders: all bordered surfaces use getBorder1px box-shadow technique,
-   dividers use inset box-shadow variants, focus-visible uses getOutline2px (-2px offset).
+   single-edge borders use getBorder1pxEdge box-shadow variants, focus-visible uses getOutline2px (-2px offset).
    Zero idle drop shadows (deliberate override per Shifat standing rule). */
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -115,7 +115,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
     calc(var(--shade-space-m) + env(safe-area-inset-left));
   background: var(--shade-base-surface-1);
   border: none;
-  box-shadow: var(--shade-divider-right-surface3);
+  box-shadow: var(--shade-border-1px-right-surface3);
   overflow-y: auto;
   overscroll-behavior: contain;
   transform: translateX(-100%);
@@ -222,7 +222,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   margin-top: auto;
   padding-top: var(--shade-space-s);
   border: none;
-  box-shadow: var(--shade-divider-top-surface3);
+  box-shadow: var(--shade-border-1px-top-surface3);
 }
 .rail-account {
   min-width: 0;
@@ -820,7 +820,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 .settings-tabs-wrap {
   position: relative;
   border: none;
-  box-shadow: var(--shade-divider-bottom-surface3);
+  box-shadow: var(--shade-border-1px-bottom-surface3);
   margin: 0 calc(-1 * var(--shade-space-l));
   padding: 0 var(--shade-space-l);
 }
@@ -931,7 +931,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   padding-bottom: var(--shade-space-m);
   margin-bottom: var(--shade-space-m);
   border: none;
-  box-shadow: var(--shade-divider-bottom-surface3);
+  box-shadow: var(--shade-border-1px-bottom-surface3);
 }
 .section-sub {
   margin: 0;
@@ -957,7 +957,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   flex-direction: column;
   margin: var(--shade-space-xs) 0 var(--shade-space-m);
   border: none;
-  box-shadow: var(--shade-divider-top-surface3);
+  box-shadow: var(--shade-border-1px-top-surface3);
 }
 .switch-row {
   display: flex;
@@ -968,7 +968,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   min-height: var(--shade-space-5xl);
   padding: var(--shade-space-m) var(--shade-space-xs);
   border: none;
-  box-shadow: var(--shade-divider-bottom-surface3);
+  box-shadow: var(--shade-border-1px-bottom-surface3);
   border-radius: 0;
   background: transparent;
   color: var(--shade-base-content-1);
@@ -1087,7 +1087,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 .activity-item {
   padding: var(--shade-space-m) 0;
   border: none;
-  box-shadow: var(--shade-divider-bottom-surface3);
+  box-shadow: var(--shade-border-1px-bottom-surface3);
   display: flex;
   flex-direction: column;
   gap: var(--shade-space-xs);
@@ -1251,7 +1251,7 @@ select {
 
 .mcp-server {
   border: none;
-  box-shadow: var(--shade-divider-bottom-surface3);
+  box-shadow: var(--shade-border-1px-bottom-surface3);
   border-radius: 0;
   padding: var(--shade-space-l) 0;
   margin-bottom: var(--shade-space-xs);
@@ -1349,7 +1349,7 @@ select {
     padding: var(--shade-space-m);
     transform: none;
     visibility: visible;
-    box-shadow: var(--shade-divider-right-surface3);
+    box-shadow: var(--shade-border-1px-right-surface3);
   }
   .rail-head {
     padding: 0 var(--shade-space-s) var(--shade-space-s) var(--shade-space-l);
