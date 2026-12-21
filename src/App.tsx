@@ -4391,7 +4391,7 @@ export default function App() {
                               <a href={github.deployOwn} target="_blank" rel="noreferrer">
                                 Connect your Vercel — deploy your free copy
                               </a>
-                              {" "}One tap creates Starfall in your own Vercel account — then computer, browser, memory and 24/7 jobs run on your quota, and you are the owner. This hosted copy is hosting only.
+                              {" "}One tap creates Starfall in your own Vercel account, with private storage included automatically — then computer, browser, memory and 24/7 jobs run on your quota, and you are the owner. This hosted copy is hosting only.
                             </p>
                           ) : null}
                         </motion.section>
