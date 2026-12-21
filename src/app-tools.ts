@@ -26,7 +26,7 @@ export const APP_TOOL_DESCRIPTIONS: Record<string, string> = {
   internal_theme: "Change appearance theme to light, dark, or system (args: theme)",
   internal_sounds: "Turn UI sounds on or off (args: enabled)",
   internal_name: "Set the person's preferred first name for the Hello greeting (args: name)",
-  internal_voice: "Change the speaking voice by name, e.g. Kore, Puck, Aoede (args: voice)",
+  internal_voice: "Change the speaking voice by name, e.g. Nika, Kore, Puck (args: voice)",
   internal_thinking: "Set thinking level minimal or low (args: level)",
   internal_memory_settings: "Turn memory, cloud sync, or auto-remember on/off (args: setting, enabled)",
   internal_memory_sync: "Check auto sync status (sync is automatic 24/7, never manual)",

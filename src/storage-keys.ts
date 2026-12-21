@@ -13,5 +13,6 @@ export const STORAGE_KEYS = {
   autoSyncQueue: "starfall.autoSyncQueue.v1",
   autoSyncLock: "starfall.autoSyncLock.v1",
   voice: "starfall-voice",
+  voiceDefaultV2: "starfall.voiceDefault.v2",
   thinking: "starfall-thinking",
 } as const;

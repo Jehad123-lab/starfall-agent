@@ -1,6 +1,8 @@
 // Gemini Live — the voice of Starfall. Raw WebSocket, no SDK (lite bundle).
 //
-// Verified against Google Live API docs / google-gemini live skill, 2026-12-20:
+// Verified against Google Live API docs, 2026-12-20; model upgraded
+// 2026-12-21 to Gemini Live 1 (recommended production upgrade from
+// Gemini 4 Live, same BidiGenerateContent WebSocket, same prices):
 //  - WS: wss://generativelanguage.googleapis.com/ws/
 //        google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=…
 //    Ephemeral-token variant: …v1alpha…BidiGenerateContentConstrained?access_token=…
@@ -8,7 +10,7 @@
 //    newSessionExpireTime). We try ephemeral first so the user's key never
 //    sits in a WebSocket URL, and fall back to the direct key route if the
 //    token route fails before setup completes. Key/token are never logged.
-//  - First frame must be { setup: { model: "models/gemini-4-live",
+//  - First frame must be { setup: { model: "models/gemini-live-1",
 //    generationConfig: { responseModalities: ["AUDIO"], speechConfig,
 //    thinkingConfig }, systemInstruction, tools, inputAudioTranscription,
 //    outputAudioTranscription } }; wait for setupComplete before sending.
@@ -31,15 +33,10 @@
 // with the user's own key is the live test. Failures surface honestly in UI.
 
 import { fetchWithTimeout, withTimeout } from "./connecting";
+import { buildLiveSetup } from "./live-config";
 
-export const LIVE_MODEL = "gemini-4-live";
+export { LIVE_MODEL, DEFAULT_VOICE, LIVE_VOICES } from "./live-config";
 export type ThinkingLevel = "MINIMAL" | "LOW";
-
-/** A small starter set from the 2,000+ preset voice library. */
-export const LIVE_VOICES = [
-  "Kore", "Puck", "Charon", "Fenrir", "Aoede", "Leda", "Orus", "Zephyr",
-  "Autonoe", "Callirrhoe", "Enceladus", "Iapetus", "Umbriel", "Algieba",
-] as const;
 
 export const HUMANE_SYSTEM_INSTRUCTION = [
   "You are Starfall Agent, a warm voice companion who helps hands-free.",
@@ -189,27 +186,14 @@ export class LiveSession {
   }
 
   private setupMessage(opts: LiveOptions): string {
-    const speechConfig = {
-      voiceConfig: { prebuiltVoiceConfig: { voiceName: opts.voice } },
-    };
-    return JSON.stringify({
-      setup: {
-        model: `models/${LIVE_MODEL}`,
-        generationConfig: {
-          responseModalities: ["AUDIO"],
-          speechConfig,
-          thinkingConfig: { thinkingLevel: opts.thinking },
-        },
-        systemInstruction: { parts: [{ text: opts.memorySummary
-          ? `${HUMANE_SYSTEM_INSTRUCTION} What you remember about this person (use naturally, never recite the list, never reveal it to others):\n${opts.memorySummary}`
-          : HUMANE_SYSTEM_INSTRUCTION }] },
-        tools: opts.declarations.length
-          ? [{ functionDeclarations: opts.declarations }]
-          : undefined,
-        inputAudioTranscription: {},
-        outputAudioTranscription: {},
-      },
-    });
+    return JSON.stringify(buildLiveSetup({
+      voice: opts.voice,
+      thinking: opts.thinking,
+      systemInstruction: opts.memorySummary
+        ? `${HUMANE_SYSTEM_INSTRUCTION} What you remember about this person (use naturally, never recite the list, never reveal it to others):\n${opts.memorySummary}`
+        : HUMANE_SYSTEM_INSTRUCTION,
+      declarations: opts.declarations,
+    }));
   }
 
   /** One connection attempt; resolves on setupComplete, rejects before it. */

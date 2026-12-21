@@ -1,6 +1,6 @@
 // Decision 2 dispatcher lane — the brain + connectors, in parallel to voice.
 //
-// Gemini 4 Live is ears + mouth only. When intent needs action, Live
+// Gemini Live 1 is ears + mouth only. When intent needs action, Live
 // emits ONE propose_action (intent in the person's words). This lane
 // runs async while Live keeps listening/talking:
 //   intent → Decision 2 choice/noul/score over candidate actions

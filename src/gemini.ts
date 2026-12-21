@@ -1,5 +1,5 @@
 // Direct browser calls to Google with the user's own key (BYOK).
-// One free key powers Gemini 4 Live (voice agent) and Decision 2
+// One free key powers Gemini Live 1 (voice agent) and Decision 2
 // (fast safety gate). The key is only ever sent to
 // generativelanguage.googleapis.com and is never logged.
 import { decide, type DecideRequest, type DecideResponse } from "../server/decide";

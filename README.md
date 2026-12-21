@@ -12,14 +12,18 @@ Talk or type in English, and it answers in plain English while it helps.
 
 ## Formula
 
-**Gemini Decision 2 + Gemini 4 Live + MCP SDK client/host +
-Time/Date/Event Scheduling System + GitHub OAuth + Cloud Persistent
-Portable Memory on Vercel = Starfall Agent**
+**Gemini Live 1 + Gemini Decision 2 + MCP SDK + GitHub OAuth +
+Vercel = Starfall**
+
+Same parallel architecture: Live 1 listens and talks, Decision 2
+decides and executes through MCP in parallel, GitHub OAuth carries
+your account, and Vercel hosts the cloud memory, 24/7 scheduling and
+relay. Default voice: **Nika**.
 
 ## Two lanes, in parallel
 
 ```
-YOU SPEAK ──► GEMINI 4 LIVE (ears + mouth) ──► talks back, barge-in
+YOU SPEAK ──► GEMINI LIVE 1 (ears + mouth) ──► talks back, barge-in
                     │ propose_action (intent only)
                     ▼
               DECISION 2 (brain + connectors dispatcher)  ∥ runs in parallel
@@ -31,10 +35,16 @@ YOU SPEAK ──► GEMINI 4 LIVE (ears + mouth) ──► talks back, barge-in
                     └──► progress events ──► Live speaks: "Got it… Done."
 ```
 
-- **Gemini 4 Live (`gemini-4-live`) is ears + mouth only.** It listens,
+- **Gemini Live 1 (`gemini-live-1`) is ears + mouth only.** It listens,
   talks back like a person, shows transcripts, and can be interrupted
   mid-sentence. When you want action, it emits one `propose_action`
-  intent. It never executes tools itself.
+  intent. It never executes tools itself. Live 1 is Google's
+  recommended production upgrade from Gemini 4 Live — same paid-tier
+  list prices, better multi-step tool completion and voice consistency
+  in long sessions, 70+ languages, 2,000+ preset voices
+  ([docs](https://aistudio.google.com/docs/models/gemini-live-1)).
+  Default voice is **Nika** (warm and approachable); say "voice Kore"
+  or any preset name to change it — your pick is remembered.
 - **Gemini Decision 2 (`gemini-decision-2`) decides and executes, in
   parallel to the voice loop.** It receives your intent, a compact
   memory summary, schedule/event context, and the available MCP tool

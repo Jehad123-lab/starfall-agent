@@ -36,7 +36,7 @@ import { Trash } from "@phosphor-icons/react/dist/csr/Trash";
 import { UserCircle } from "@phosphor-icons/react/dist/csr/UserCircle";
 import { X } from "@phosphor-icons/react/dist/csr/X";
 // Starfall lite — humane voice agent.
-// Gemini 4 Live is ears + mouth only: it listens, talks back, and emits
+// Gemini Live 1 is ears + mouth only: it listens, talks back, and emits
 // propose_action intents. Decision 2 is the brain + connectors dispatcher,
 // running IN PARALLEL to the voice loop: it decides (choice/noul/score),
 // then the executor calls MCP functions (pods/memory/scheduling) and
@@ -54,6 +54,7 @@ import {
   LiveSession, buildProposeDeclaration, LIVE_VOICES,
   type ThinkingLevel, type LiveToolCall,
 } from "./live";
+import { DEFAULT_VOICE, resolveVoiceDefault } from "./live-config";
 import { Dispatcher, type DispatchIntent } from "./dispatcher";
 import {
   loadMemory, addMemory, updateMemory, deleteMemory, forgetEverything,
@@ -186,7 +187,16 @@ function saveConnectorStamps(stamps: Record<string, ConnectorStamp>): void {
 
 export default function App() {
   const [voice, setVoice] = useState<string>(() => {
-    try { return localStorage.getItem(STORAGE_KEYS.voice) || "Kore"; } catch { return "Kore"; }
+    // Default voice Nika; old Kore default migrates once, own pick kept.
+    try {
+      const migrated = localStorage.getItem(STORAGE_KEYS.voiceDefaultV2) === "1";
+      const resolved = resolveVoiceDefault(localStorage.getItem(STORAGE_KEYS.voice), migrated);
+      if (!migrated) {
+        localStorage.setItem(STORAGE_KEYS.voiceDefaultV2, "1");
+        localStorage.setItem(STORAGE_KEYS.voice, resolved);
+      }
+      return resolved;
+    } catch { return DEFAULT_VOICE; }
   });
   const [thinking, setThinking] = useState<ThinkingLevel>(() => {
     try { return (localStorage.getItem(STORAGE_KEYS.thinking) as ThinkingLevel) || "MINIMAL"; }

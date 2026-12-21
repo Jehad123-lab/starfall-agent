@@ -19,7 +19,7 @@ New code goes in the module that owns the concern — never grow App.tsx.
 - `src/storage-keys.ts` every localStorage key (values frozen forever)
 
 ## Runtime modules
-- `src/live.ts` Gemini Live ears/mouth · `src/gemini.ts` Decision 2 client
+- `src/live.ts` Gemini Live 1 ears/mouth · `src/live-config.ts` model/voice defaults (Live 1, Nika) · `src/gemini.ts` Decision 2 client
 - `src/mcp.ts` MCP client/presets · `src/mcp-oauth.ts` OAuth + refresh
 - `src/memory.ts` memory/schedules/cloud · `src/schedule.ts` recurrence
 - `src/auto-sync.ts` 24/7 sync queue · `src/byok.ts` encrypted vault

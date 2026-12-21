@@ -3,14 +3,14 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Starfall Agent \u2014 humane voice agent: Gemini Decision 2 decides & executes via MCP in parallel to Gemini 4 Live voice, with scheduling, GitHub OAuth and cloud memory on Vercel.",
+  "description": "Starfall Agent \u2014 humane voice agent: Gemini Decision 2 decides & executes via MCP in parallel to Gemini Live 1 voice, with scheduling, GitHub OAuth and cloud memory on Vercel.",
   "scripts": {
     "dev": "vite",
     "build": "node scripts/check-private.mjs && node scripts/generate-icons.mjs && node scripts/generate-empty.mjs && tsc -b && vite build",
     "preview": "vite preview",
     "test:mcp": "node scripts/test-mcp-state.mjs && node scripts/test-connecting.mjs && node scripts/test-oauth-refresh.mjs && node scripts/test-mobile-oauth.mjs",
     "check": "node scripts/check-tokens.mjs && node scripts/check-private.mjs",
-    "test": "node scripts/test-route.mjs && npm run test:mcp"
+    "test": "node scripts/test-route.mjs && node scripts/test-live-defaults.mjs && npm run test:mcp"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
