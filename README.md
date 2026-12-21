@@ -1,6 +1,6 @@
 # Starfall Agent
 
-![Starfall logo](https://starfall-agent.vercel.app/og.png)
+![Starfall logo](https://starfall-agent.vercel.app/og.png?v=29d2c570)
 
 **Talk, and it helps. Free on your weak phone — no cloud rent, no robot talk.**
 
