@@ -41,7 +41,8 @@ New code goes in the module that owns the concern — never grow App.tsx.
 
 ## Verify before push
 `npm run verify` (= check + test + build), then live-verify bundle.
-CI (`.github/workflows/ci.yml`) runs the same on every push/PR.
+CI workflow is prepared locally; pushing it needs GitHub `workflow`
+permission on the Upsy GitHub connection.
 Edge rules: offline/online speaks once in the toast stack; a crash
 shows the calm Reload screen; storage failures degrade, never throw.
 Motion rules: page = blur fade only; accordion = height only, opaque;
