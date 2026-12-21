@@ -213,12 +213,20 @@ export class Dispatcher {
         `Found ${nested.length} phone tools inside Upsy — deciding in parallel.`);
     }
     let { verdict, byId } = await this.decideOnce(intent, apiKey, 64, nested);
-    // A key exists but the Decisions call failed: retry once with a much
-    // smaller shortlist before giving up. Never blame the key.
-    if (verdict.source !== "gemini-decision-2" && verdict.failure?.kind === "api" && intent.source !== "demo") {
+    // A key exists but the Decisions call failed: retry smaller, then
+    // minimal. Deterministic failures (403 access, 404 model, 429 quota)
+    // skip retries — repeating them only delays the plain answer/rescue.
+    // Never blame the key.
+    const deterministic = [403, 404, 429].includes(verdict.failure?.status ?? 0);
+    if (verdict.source !== "gemini-decision-2" && verdict.failure?.kind === "api"
+      && intent.source !== "demo" && !deterministic) {
       this.emit(intent, "waiting",
         `Decision 2 call failed (${verdict.failure.message}); retrying with a smaller shortlist.`);
       ({ verdict, byId } = await this.decideOnce(intent, apiKey, 24, nested));
+      if (verdict.source !== "gemini-decision-2" && verdict.failure?.kind === "api"
+        && ![403, 404, 429].includes(verdict.failure.status ?? 0)) {
+        ({ verdict, byId } = await this.decideOnce(intent, apiKey, 12, nested));
+      }
     }
     if (gen !== this.generation) {
       this.emit(intent, "cancelled", "Action was stopped before finishing.");
@@ -239,9 +247,36 @@ export class Dispatcher {
           "I heard you, but I need your AI key to decide safely, so I did not run anything yet.");
         return { queued: true };
       }
+      // Read-only rescue (screenshot 2026-12-21 21:42): a vague phone
+      // request ("use Upsy and use my phone") must not dead-end when
+      // the Decisions API is unreachable. phone_status only — never a
+      // guessed tap/type/send. Destructive verbs get no rescue.
+      const statusTool = nested.find((c) => c.tool === "phone_status" && !c.destructive);
+      const riskyVerb = /\b(send|reply|type|delete|remove|pay|buy|post|submit|tap|click|swipe|open|call|message)\b/i
+        .test(intent.text);
+      if (statusTool && !riskyVerb && gen === this.generation) {
+        this.emit(intent, "tool_started",
+          `Decision 2 failed (${verdict.failure?.message ?? "unknown"}); checking phone status read-only via Upsy.`,
+          "My decision brain is unreachable, so I checked your phone read-only through Upsy.");
+        const result = await this.deps.executeTool(statusTool,
+          { app: statusTool.nested!.app, tool: "phone_status", arguments: {} }, intent.text);
+        if (gen !== this.generation) return { cancelled: true };
+        const summary = String(result.result ?? result.error ?? "Phone answered.").slice(0, 300);
+        this.emit(intent, result.error ? "blocked" : "done",
+          `Phone status via Upsy: ${summary} (Decision 2 error: ${verdict.failure?.message ?? "unknown"})`,
+          result.error
+            ? (/paused/i.test(summary)
+              ? "Phone control is paused on your phone. Unpause it there, then tell me again."
+              : "I could not reach your phone either. Nothing was changed.")
+            : "Your phone is connected through Upsy. Tell me what to do on it.");
+        return result.error ? { error: String(result.error) } : { result: summary, rescued: true };
+      }
+      const quota = verdict.failure?.status === 429;
       this.emit(intent, "blocked",
         `Decision 2 failed (${verdict.failure?.message ?? "unknown"}) — nothing ran. Your AI key is saved; this is not a key problem.`,
-        "I heard you, but my decision brain hit a problem, so nothing ran yet. Please say it once more.");
+        quota
+          ? "My decision brain hit its free limit for now, so nothing ran yet. Please try again in a little while."
+          : "I heard you, but my decision brain hit a problem, so nothing ran yet. Please say it once more.");
       return { error: "decision-2-failed" };
     }
     this.emit(intent, "decided", `Planned: ${plannedLabel}.`);

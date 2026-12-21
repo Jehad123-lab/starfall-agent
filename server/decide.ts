@@ -232,7 +232,17 @@ export async function decide(req: DecideRequest, apiKey: string | undefined): Pr
       body: JSON.stringify(body),
     }, 12_000);
     if (!res.ok) {
-      const err = new Error(`Decisions API HTTP ${res.status}`) as Error & { status?: number };
+      // Surface Google's own error (status + message) for diagnosis —
+      // a bare "brain hit a problem" hid the real cause on 2026-12-21.
+      // Error bodies never contain the key.
+      let detail = "";
+      try {
+        const body = (await res.json()) as { error?: { status?: string; message?: string } };
+        detail = [body.error?.status, body.error?.message].filter(Boolean).join(": ").slice(0, 220);
+      } catch { /* non-JSON error body */ }
+      const err = new Error(
+        `Decisions API HTTP ${res.status}${detail ? ` ${detail}` : ""}`,
+      ) as Error & { status?: number };
       err.status = res.status;
       throw err;
     }
@@ -249,6 +259,13 @@ export async function decide(req: DecideRequest, apiKey: string | undefined): Pr
       >;
     };
     const choice = data.answers?.intended_action;
+    // Lenient: if the top choice field is absent, take the highest
+    // probability option instead of failing the whole decision.
+    if (choice && !choice.choice && choice.probabilities) {
+      choice.choice = Object.entries(choice.probabilities)
+        .filter(([k]) => candidates.includes(k))
+        .sort((a, b) => b[1] - a[1])[0]?.[0];
+    }
     if (!choice?.choice || !candidates.includes(choice.choice)) {
       throw new Error("Unexpected Decisions response shape");
     }

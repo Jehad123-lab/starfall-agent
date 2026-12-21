@@ -160,5 +160,78 @@ function makeDispatcher(events, executed, apiKey = "mock-key") {
   assert.ok(events.some((e) => e.stage === "done"));
 }
 
+// 6) Screenshot 2026-12-21 21:42: "Use UPSY and use my phone" twice,
+//    Decision API failing both times -> nothing ran. A vague phone
+//    request is read-only safe: check phone_status via Upsy and say
+//    plainly the brain was unreachable. Never guess a tap/send.
+{
+  fetchImpl = async () => ({
+    ok: false, status: 403,
+    json: async () => ({ error: { status: "PERMISSION_DENIED", message: "Decision model not enabled for this key" } }),
+  });
+  const events = []; const executed = [];
+  const nestedCandidates = [
+    { serverId: "upsy", serverName: "Upsy", tool: "app_tools", description: "Lists apps", inputSchema: {}, destructive: false },
+    { serverId: "upsy", serverName: "Upsy", tool: "app_call", description: "Runs app tool", inputSchema: {}, destructive: false },
+  ];
+  const d = new Dispatcher({
+    apiKey: async () => "mock-key",
+    candidates: () => nestedCandidates,
+    contextText: () => "Memory summary: none.",
+    executeTool: async (c, args) => {
+      executed.push({ tool: c.tool, args });
+      if (c.tool === "app_tools" && !args.app) return { result: "- mcp-phone1: My phone, the user's own MCP server" };
+      if (c.tool === "app_tools") return { result: JSON.stringify([
+        { name: "phone_status", description: "Phone state", inputSchema: { type: "object" } },
+        { name: "phone_click", description: "Click target", inputSchema: { type: "object" } },
+      ]) };
+      return { result: "screen on, WhatsApp open" };
+    },
+    executeInternal: async () => ({ result: "internal" }),
+    onEvent: (e) => events.push(e),
+    onCycles: () => {},
+  });
+  const out = await d.run({ text: "Use UPSY and use my phone.", source: "live", heardAt: Date.now() });
+  const status = executed.find((x) => x.tool === "phone_status");
+  assert.ok(status, `phone_status rescue must run, got ${JSON.stringify(executed)}`);
+  assert.deepEqual(status.args, { app: "mcp-phone1", tool: "phone_status", arguments: {} });
+  assert.ok(!executed.some((x) => x.tool === "phone_click"), "never guess a tap");
+  const spoken = events.map((e) => `${e.message} ${e.speak ?? ""}`).join(" ");
+  assert.ok(/403|PERMISSION_DENIED|not enabled/i.test(spoken),
+    `real Google error must surface for diagnosis: ${spoken}`);
+  assert.ok(events.some((e) => e.stage === "done"));
+  assert.ok(out && !out.error, `rescue outcome must not be error: ${JSON.stringify(out)}`);
+}
+
+// 7) Destructive phone intent + Decision API down: NO rescue guess.
+{
+  fetchImpl = async () => ({ ok: false, status: 500, json: async () => ({}) });
+  const events = []; const executed = [];
+  const nestedCandidates = [
+    { serverId: "upsy", serverName: "Upsy", tool: "app_tools", description: "Lists apps", inputSchema: {}, destructive: false },
+    { serverId: "upsy", serverName: "Upsy", tool: "app_call", description: "Runs app tool", inputSchema: {}, destructive: false },
+  ];
+  const d = new Dispatcher({
+    apiKey: async () => "mock-key",
+    candidates: () => nestedCandidates,
+    contextText: () => "none",
+    executeTool: async (c, args) => {
+      executed.push({ tool: c.tool, args });
+      if (c.tool === "app_tools" && !args.app) return { result: "- mcp-phone1: My phone, x" };
+      if (c.tool === "app_tools") return { result: JSON.stringify([
+        { name: "phone_status", description: "Phone state", inputSchema: {} },
+        { name: "phone_reply_notification", description: "Reply", inputSchema: {} },
+      ]) };
+      return { result: "ran" };
+    },
+    executeInternal: async () => ({ result: "internal" }),
+    onEvent: (e) => events.push(e),
+    onCycles: () => {},
+  });
+  await d.run({ text: "use upsy phone and reply send yes", source: "live", heardAt: Date.now() });
+  assert.ok(!executed.some((x) => x.tool.startsWith("phone_")),
+    `no phone tool may run on a guess: ${JSON.stringify(executed)}`);
+}
+
 globalThis.fetch = realFetch;
-console.log("dispatch parallel mock tests passed (5)");
+console.log("dispatch parallel mock tests passed (7)");
