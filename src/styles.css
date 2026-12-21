@@ -161,6 +161,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   background: var(--shade-base-surface-1);
   border: none;
   overflow-y: auto;
+  overflow-x: hidden;
   overscroll-behavior: contain;
   /* Compositor-only slide: translate3d + will-change keeps the drawer on
      its own layer so weak phones don't repaint the page under it each
@@ -468,9 +469,18 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  /* Bleed compensation (Shifat 2026-12-21 20:39): icon buttons pull
+     Space M into the page gutter (negative margin) and the voice glow
+     bleeds Space M past the composer, but this overflow clip sat exactly
+     on the gutter edge — the top-left back button's state layer and the
+     glow were flat-clipped there. Negative margin + equal padding moves
+     the clip edge Space L into the gutter; content layout is unchanged. */
+  margin-inline: calc(-1 * var(--shade-space-l));
+  padding-inline: var(--shade-space-l);
 }
 .main-stage.is-settings {
-  padding: 0;
+  padding-top: 0;
+  padding-bottom: 0;
 }
 
 .stage-canvas {
@@ -504,6 +514,13 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* Explicit: overflow-y auto alone makes overflow-x compute to auto,
+     so the Space M negative-margin message action button forced a
+     horizontal scrollbar and its state layer clipped at the edge.
+     Bleed compensation keeps the button fully inside the clip. */
+  overflow-x: hidden;
+  margin-inline: calc(-1 * var(--shade-space-l));
+  padding-inline: var(--shade-space-l);
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   -webkit-overflow-scrolling: touch;
@@ -998,6 +1015,17 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* Horizontal scrollbar RCA (Shifat 2026-12-21 20:39): row lists and
+     disclosure triggers pull Space M into the gutter on both sides
+     (negative margins) so text aligns to the page edge while hover
+     surfaces breathe. Inside this scroller that overflowed the content
+     box by Space M — and overflow-y auto makes overflow-x compute to
+     auto, so a horizontal scrollbar appeared and row chevrons clipped.
+     Bleed compensation (negative margin + equal padding) lets the
+     negative-margin rows fit inside the clip exactly; layout unchanged. */
+  overflow-x: hidden;
+  margin-inline: calc(-1 * var(--shade-space-l));
+  padding-inline: var(--shade-space-l);
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   -webkit-overflow-scrolling: touch;
@@ -1636,7 +1664,8 @@ select {
     display: flex;
   }
   .main-stage.is-settings {
-    padding: var(--shade-space-m) 0 0;
+    /* Keep the Space L inline bleed compensation (see .main-stage). */
+    padding: var(--shade-space-m) var(--shade-space-l) 0;
   }
   .settings-page {
     max-width: 640px;
