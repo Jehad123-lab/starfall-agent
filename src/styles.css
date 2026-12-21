@@ -50,14 +50,25 @@ html {
   height: 0;
 }
 *::-webkit-scrollbar-thumb {
-  background: var(--shade-scrollbar-thumb);
+  /* Native thumb height follows the content ratio and can span almost
+     the whole track (Settings). Paint only its calm middle portion so
+     the visible pill reads shorter and quieter, while the native drag
+     target and scroll position behavior stay exact. The percentage
+     trim scales safely for both long and short content. */
+  --shade-scrollbar-thumb-current: var(--shade-scrollbar-thumb);
+  background: linear-gradient(
+    to bottom,
+    transparent 0 18%,
+    var(--shade-scrollbar-thumb-current) 18% 82%,
+    transparent 82% 100%
+  );
   border-radius: var(--shade-radius-full);
 }
 *::-webkit-scrollbar-thumb:hover {
-  background: var(--shade-scrollbar-thumb-hover);
+  --shade-scrollbar-thumb-current: var(--shade-scrollbar-thumb-hover);
 }
 *::-webkit-scrollbar-thumb:active {
-  background: var(--shade-scrollbar-thumb-active);
+  --shade-scrollbar-thumb-current: var(--shade-scrollbar-thumb-active);
 }
 html, body, #root {
   height: 100%;
