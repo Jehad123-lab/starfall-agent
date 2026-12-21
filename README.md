@@ -26,9 +26,9 @@ setup homework: it decides the small things by itself and asks only
 when an action is risky — send, delete, pay always wait for your
 spoken yes, never run silently.
 
-Quiet does not mean weak. Gemini Live 1 listens and speaks like a
-person while Gemini Decision 2 decides and executes in parallel
-through MCP — Upsy for your apps and memory, DroidPod / WinPod /
+Quiet does not mean weak. Gemini Live 1 hears you, replies like a
+person and calls tools, while Gemini Decision 2 helps choose the
+right tool in parallel; execution runs through MCP — Upsy for your apps and memory, DroidPod / WinPod /
 BrowserPod as hands on your own devices, or any custom MCP connector
 you add by link. Sign in with GitHub and memory, schedules and chat
 history live in your cloud account by default, so reminders and 24/7
@@ -49,59 +49,71 @@ screen in someone else's cloud.
 **Gemini Live 1 + Gemini Decision 2 + MCP SDK + GitHub OAuth +
 Vercel = Starfall**
 
-Same parallel architecture: Live 1 listens and talks, Decision 2
-decides and executes through MCP in parallel, GitHub OAuth carries
-your account, and Vercel hosts the cloud memory, 24/7 scheduling and
-relay. Default voice: **Nika**.
+Exact sequence: you ask → Live 1 hears and replies while Decision 2
+chooses what tool to call in parallel → Live 1 calls the chosen tool
+with typed arguments → the executor validates and runs it through MCP
+→ the result returns to Live to speak. Decision 2 only helps decide;
+it never generates arguments or executes. GitHub OAuth carries your
+account, and Vercel hosts the cloud memory, tool index, 24/7
+scheduling and relay. Default voice: **Nika**.
 
 ## Two lanes, in parallel
 
 ```
-YOU SPEAK ──► GEMINI LIVE 1 (ears + mouth) ──► talks back, barge-in
-                    │ propose_action (intent only)
+YOU ASK ──► GEMINI LIVE 1 hears + replies (never blocks)
+                    │ propose_action / native core call
                     ▼
-              DECISION 2 (brain + connectors dispatcher)  ∥ runs in parallel
-                    │ choice / noul / score:
-                    │ act now · ask confirm · wait · do nothing
+              DECISION 2 chooses the tool ∥ in parallel
+                    │ from the cloud-index shortlist (compact cards)
                     ▼
-              EXECUTOR ──► MCP functions: DroidPod · WinPod · BrowserPod
-                    │      any MCP server · memory · scheduling
-                    └──► progress events ──► Live speaks: "Got it… Done."
+              chosen schema injected to Live 1
+                    │ Live emits execute_chosen / native call
+                    │ with typed arguments
+                    ▼
+              EXECUTOR validates schema · permissions · spoken yes
+                    └──► MCP: Upsy · DroidPod · WinPod · BrowserPod
+                         any MCP server · memory · scheduling
+                         └──► compact result ──► Live speaks it
 ```
 
-- **Gemini Live 1 (`gemini-live-1`) is ears + mouth only.** It listens,
-  talks back like a person, shows transcripts, and can be interrupted
-  mid-sentence. When you want action, it emits one `propose_action`
-  intent. It never executes tools itself. Live 1 is Google's
-  recommended production upgrade from Gemini 4 Live — same paid-tier
-  list prices, better multi-step tool completion and voice consistency
-  in long sessions, 70+ languages, 2,000+ preset voices
-  ([docs](https://aistudio.google.com/docs/models/gemini-live-1)).
-  Default voice is **Nika** (warm and approachable); say "voice Kore"
-  or any preset name to change it — your pick is remembered.
-- **Gemini Decision 2 (`gemini-decision-2`) decides and executes, in
-  parallel to the voice loop.** It receives your intent, a compact
-  memory summary, schedule/event context, and the available MCP tool
-  catalog, then decides with choice/noul/score: act now, ask confirm,
-  wait, or do nothing. The executor API then calls the chosen
-  functions/MCPs. Read-only tools run in parallel; writes serialize
-  per connector. Progress events stream back and Live speaks short humane
-  updates without blocking listening. Say stop/cancel anytime —
-  Decision 2 re-decides.
+- **Gemini Live 1 (`gemini-live-1`) hears, talks and calls tools.** It
+  replies like a person, shows transcripts, and can be interrupted
+  mid-sentence. Frequent safe tools are declared natively with compact
+  typed schemas, so Live calls them directly. For everything else it
+  proposes the intent, Decision 2 chooses, the chosen schema is
+  injected back, and Live emits `execute_chosen` with typed arguments.
+  Default voice is **Nika**; say "voice Kore" or any preset name to
+  change it — your pick is remembered.
+- **Gemini Decision 2 (`gemini-decision-2`) only helps decide.** Per
+  Google's docs it is classification/routing/risk scoring
+  (choice/noul/score, zero generated output tokens, no function
+  calling), so it cannot invent tool arguments — and Starfall no
+  longer asks it to. It sees only a compact shortlist retrieved from
+  the per-GitHub-account cloud tool index (tool/argument metadata
+  only — never URLs, tokens or private endpoints), and only when
+  ambiguity or risk warrants it. Obvious safe calls skip it entirely.
+- **Ultra cost-efficient, super fast:** Live never carries all MCP
+  schemas (compact declarations ≈591 tokens vs ≈11,400 for all 96
+  Upsy schemas, estimate); Decision sees ≤32 compact candidate cards
+  (≈207 vs ≈1,167 tokens for all cards, estimate), never the full
+  catalog; results back to Live are bounded; retries are capped.
+  The executor validates typed arguments against the full MCP schema
+  before anything runs — missing required values are repaired from
+  your words or clarified with one plain question, and raw connector
+  errors never reach speech.
 - **Latency trail:** the activity feed timestamps heard → decided →
   tool started → done → spoken, so parallelism is visible, not claimed.
-- **Starfall operates itself:** Decision 2 also gets Starfall's own
-  internal tools (`src/app-tools.ts`) — every screen, theme, sounds,
-  name, voice, memory/schedule switch, connector and permission, Upsy,
-  account, AI-key screen, install and notifications. Say "make it dark",
-  "pause my phone connector", "connect Upsy", or "set everything up" and
-  it is done for you; saved connectors and Upsy reconnect automatically
-  on load, and memory + always-on schedules are on by default. Risky
-  changes ask for a spoken yes first. The only steps needing your own
-  tap are identity sign-in, pasting a secret key, and browser
+- **Starfall operates itself:** Starfall's own internal tools
+  (`src/app-tools.ts`) ride the same lanes — every screen, theme,
+  sounds, name, voice, memory/schedule switch, connector and
+  permission, Upsy, account, AI-key screen, install and notifications.
+  Risky changes ask for a spoken yes first. The only steps needing
+  your own tap are identity sign-in, pasting a secret key, and browser
   permission prompts.
-- **Honest fallback:** if Decision 2 is unavailable, intent is queued
-  and Starfall says so plainly. Risky tools never run on a guess.
+- **Honest limits:** if Decision 2 is unavailable for an ambiguous
+  request, Starfall asks plainly instead of guessing. Risky tools
+  never run on a guess. Guests (no GitHub sign-in) use the same index
+  locally on-device; the cloud index needs the GitHub account.
   No-key demo mode uses a labelled local matcher, safe tools only.
 
 **Connectors, unified:** Upsy + your pods are the only defaults, listed
@@ -130,7 +142,11 @@ every 5 minutes on Hobby), and Vercel Sandbox as **Starfall Computer**:
 a built-in internal hand (not a default connector) with a persistent
 per-account workspace — files, snapshots and export, encrypted in Blob
 and restored into the sandbox per run — plus a built-in cloud browser
-(headless Chromium, persistent profile, encrypted session state).
+(Chromium Lite: pinned chrome-headless-shell + agent-browser,
+**preinstalled in a template sandbox snapshot before first use** on
+the lite `vercel/sandbox/node:24` image at 1 vCPU, persistent profile,
+encrypted session state). No live install during a user task, ever:
+runtime only checks the preinstall and fails plainly if it is missing.
 Internet is on; private/localhost/metadata networks are denied at the
 sandbox firewall and browser URLs are validated server-side. No
 secrets or environment are passed in; delete/reset/restore and

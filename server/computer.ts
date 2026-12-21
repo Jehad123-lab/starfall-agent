@@ -43,8 +43,8 @@ export const COMPUTER_LIMITS = {
   maxSnapshots: 5,
   maxCommandChars: 2_000,
   runTimeoutMs: 30_000,
-  sandboxTimeoutMs: 120_000,
-  browserTimeoutMs: 150_000,
+  sandboxTimeoutMs: 180_000,
+  browserTimeoutMs: 90_000,
   maxOutputChars: 8_000,
   maxBrowserStateBytes: 512 * 1024,
 } as const;
@@ -327,6 +327,106 @@ export function applyComputerRunResult(
   }
   if (kept.length) next = { ...next, files: kept };
   return { ok: true, workspace: next };
+}
+
+/* ---- Chromium Lite preinstall (Shifat 2026-12-22 01:28 Dhaka) ---- */
+
+/**
+ * Hard rule: no live install for necessary stuff. The cloud browser is
+ * preinstalled into a template sandbox snapshot before first use:
+ * pinned chrome-headless-shell (the lite headless-only Chromium,
+ * ~132 MB zip vs ~209 MB full Chrome) + pinned agent-browser, the
+ * download verified by SHA-256. Account sandboxes fork from the
+ * template, so first browser use has zero install step. Runtime only
+ * checks the ready marker and fails plainly if it is missing — it
+ * never downloads or installs during a user task. Bump the template
+ * name whenever a pin changes so a fresh template is seeded.
+ */
+export const CHROMIUM_LITE = {
+  templateName: "starfall-computer-template-v1",
+  // Lightest compatible managed image: Ubuntu + Node 24 + pnpm.
+  // Universal adds Python + 4 coding agents we do not need; bare
+  // ubuntu lacks Node; Arch is rolling with no Node/Python and
+  // higher browser/library maintenance risk. Python/git/curl/unzip
+  // and Chromium system libs are preinstalled by the template seed.
+  image: "vercel/sandbox/node:24",
+  shellVersion: "159.0.8154.112",
+  shellSha256:
+    "698e182d4e1144476a76e1453057a7cd8b4a5532270ff8813942df620b02a802",
+  agentBrowserVersion: "0.45.1",
+  installDir: "$HOME/.starfall/chromium-lite",
+  executable:
+    "$HOME/.starfall/chromium-lite/chrome-headless-shell-linux64/chrome-headless-shell",
+} as const;
+
+const APT_DEPS = [
+  "libnss3", "libnspr4", "libatk1.0-0t64", "libatk1.0-0",
+  "libatk-bridge2.0-0t64", "libatk-bridge2.0-0", "libcups2t64",
+  "libcups2", "libdrm2", "libxkbcommon0", "libxcomposite1",
+  "libxdamage1", "libxfixes3", "libxrandr2", "libgbm1",
+  "libasound2t64", "libasound2", "libpango-1.0-0", "libcairo2",
+  "libatspi2.0-0t64", "libatspi2.0-0", "fonts-liberation",
+];
+const DNF_DEPS = [
+  "nss", "nspr", "libxkbcommon", "atk", "at-spi2-atk", "at-spi2-core",
+  "libXcomposite", "libXdamage", "libXrandr", "libXfixes", "libXcursor",
+  "libXi", "libXtst", "libXScrnSaver", "libXext", "mesa-libgbm",
+  "libdrm", "mesa-libGL", "mesa-libEGL", "cups-libs", "alsa-lib",
+  "pango", "cairo", "gtk3", "dbus-libs",
+];
+
+/**
+ * Provisioning-only seed script. Runs inside the template sandbox's
+ * onCreate hook (before any user task), never at browser runtime.
+ * Idempotent: a ready marker + executable short-circuits everything.
+ */
+export function chromiumLiteSeedScript(): string {
+  const { shellVersion, shellSha256, agentBrowserVersion } = CHROMIUM_LITE;
+  return [
+    "set -eu",
+    `DIR="${CHROMIUM_LITE.installDir}"`,
+    `BIN="${CHROMIUM_LITE.executable}"`,
+    'if [ -f "$DIR/chromium-lite.json" ] && [ -x "$BIN" ] && command -v agent-browser >/dev/null 2>&1; then exit 0; fi',
+    // Necessary base tools, preinstalled once in the template.
+    'need=""',
+    'for c in curl unzip git python3; do command -v "$c" >/dev/null 2>&1 || need="$need $c"; done',
+    'if [ -n "$need" ]; then',
+    "  if command -v apt-get >/dev/null 2>&1; then",
+    "    sudo apt-get update -qq >/dev/null 2>&1 || true",
+    '    sudo apt-get install -y -qq --no-install-recommends ca-certificates $need >/dev/null 2>&1',
+    "  elif command -v dnf >/dev/null 2>&1; then",
+    "    sudo dnf install -y --skip-broken ca-certificates $need >/dev/null 2>&1",
+    "  fi",
+    "fi",
+    'mkdir -p "$DIR"',
+    `npm install -g agent-browser@${agentBrowserVersion} >/dev/null 2>&1`,
+    'cd "$DIR"',
+    `curl -fsSL -o shell.zip "https://storage.googleapis.com/chrome-for-testing-public/${shellVersion}/linux64/chrome-headless-shell-linux64.zip"`,
+    `echo "${shellSha256}  shell.zip" | sha256sum -c - >/dev/null`,
+    "unzip -oq shell.zip && rm -f shell.zip",
+    'chmod +x "$BIN"',
+    'if ! "$BIN" --version >/dev/null 2>&1; then',
+    "  if command -v apt-get >/dev/null 2>&1; then",
+    "    sudo apt-get update -qq >/dev/null 2>&1 || true",
+    `    for p in ${APT_DEPS.join(" ")}; do sudo apt-get install -y -qq --no-install-recommends "$p" >/dev/null 2>&1 || true; done`,
+    "  elif command -v dnf >/dev/null 2>&1; then",
+    `    sudo dnf install -y --skip-broken ${DNF_DEPS.join(" ")} >/dev/null 2>&1 || true`,
+    "    sudo ldconfig >/dev/null 2>&1 || true",
+    "  fi",
+    "fi",
+    '"$BIN" --version >/dev/null',
+    "agent-browser --version >/dev/null",
+    `printf '{"shell":"${shellVersion}","agentBrowser":"${agentBrowserVersion}"}' > "$DIR/chromium-lite.json"`,
+  ].join("\n");
+}
+
+/** Runtime check only — no download, no install, ever. */
+export function chromiumLiteReadyScript(): string {
+  return [
+    `test -f "${CHROMIUM_LITE.installDir}/chromium-lite.json"`,
+    `test -x "${CHROMIUM_LITE.executable}"`,
+    "command -v agent-browser >/dev/null 2>&1",
+  ].join(" && ");
 }
 
 /* ---- Cloud browser guards ---- */

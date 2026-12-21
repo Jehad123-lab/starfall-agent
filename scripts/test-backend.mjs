@@ -37,7 +37,11 @@ assert.match(read("../src/mcp.ts"), /serverSide/);
 const vercel = JSON.parse(read("../vercel.json"));
 assert.equal(vercel.fluid, true);
 assert.equal(vercel.functions["api/**/*.ts"].maxDuration, 300);
-assert.deepEqual(vercel.crons, [{ path: "/api/cron/run", schedule: "0 3 * * *" }]);
+// Daily executor backup + daily Chromium Lite template pre-provision.
+assert.deepEqual(vercel.crons, [
+  { path: "/api/cron/run", schedule: "0 3 * * *" },
+  { path: "/api/cron", schedule: "30 3 * * *" },
+]);
 assert.match(read("../.github/workflows/starfall-cron.yml"), /\*\/5 \* \* \* \*/);
 assert.match(read("../api/_account.ts"), /@vercel\/blob/);
 assert.equal(existsSync(new URL("../api/sandbox.ts", import.meta.url)), true);

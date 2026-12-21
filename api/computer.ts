@@ -1,8 +1,11 @@
 // Starfall Computer API — full server side, GitHub OAuth account.
 // Built-in internal hand (not a connector): persistent per-account
 // workspace encrypted in private Blob, restored into a Vercel Sandbox
-// per run; cloud browser = headless Chromium (agent-browser) in the
-// same sandbox with a persistent profile + encrypted session state.
+// per run; cloud browser = Chromium Lite (pinned chrome-headless-shell
+// + agent-browser) PREINSTALLED in a template sandbox snapshot before
+// first use — account sandboxes fork from the template and runtime
+// never downloads/installs during a user task (Shifat hard rule,
+// 2026-12-22 01:28 Dhaka). Persistent profile + encrypted state.
 // Internet ON; private/metadata subnets denied at the sandbox firewall
 // and URLs validated server-side. No env/secrets passed into the
 // sandbox. Hobby is hard-capped: quota exhaustion pauses creation with
@@ -14,9 +17,11 @@ import {
   clientIp, decryptSecret, encryptSecret, json, rateLimited,
 } from "./_cloud.js";
 import {
-  COMPUTER_LIMITS, COMPUTER_NETWORK_POLICY, applyComputerRunResult,
-  browserRisk, computerStatus, deleteComputerFile, exportComputer,
-  listComputerFiles, putComputerFile, readComputerFile, resetComputer,
+  CHROMIUM_LITE, COMPUTER_LIMITS, COMPUTER_NETWORK_POLICY,
+  applyComputerRunResult, browserRisk, chromiumLiteReadyScript,
+  chromiumLiteSeedScript, computerStatus, deleteComputerFile,
+  exportComputer, listComputerFiles, putComputerFile, readComputerFile,
+  resetComputer,
   restoreComputerSnapshot, sanitizeComputerWorkspace, seedComputerWorkspace,
   snapshotComputer, validateBrowserUrl, writeComputerFile,
   type ComputerWorkspace,
@@ -60,16 +65,72 @@ export async function deleteComputer(sub: string): Promise<void> {
 
 type Box = Awaited<ReturnType<typeof Sandbox.getOrCreate>>;
 
+const SANDBOX_CONFIG = {
+  // Lite base image + 1 vCPU (2 GB RAM): enough for one browser or
+  // computer task, half the memory quota burn of 2 vCPUs, and every
+  // session stops promptly in a finally block (snapshot, no idle).
+  image: CHROMIUM_LITE.image,
+  timeout: COMPUTER_LIMITS.sandboxTimeoutMs,
+  resources: { vcpus: 1 },
+  networkPolicy: COMPUTER_NETWORK_POLICY as never,
+  persistent: true,
+  keepLastSnapshots: { count: 1, deleteEvicted: true },
+  tags: { app: "starfall", purpose: "computer" },
+} as const;
+
+/**
+ * Provision the Chromium Lite template sandbox (preinstall step).
+ * Runs from cron and before a new account sandbox is forked — never
+ * during a browser/computer task. The seed itself runs in onCreate,
+ * i.e. at template creation, and stopping the template snapshots the
+ * preinstalled browser for every future fork. Idempotent.
+ */
+export async function provisionComputerTemplate(): Promise<boolean> {
+  let template: Box | null = null;
+  try {
+    template = await Sandbox.getOrCreate({
+      ...SANDBOX_CONFIG,
+      timeout: 300_000, // provisioning only; user sessions stay at 180s
+      name: CHROMIUM_LITE.templateName,
+      tags: { app: "starfall", purpose: "computer-template" },
+      onCreate: async (sbx) => {
+        const seed = await sbx.runCommand("sh", ["-c", chromiumLiteSeedScript()],
+          { timeoutMs: 240_000 });
+        if (seed.exitCode !== 0) throw new Error("chromium lite seed failed");
+      },
+    });
+    const ready = await template.runCommand("sh", ["-c", chromiumLiteReadyScript()],
+      { timeoutMs: 15_000 }).catch(() => null);
+    if (!ready || ready.exitCode !== 0) {
+      // Template exists but its seed never completed (e.g. an earlier
+      // provisioning run died). Repair it here, in provisioning —
+      // still before first use, never inside a user task.
+      const seed = await template.runCommand("sh", ["-c", chromiumLiteSeedScript()],
+        { timeoutMs: 240_000 }).catch(() => null);
+      if (!seed || seed.exitCode !== 0) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  } finally {
+    // Stop = snapshot: the preinstalled browser is baked in for forks.
+    await template?.stop().catch(() => undefined);
+  }
+}
+
 async function openSandbox(sub: string): Promise<Box> {
   const vault = await computerVault(sub);
-  return Sandbox.getOrCreate({
-    name: `starfall-computer-${vault}`,
-    timeout: 240_000,
-    resources: { vcpus: 2 },
-    networkPolicy: COMPUTER_NETWORK_POLICY as never,
-    persistent: true,
-    keepLastSnapshots: { count: 1, deleteEvicted: true },
-    tags: { app: "starfall", purpose: "computer" },
+  const name = `starfall-computer-${vault}`;
+  try {
+    return await Sandbox.get({ name });
+  } catch { /* first boot forks from the preinstalled template below */ }
+  if (!(await provisionComputerTemplate())) {
+    throw new Error("computer template is still being prepared");
+  }
+  return Sandbox.fork({
+    ...SANDBOX_CONFIG,
+    sourceSandbox: CHROMIUM_LITE.templateName,
+    name,
   });
 }
 
@@ -90,12 +151,10 @@ async function collectFiles(box: Box) {
     { timeoutMs: 15_000 });
   const paths = (await listing.stdout()).split("\n")
     .map((p) => p.trim().replace(/^\.\//, "")).filter(Boolean);
-  const files: { path: string; contentB64: string }[] = [];
-  for (const path of paths) {
-    const buf = await box.readFileToBuffer({ path: `${WORKDIR}/${path}` }).catch(() => null);
-    if (buf) files.push({ path, contentB64: buf.toString("base64") });
-  }
-  return files;
+  const bufs = await Promise.all(paths.map((path) =>
+    box.readFileToBuffer({ path: `${WORKDIR}/${path}` }).catch(() => null)));
+  return paths.flatMap((path, i) => bufs[i]
+    ? [{ path, contentB64: bufs[i]!.toString("base64") }] : []);
 }
 
 const freeLimit = () => json({
@@ -107,18 +166,33 @@ async function runInComputer(sub: string, ws: ComputerWorkspace, command: string
   try {
     box = await openSandbox(sub);
     await restoreFiles(box, ws);
-    const result = await box.runCommand({
-      cmd: "sh", args: ["-c", command],
-      cwd: WORKDIR, timeoutMs: COMPUTER_LIMITS.runTimeoutMs,
-    });
-    const [stdout, stderr] = await Promise.all([result.stdout(), result.stderr()]);
-    const files = await collectFiles(box);
+    // Long jobs run as bounded chunks inside Hobby quotas: each chunk
+    // checkpoints its files back to the encrypted workspace and stops
+    // the sandbox (snapshot, no idle burn), so the next chunk resumes
+    // exactly where this one ended — across stop/resume and devices.
+    let result: Awaited<ReturnType<Box["runCommand"]>> | null = null;
+    try {
+      result = await box.runCommand({
+        cmd: "sh", args: ["-c", command],
+        cwd: WORKDIR, timeoutMs: COMPUTER_LIMITS.runTimeoutMs,
+      });
+    } catch { /* chunk budget hit: checkpoint below, then resume */ }
+    const files = await collectFiles(box).catch(() => []);
     const applied = applyComputerRunResult(ws, files, {
-      command, exitCode: result.exitCode, at: Date.now(),
+      command, exitCode: result?.exitCode ?? 124, at: Date.now(),
     });
     await saveWorkspace(sub, applied.workspace);
+    if (!result) {
+      return json({
+        ok: false, checkpointed: true, resumable: true,
+        error: "That chunk reached its free compute budget. Progress is checkpointed and saved — ask me to continue and I will resume from the same files. Nothing was charged.",
+        status: computerStatus(applied.workspace),
+      });
+    }
+    const [stdout, stderr] = await Promise.all([result.stdout(), result.stderr()]);
     return json({
       ok: result.exitCode === 0, exitCode: result.exitCode,
+      checkpointed: true, resumable: result.exitCode !== 0,
       stdout: stdout.slice(0, COMPUTER_LIMITS.maxOutputChars),
       stderr: stderr.slice(0, COMPUTER_LIMITS.maxOutputChars),
       status: computerStatus(applied.workspace),
@@ -130,18 +204,21 @@ async function runInComputer(sub: string, ws: ComputerWorkspace, command: string
   }
 }
 
-/** Install agent-browser + Chromium once per persistent sandbox. */
+/**
+ * Runtime check only: Chromium Lite must already be preinstalled from
+ * the template snapshot. Missing = fail plainly, never live-install
+ * during a user task (Shifat hard rule, 2026-12-22 01:28 Dhaka).
+ */
 async function ensureBrowser(box: Box): Promise<boolean> {
-  const check = await box.runCommand("sh", ["-c", "command -v agent-browser"],
+  const check = await box.runCommand("sh", ["-c", chromiumLiteReadyScript()],
     { timeoutMs: 10_000 }).catch(() => null);
-  if (check && check.exitCode === 0) return true;
-  const install = await box.runCommand("sh", ["-c",
-    "npm install -g agent-browser >/dev/null 2>&1 && " +
-    "(agent-browser install --with-deps >/dev/null 2>&1 || agent-browser install >/dev/null 2>&1) && " +
-    "command -v agent-browser"],
-    { timeoutMs: COMPUTER_LIMITS.browserTimeoutMs }).catch(() => null);
-  return Boolean(install && install.exitCode === 0);
+  return Boolean(check && check.exitCode === 0);
 }
+
+const browserNotReady = () => json({
+  error: "The cloud browser is still being prepared. It is preinstalled before first use, so nothing downloads during your task — please try again in a little while. Nothing was charged.",
+  browser_preparing: true,
+}, 503);
 
 const shQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
@@ -172,7 +249,7 @@ async function browserAction(
   let box: Box | null = null;
   try {
     box = await openSandbox(sub);
-    if (!(await ensureBrowser(box))) return freeLimit();
+    if (!(await ensureBrowser(box))) return browserNotReady();
     // Restore encrypted session state (cookies/storage) if we have it.
     if (ws.browser?.stateB64) {
       await box.writeFiles([{
@@ -180,7 +257,7 @@ async function browserAction(
         content: Buffer.from(ws.browser.stateB64, "base64"),
       }]).catch(() => undefined);
     }
-    const ab = `agent-browser --profile ${PROFILE_DIR}`;
+    const ab = `AGENT_BROWSER_EXECUTABLE_PATH="${CHROMIUM_LITE.executable}" agent-browser --profile ${PROFILE_DIR}`;
     const steps: string[] = [];
     if (ws.browser?.stateB64) steps.push(`${ab} state load ${STATE_PATH} >/dev/null 2>&1 || true`);
     if (url) steps.push(`${ab} open ${shQuote(url)}`);
