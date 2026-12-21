@@ -8,8 +8,13 @@ import { CaretRight } from "@phosphor-icons/react/dist/csr/CaretRight";
 import { Check } from "@phosphor-icons/react/dist/csr/Check";
 import { Clock } from "@phosphor-icons/react/dist/csr/Clock";
 import { ClockCounterClockwise } from "@phosphor-icons/react/dist/csr/ClockCounterClockwise";
+import { Copy } from "@phosphor-icons/react/dist/csr/Copy";
 import { DownloadSimple } from "@phosphor-icons/react/dist/csr/DownloadSimple";
 import { Export } from "@phosphor-icons/react/dist/csr/Export";
+import { File as FileIcon } from "@phosphor-icons/react/dist/csr/File";
+import { FileAudio } from "@phosphor-icons/react/dist/csr/FileAudio";
+import { FilePdf } from "@phosphor-icons/react/dist/csr/FilePdf";
+import { FileText } from "@phosphor-icons/react/dist/csr/FileText";
 import { GearSix } from "@phosphor-icons/react/dist/csr/GearSix";
 import { HandPalm } from "@phosphor-icons/react/dist/csr/HandPalm";
 import { Key } from "@phosphor-icons/react/dist/csr/Key";
@@ -61,11 +66,20 @@ import {
   newMcpServer, isDestructive, type McpServerConfig, type McpScope,
 } from "./mcp";
 import { registerServiceWorker, acquireWakeLock, isStandalone, isIos, type InstallPromptEvent } from "./pwa";
+import {
+  FILE_ACCEPT,
+  buildContextPayload,
+  formatFileSize,
+  validateAndBuildAttachments,
+  type AttachmentKind,
+  type AttachmentMeta,
+  type PendingAttachment,
+} from "./attachments";
 import { Button } from "./components/core/Button";
 import { shadeTokens } from "./theme";
 
 interface FeedItem { id: number; text: string; source: string; at: string }
-interface ChatMsg { id: number; role: "user" | "assistant"; text: string }
+interface ChatMsg { id: number; role: "user" | "assistant"; text: string; attachments?: AttachmentMeta[] }
 interface PendingCall {
   server: McpServerConfig; tool: string; args: Record<string, unknown>; why: string;
 }
@@ -211,6 +225,8 @@ export default function App() {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
   const [panelOpen, setPanelOpen] = useState(false);
   const [typed, setTyped] = useState("");
+  const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
+  const [fileStatus, setFileStatus] = useState<{ text: string; isError: boolean } | null>(null);
   const [status, setStatus] = useState("Ready when you are.");
   const [busy, setBusy] = useState(false);
   const [usageTokens, setUsageTokens] = useState(0);
@@ -273,7 +289,20 @@ export default function App() {
   const feedIdRef = useRef(1);
   const msgIdRef = useRef(1);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const attachmentsRef = useRef<PendingAttachment[]>([]);
+  attachmentsRef.current = attachments;
+  const typedRef = useRef("");
+  typedRef.current = typed;
+  const messagesRef = useRef<ChatMsg[]>([]);
+  messagesRef.current = messages;
+  const objectUrlsRef = useRef(new Set<string>());
   const [composerOverflow, setComposerOverflow] = useState(false);
+  const [copiedMsgId, setCopiedMsgId] = useState<number | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+  }, []);
   const tabsScrollRef = useRef<HTMLElement | null>(null);
   const activeTabRef = useRef<HTMLAnchorElement | null>(null);
   const [tabsFade, setTabsFade] = useState<{ left: boolean; right: boolean }>({ left: false, right: false });
@@ -308,11 +337,37 @@ export default function App() {
     setFeed((f) => [{ id: feedIdRef.current++, text, source, at: now() }, ...f].slice(0, 50));
   }, []);
 
-  const pushMessage = useCallback((role: "user" | "assistant", raw: string) => {
-    const text = raw.trim();
-    if (!text) return;
-    setMessages((prev) => [...prev, { id: msgIdRef.current++, role, text }].slice(-80));
+  const trackUrl = useCallback((url?: string) => {
+    if (url) objectUrlsRef.current.add(url);
   }, []);
+
+  const revokeUrl = useCallback((url?: string) => {
+    if (!url) return;
+    if (objectUrlsRef.current.delete(url)) {
+      URL.revokeObjectURL(url);
+    }
+  }, []);
+
+  const setFileMessage = useCallback((text: string, isError: boolean) => {
+    setFileStatus({ text, isError });
+    setStatus(text);
+  }, []);
+
+  const pushMessage = useCallback((role: "user" | "assistant", raw: string, msgAttachments?: AttachmentMeta[]) => {
+    const text = raw.trim();
+    if (!text && (!msgAttachments || msgAttachments.length === 0)) return;
+    setMessages((prev) => {
+      const next = [...prev, { id: msgIdRef.current++, role, text, attachments: msgAttachments }];
+      if (next.length > 80) {
+        const evicted = next.slice(0, next.length - 80);
+        for (const m of evicted) {
+          for (const a of m.attachments ?? []) revokeUrl(a.previewUrl);
+        }
+        return next.slice(-80);
+      }
+      return next;
+    });
+  }, [revokeUrl]);
 
   /** Demo-mode voice only (no key). With a key, Gemini Live speaks. */
   const speakDemo = useCallback((text: string) => {
@@ -413,6 +468,8 @@ export default function App() {
       window.removeEventListener("beforeinstallprompt", onPrompt);
       window.removeEventListener("appinstalled", onInstalled);
       liveRef.current?.close();
+      for (const url of objectUrlsRef.current) URL.revokeObjectURL(url);
+      objectUrlsRef.current.clear();
     };
   }, [log]);
 
@@ -768,6 +825,108 @@ export default function App() {
     setStatus(message);
   }, []);
 
+  const sendAttachmentsAndText = useCallback(async (
+    rawText: string,
+    items: PendingAttachment[],
+    mode: "live" | "demo" | "not-live",
+  ) => {
+    const text = rawText.trim();
+    if (!text && items.length === 0) return;
+
+    if (items.length === 0) {
+      pushMessage("user", text);
+      if (mode === "live") {
+        liveRef.current?.sendText(text);
+        log(`You (typed): “${text}”`, "you");
+      } else if (mode === "not-live") {
+        setStatus("Tap Talk to open Gemini Live, then send again.");
+      } else {
+        void handleDemoGoalRef.current(text);
+      }
+      return;
+    }
+
+    const payload = await buildContextPayload(text, items, { liveOpen: mode === "live" });
+    const fileNames = items.map((a) => a.name).join(", ");
+    const fileSummary = `${items.length} file${items.length === 1 ? "" : "s"}: ${fileNames}`;
+    let failedCount = payload.failedImageCount;
+
+    if (mode === "live") {
+      // Send downscaled image frames before the accompanying text context.
+      const sendFailedNames = new Set<string>();
+      for (const img of payload.images) {
+        const ok = liveRef.current?.sendImage(img.data, img.mimeType) ?? false;
+        if (!ok) {
+          failedCount += 1;
+          sendFailedNames.add(img.name);
+        }
+      }
+      const meta = sendFailedNames.size
+        ? payload.threadMeta.map((m) =>
+            m.kind === "image" && sendFailedNames.has(m.name)
+              ? { ...m, note: "Couldn't send to Live" }
+              : m,
+          )
+        : payload.threadMeta;
+      pushMessage("user", text, meta);
+      liveRef.current?.sendText(payload.combinedText);
+      // Privacy: log names/count only, never file contents or base64.
+      log(text ? `You (typed): “${text}” (${fileSummary})` : `You sent ${fileSummary}.`, "you");
+      if (failedCount > 0) {
+        setFileMessage(
+          failedCount === 1
+            ? "Could not send that image to Gemini Live."
+            : `Could not send ${failedCount} images to Gemini Live.`,
+          true,
+        );
+      }
+    } else if (mode === "not-live") {
+      // Show attachments in the thread right away with an honest status so
+      // nothing is silently lost when Live isn't open yet.
+      pushMessage("user", text, payload.threadMeta);
+      log(text ? `You queued: “${text}” (${fileSummary}, Live not open)` : `Queued ${fileSummary} (Live not open).`, "you");
+      const imageCount = items.filter((a) => a.kind === "image").length;
+      if (imageCount === 1) {
+        setFileMessage("Tap Talk to open Gemini Live. Your image wasn't sent yet.", false);
+      } else if (imageCount > 1) {
+        setFileMessage("Tap Talk to open Gemini Live. Your images weren't sent yet.", false);
+      } else {
+        setFileMessage("Tap Talk to open Gemini Live, then send again. Your files are shown above, not sent yet.", false);
+      }
+    } else {
+      pushMessage("user", text, payload.threadMeta);
+      log(text ? `You (demo): “${text}” (${fileSummary})` : `You shared ${fileSummary} in demo mode.`, "you");
+      void handleDemoGoalRef.current(payload.combinedText);
+    }
+  }, [log, pushMessage, setFileMessage]);
+
+  const onPickFiles = (files: FileList | null) => {
+    const picked = Array.from(files ?? []);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    if (!picked.length) return;
+    const { accepted, error } = validateAndBuildAttachments(picked, attachmentsRef.current);
+    if (accepted.length) {
+      for (const item of accepted) trackUrl(item.previewUrl);
+      setAttachments((prev) => [...prev, ...accepted]);
+    }
+    if (error) {
+      setFileMessage(error, true);
+    } else if (fileStatus && status === fileStatus.text) {
+      setFileStatus(null);
+      if (liveState === "off" && !demoListening) setStatus("Ready when you are.");
+    }
+  };
+
+  const removeAttachment = (id: string) => {
+    const target = attachmentsRef.current.find((a) => a.id === id);
+    if (target) revokeUrl(target.previewUrl);
+    setAttachments((prev) => prev.filter((a) => a.id !== id));
+    if (fileStatus && status === fileStatus.text) {
+      setFileStatus(null);
+      if (liveState === "off" && !demoListening) setStatus("Ready when you are.");
+    }
+  };
+
   const startLive = useCallback(async () => {
     const key = keyRef.current;
     if (!key) return;
@@ -854,6 +1013,17 @@ export default function App() {
         ? `Listening — Decision 2 has ${handCount} hand tools ready. Just tell me.`
         : "Listening. Pair a hand in Hands and Decision 2 can act, too.");
       log(`Live session open (ears+mouth, voice ${voice}, auth: ${session.authRoute}, propose_action only; Decision 2 dispatcher parallel, ${handCount} MCP tools).`, "live");
+      // If files were queued before Talk opened Live, keep chips visible while
+      // connecting and send their context/images once the session is open.
+      if (attachmentsRef.current.length > 0) {
+        const queued = attachmentsRef.current;
+        const queuedText = typedRef.current;
+        setAttachments([]);
+        setTyped("");
+        setUserText("");
+        if (fileInputRef.current) fileInputRef.current.value = "";
+        void sendAttachmentsAndText(queuedText, queued, "live");
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "could not connect";
       session.close();
@@ -862,7 +1032,7 @@ export default function App() {
       setStatus(`Could not start Gemini Live: ${msg}. Check your key and connection, then try again.`);
       log(`Live connect failed: ${msg}`, "live");
     }
-  }, [handleLiveToolCall, log, memoryGate, pushMessage, saveFact, thinking, toolCandidates, touchMemory, voice]);
+  }, [handleLiveToolCall, log, memoryGate, pushMessage, saveFact, sendAttachmentsAndText, thinking, toolCandidates, touchMemory, voice]);
 
   /** No-key demo goal: local match → same trust gate → browser voice. */
   const handleDemoGoal = useCallback(async (spoken: string) => {
@@ -1020,18 +1190,18 @@ export default function App() {
 
   const sendTyped = () => {
     const text = typed.trim();
-    if (!text) return;
+    const items = attachmentsRef.current;
+    if (!text && items.length === 0) return;
     setTyped("");
     setUserText("");
-    pushMessage("user", text);
-    if (liveState === "live") {
-      liveRef.current?.sendText(text);
-      log(`You (typed): “${text}”`, "you");
-    } else if (keyRef.current) {
-      setStatus("Tap Talk to open Gemini Live, then send again.");
-    } else {
-      void handleDemoGoal(text);
-    }
+    setAttachments([]);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    const mode = liveState === "live"
+      ? "live"
+      : keyRef.current
+        ? "not-live"
+        : "demo";
+    void sendAttachmentsAndText(text, items, mode);
   };
 
   /**
@@ -1496,10 +1666,22 @@ export default function App() {
   };
 
   const startNewChat = () => {
+    for (const a of attachmentsRef.current) revokeUrl(a.previewUrl);
+    for (const m of messagesRef.current) {
+      for (const a of m.attachments ?? []) revokeUrl(a.previewUrl);
+    }
+    setAttachments([]);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    setFileStatus(null);
     setMessages([]);
     setUserText("");
     setAgentText("");
     setTyped("");
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+    setCopiedMsgId(null);
     if (liveState === "off" && !demoListening) setStatus("Ready when you are.");
     const wasMain = route.page === "main";
     navigate({ page: "main" });
@@ -1537,16 +1719,68 @@ export default function App() {
   const activeWorking = listening || liveState === "connecting" || busy;
   const topStatusLabel = listening ? "Listening" : liveState === "connecting" ? "Connecting" : busy ? "Working" : "";
   const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant")?.text;
+  const isFileNotice = Boolean(fileStatus && status === fileStatus.text);
+  const isCopyError = status.startsWith("Could not copy");
+  const isInlineError = isFileNotice ? fileStatus!.isError : /^Could not/i.test(status);
   const showInlineStatus = Boolean(
     status
-    && !activeWorking
-    && !pending
+    && (isFileNotice || isCopyError || (!activeWorking && !pending))
     && status !== "Ready when you are."
     && !status.startsWith("Paused.")
     && !status.startsWith("Listening")
     && !status.startsWith("Connecting")
     && status !== lastAssistant
   );
+
+  const copyAssistantMessage = async (id: number, text: string) => {
+    let ok = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.top = "0";
+      ta.style.left = "-9999px";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      try {
+        ta.select();
+        ok = document.execCommand("copy");
+      } catch {
+        ok = false;
+      } finally {
+        ta.remove();
+      }
+    }
+    if (ok) {
+      setCopiedMsgId(id);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => {
+        setCopiedMsgId((cur) => (cur === id ? null : cur));
+        copyTimerRef.current = null;
+      }, 1800);
+      if (status.startsWith("Could not copy")) {
+        setStatus("Ready when you are.");
+      }
+    } else {
+      setStatus("Could not copy. Select the text to copy it.");
+    }
+  };
+
+  const renderAttachmentIcon = (kind: AttachmentKind, name: string) => {
+    if (kind === "audio") return <FileAudio size={18} weight="regular" aria-hidden="true" />;
+    if (kind === "text") return <FileText size={18} weight="regular" aria-hidden="true" />;
+    if (name.toLowerCase().endsWith(".pdf")) return <FilePdf size={18} weight="regular" aria-hidden="true" />;
+    return <FileIcon size={18} weight="regular" aria-hidden="true" />;
+  };
   const savedMemoryCount = memory ? visibleRecords(memory.records).length : 0;
   const activeScheduleCount = memory ? memory.schedules.filter((x) => !x.deleted && x.enabled).length : 0;
   const memoryHint = !memory
@@ -1785,7 +2019,50 @@ export default function App() {
                 <div className="thread" role="log" aria-live="polite">
                   {messages.map((m) => (
                     <div key={m.id} className={`msg ${m.role}`}>
-                      {m.text}
+                      {m.attachments && m.attachments.length > 0 && (
+                        <div className="msg-attachments">
+                          {m.attachments.map((a, idx) => (
+                            <div key={`${m.id}-att-${idx}`} className="msg-attach-chip">
+                              {a.kind === "image" && a.previewUrl ? (
+                                <img className="msg-attach-thumb" src={a.previewUrl} alt={a.name} />
+                              ) : (
+                                <span className="attach-icon" aria-hidden="true">
+                                  {renderAttachmentIcon(a.kind, a.name)}
+                                </span>
+                              )}
+                              <span className="attach-meta">
+                                <span className="attach-name" title={a.name}>{a.name}</span>
+                                <span className="attach-size">
+                                  {formatFileSize(a.size)}{a.note ? ` · ${a.note}` : ""}
+                                </span>
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {m.text && <div className="msg-text">{m.text}</div>}
+                      {m.role === "assistant" && m.text && (
+                        <div className="msg-actions">
+                          <Button
+                            type="button"
+                            variant="tertiary"
+                            size="M"
+                            customRadius="full"
+                            customColor={copiedMsgId === m.id ? "#6dd78c" : "#9499a3"}
+                            className="msg-action-btn"
+                            onClick={() => void copyAssistantMessage(m.id, m.text)}
+                            aria-label="Copy"
+                            title={copiedMsgId === m.id ? "Copied" : "Copy"}
+                          >
+                            {copiedMsgId === m.id
+                              ? <Check size={16} weight="regular" aria-hidden="true" />
+                              : <Copy size={16} weight="regular" aria-hidden="true" />}
+                          </Button>
+                          <span className="sr-only" role="status" aria-live="polite">
+                            {copiedMsgId === m.id ? "Copied." : ""}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   ))}
                   {userText.trim() && (
@@ -1798,7 +2075,7 @@ export default function App() {
               )}
 
               {showInlineStatus && (
-                <p className={`inline-status ${/^Could not/i.test(status) ? "is-error" : ""}`} role="status" aria-live="polite">
+                <p className={`inline-status ${isInlineError ? "is-error" : ""}`} role="status" aria-live="polite">
                   {status}
                 </p>
               )}
@@ -1816,6 +2093,48 @@ export default function App() {
             </section>
 
             <div className="composer-wrap">
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept={FILE_ACCEPT}
+                style={{ display: "none" }}
+                aria-hidden="true"
+                tabIndex={-1}
+                onChange={(e) => onPickFiles(e.target.files)}
+              />
+              {attachments.length > 0 && (
+                <div className="attach-strip" role="list" aria-label="Attached files">
+                  {attachments.map((a) => (
+                    <div key={a.id} className="attach-chip" role="listitem">
+                      {a.kind === "image" && a.previewUrl ? (
+                        <img className="attach-thumb" src={a.previewUrl} alt="" />
+                      ) : (
+                        <span className="attach-icon" aria-hidden="true">
+                          {renderAttachmentIcon(a.kind, a.name)}
+                        </span>
+                      )}
+                      <span className="attach-meta">
+                        <span className="attach-name" title={a.name}>{a.name}</span>
+                        <span className="attach-size">{formatFileSize(a.size)}</span>
+                      </span>
+                      <Button
+                        type="button"
+                        variant="tertiary"
+                        size="S"
+                        customRadius="full"
+                        customColor="#b0b4bc"
+                        className="attach-remove"
+                        onClick={() => removeAttachment(a.id)}
+                        aria-label={`Remove ${a.name}`}
+                        title={`Remove ${a.name}`}
+                      >
+                        <X size={14} weight="regular" aria-hidden="true" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="composer">
                 <div className="composer-add-slot">
                   <Button
@@ -1825,9 +2144,9 @@ export default function App() {
                     customRadius="full"
                     customColor="#b0b4bc"
                     className="composer-add"
-                    onClick={() => navigate({ page: "settings", section: "hands" })}
-                    aria-label="Pair hands"
-                    title="Pair hands"
+                    onClick={() => fileInputRef.current?.click()}
+                    aria-label="Add files"
+                    title="Add files"
                   >
                     <Plus size={20} weight="regular" aria-hidden="true" />
                   </Button>
@@ -1853,7 +2172,7 @@ export default function App() {
                     <Button type="button" variant="primary" size="L" customRadius="full" className="composer-btn" onClick={stopActive} aria-label="Stop" title="Stop">
                       <Stop size={20} weight="fill" aria-hidden="true" />
                     </Button>
-                  ) : typed.trim() ? (
+                  ) : typed.trim() || attachments.length > 0 ? (
                     <Button type="button" variant="primary" size="L" customRadius="full" className="composer-btn" onClick={sendTyped} aria-label="Send" title="Send">
                       <ArrowUp size={20} weight="regular" aria-hidden="true" />
                     </Button>

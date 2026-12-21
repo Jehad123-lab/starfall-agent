@@ -181,6 +181,15 @@ host, both ways.
   asked for in this version. No secrets in the repo; a guard script
   (`scripts/check-private.mjs`) fails the build on private-URL or
   secret patterns.
+- **Files (composer `+`):** pick up to **5 files** from your device
+  (**10 MB max each, 20 MB total** — images, audio, `.txt`, `.md`,
+  `.csv`, `.json`, `.pdf`, `.doc`, `.docx`). Files stay on your
+  device and are never uploaded to Starfall or saved to memory/cloud:
+  text files are read locally (capped at 20,000 chars each), images
+  are downscaled to max 1024px JPEG and sent only to Gemini Live (your
+  own key) when a Live session is open, and audio/Word/PDF files show
+  by name/size with an honest note that contents were not read on
+  device. Only file names/count appear in activity logs.
 
 ## Install + test
 

@@ -323,6 +323,13 @@ export class LiveSession {
     this.send({ realtimeInput: { text } });
   }
 
+  /** Image frame inside a live session (downscaled JPEG/PNG). Never log data. */
+  sendImage(base64: string, mimeType: string): boolean {
+    if (!this.isOpen) return false;
+    this.send({ realtimeInput: { video: { data: base64, mimeType } } });
+    return true;
+  }
+
   /** Refresh tools mid-session without reconnecting (context update). */
   updateTools(declarations: FunctionDeclaration[]): void {
     this.send({
