@@ -110,6 +110,7 @@ export function SettingsView({
   const [upsyInfo, setUpsyInfo] = useState<string | null>(null);
   const [upsyError, setUpsyError] = useState<string | null>(null);
   const [lastAction, setLastAction] = useState<"oauth" | "test" | "disconnect" | null>(null);
+  const upsyActionGenerationRef = useRef(0);
 
   // Paste-API-key disclosure & form state
   const [apiKeyOpen, setApiKeyOpen] = useState(false);
@@ -125,10 +126,13 @@ export function SettingsView({
   // Hydrate saved Upsy credentials from Starfall's encrypted on-device vault (src/byok.ts)
   useEffect(() => {
     let cancelled = false;
+    const generation = upsyActionGenerationRef.current;
     void (async () => {
       const oauthToken = await loadSecret(UPSY_OAUTH_TOKEN_SECRET);
       const apiKey = await loadSecret(UPSY_API_KEY_SECRET);
-      if (cancelled) return;
+      // A save/sign-in that finished while hydration was reading is newer;
+      // stale hydration must not flip Connected back to Not connected.
+      if (cancelled || generation !== upsyActionGenerationRef.current) return;
       if (oauthToken) {
         setUpsyStatus("connected");
         setUpsyMethod("oauth");
@@ -190,6 +194,7 @@ export function SettingsView({
   /* ---- Upsy Actions ---- */
 
   const handleUpsyOAuth = async () => {
+    upsyActionGenerationRef.current++;
     setUpsyStatus("connecting");
     setLastAction("oauth");
     setUpsyError(null);
@@ -215,6 +220,7 @@ export function SettingsView({
       return;
     }
     setKeyValidationError(null);
+    upsyActionGenerationRef.current++;
     setUpsyStatus("connecting");
     setUpsyError(null);
     try {
@@ -241,6 +247,7 @@ export function SettingsView({
   };
 
   const handleTestConnection = useCallback(async () => {
+    upsyActionGenerationRef.current++;
     setUpsyStatus("connecting");
     setLastAction("test");
     setUpsyError(null);
@@ -284,6 +291,7 @@ export function SettingsView({
   }, []);
 
   const handleDisconnectUpsy = async () => {
+    upsyActionGenerationRef.current++;
     setUpsyStatus("disconnecting");
     setLastAction("disconnect");
     setUpsyError(null);

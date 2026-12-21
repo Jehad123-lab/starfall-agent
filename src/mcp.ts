@@ -62,7 +62,7 @@ export function inferScope(toolName: string): McpScope {
 
 export const isDestructive = (scope: McpScope) => scope === "delete" || scope === "send";
 
-const clients = new Map<string, { client: McpClient }>();
+const clients = new Map<string, { client: McpClient; identity: string }>();
 let sdkPromise: Promise<unknown> | null = null;
 /** Preload MCP SDK chunk while user is still speaking — first call feels instant. */
 export function preloadMcpSdk(): void {
@@ -78,8 +78,10 @@ export async function warmMcp(server: McpServerConfig): Promise<McpToolInfo[] | 
 }
 
 async function connect(server: McpServerConfig): Promise<McpClient> {
+  const identity = JSON.stringify([server.url, server.token, server.headers, server.proxyUrl]);
   const existing = clients.get(server.id);
-  if (existing) return existing.client;
+  if (existing?.identity === identity) return existing.client;
+  if (existing) await disconnectMcp(server.id);
   if (!server.url) throw new Error("Paste the connector link first.");
   let url: URL;
   try { url = new URL(server.url); } catch { throw new Error("That link does not look right."); }
@@ -118,7 +120,7 @@ async function connect(server: McpServerConfig): Promise<McpClient> {
     try {
       const client = await attempt(route.target, headers);
       server.route = route.label;
-      clients.set(server.id, { client });
+      clients.set(server.id, { client, identity });
       return client;
     } catch (err) {
       lastErr = err;

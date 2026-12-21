@@ -69,6 +69,10 @@ import {
   MCP_PRESETS, ALL_SCOPES, listMcpTools, callMcpTool, disconnectMcp, preloadMcpSdk,
   newMcpServer, isDestructive, type McpServerConfig, type McpScope,
 } from "./mcp";
+import {
+  connectorConfigKey, isLatestConnectionAttempt, mergeLoadedServers,
+  mergeSyncedServer, patchServer, upsertUpsyServer,
+} from "./mcp-state";
 import { registerServiceWorker, acquireWakeLock, isStandalone, isIos, type InstallPromptEvent } from "./pwa";
 import {
   AUTO_SYNC_INTERVAL_MS, acquireSyncLock, completeSyncJob, enqueueSync,
@@ -521,7 +525,8 @@ export default function App() {
   const prevRouteRef = useRef<Route | null>(null);
   const returnFocusRef = useRef(false);
   const serversRef = useRef(servers);
-  serversRef.current = servers;
+  const serversHydratedRef = useRef(false);
+  const connectionAttemptsRef = useRef(new Map<string, number>());
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
   const busyRef = useRef(false);
@@ -552,6 +557,129 @@ export default function App() {
   const log = useCallback((text: string, source: string) => {
     setFeed((f) => [{ id: feedIdRef.current++, text, source, at: now() }, ...f].slice(0, 50));
   }, []);
+
+  // One write path for connector state: ref and React state move together, so
+  // an async caller reading serversRef after a successful connect cannot see
+  // a stale "Not connected" snapshot.
+  const replaceServers = useCallback((next: McpServerConfig[]) => {
+    serversRef.current = next;
+    setServers(next);
+  }, []);
+  const updateServers = useCallback((updater: (list: McpServerConfig[]) => McpServerConfig[]) => {
+    replaceServers(updater(serversRef.current));
+  }, [replaceServers]);
+  const beginConnectionAttempt = useCallback((serverId: string) => {
+    const attempt = (connectionAttemptsRef.current.get(serverId) ?? 0) + 1;
+    connectionAttemptsRef.current.set(serverId, attempt);
+    return attempt;
+  }, []);
+  const invalidateConnectionAttempt = useCallback((serverId: string) => {
+    beginConnectionAttempt(serverId);
+  }, [beginConnectionAttempt]);
+  const updateServer = useCallback((id: string, patch: Partial<McpServerConfig>) => {
+    const current = serversRef.current.find((x) => x.id === id);
+    if (!current) return;
+    const identityChanged = (["url", "token", "headers", "proxyUrl"] as const)
+      .some((key) => patch[key] !== undefined && patch[key] !== current[key]);
+    if (identityChanged || patch.paused === true) {
+      invalidateConnectionAttempt(id);
+      void disconnectMcp(id);
+    }
+    updateServers((list) => patchServer(list, id, identityChanged && patch.status === undefined
+      ? { ...patch, status: "not-tested", tools: [], note: "Link changed. Connect again." }
+      : patch));
+  }, [invalidateConnectionAttempt, updateServers]);
+
+  const testMcp = useCallback(async (
+    server: McpServerConfig,
+    options: { quiet?: boolean } = {},
+  ): Promise<boolean> => {
+    const current = serversRef.current.find((x) => x.id === server.id) ?? server;
+    if (current.paused) {
+      if (!options.quiet) log(`${current.name} is paused. Resume to connect.`, "mcp");
+      return false;
+    }
+    const attempt = beginConnectionAttempt(current.id);
+    const identity = connectorConfigKey(current);
+    const stillCurrent = () => {
+      const live = serversRef.current.find((x) => x.id === current.id);
+      return Boolean(live)
+        && isLatestConnectionAttempt(connectionAttemptsRef.current, current.id, attempt)
+        && connectorConfigKey(live!) === identity;
+    };
+    updateServers((list) => patchServer(list, current.id, { status: "connecting", note: "Connecting…" }));
+    try {
+      const tools = await listMcpTools(current);
+      if (!stillCurrent()) return serversRef.current.find((x) => x.id === current.id)?.status === "connected";
+      const live = serversRef.current.find((x) => x.id === current.id)!;
+      const merged = tools.map((t) => ({
+        ...t,
+        allowed: live.tools.find((old) => old.name === t.name)?.allowed ?? t.allowed,
+      }));
+      updateServers((list) => patchServer(list, current.id, {
+        status: "connected",
+        tools: merged,
+        route: current.route,
+        note: tools.length
+          ? `Ready — ${tools.length} action${tools.length === 1 ? "" : "s"} found, safe ones on.`
+          : "Connected, but no actions found.",
+      }));
+      log(`${current.name} connected with ${tools.length} action${tools.length === 1 ? "" : "s"}.`, "mcp");
+      if (!options.quiet) {
+        setStatus("Connectors connected.");
+        playUiSound("success");
+      }
+      return true;
+    } catch (err) {
+      if (!stillCurrent()) return serversRef.current.find((x) => x.id === current.id)?.status === "connected";
+      const msg = err instanceof Error ? err.message : "unreachable";
+      updateServers((list) => patchServer(list, current.id, {
+        status: /HTTPS/.test(msg) ? "needs-https" : "unreachable",
+        tools: [],
+        note: msg,
+      }));
+      log(`${current.name}: ${msg}`, "mcp");
+      if (!options.quiet) playUiSound("error");
+      if (/auth|token|oauth|401|403|unauthorized/i.test(msg) && current.url) {
+        void discoverOAuth(current.url).then((d) => {
+          if (d) setOauthReadyIds((ids) => (ids.includes(current.id) ? ids : [...ids, current.id]));
+        }).catch(() => {});
+      }
+      return false;
+    }
+  }, [beginConnectionAttempt, log, updateServers]);
+
+  const ensureUpsyServer = useCallback(async (): Promise<McpServerConfig | null> => {
+    const token = (await loadSecret(UPSY_OAUTH_TOKEN_SECRET)) || (await loadSecret(UPSY_API_KEY_SECRET));
+    if (!token) {
+      setUpsyConnected(false);
+      return null;
+    }
+    setUpsyConnected(true);
+    const existing = serversRef.current.find((x) => x.id === "upsy-mcp");
+    const candidate: McpServerConfig = existing
+      ? { ...existing, url: UPSY_CONNECT_URL, token, paused: false }
+      : {
+        ...newMcpServer(), id: "upsy-mcp", name: "Upsy", url: UPSY_CONNECT_URL, token,
+        note: "Your Upsy apps, connected automatically.",
+      };
+    updateServers((list) => upsertUpsyServer(list, candidate));
+    return serversRef.current.find((x) => x.id === "upsy-mcp") ?? null;
+  }, [updateServers]);
+
+  const handleUpsyConnectionChange = useCallback((connected: boolean) => {
+    setUpsyConnected(connected);
+    if (!connected) {
+      invalidateConnectionAttempt("upsy-mcp");
+      void disconnectMcp("upsy-mcp");
+      updateServers((list) => list.filter((x) => x.id !== "upsy-mcp"));
+      return;
+    }
+    void ensureUpsyServer().then((upsy) => {
+      if (upsy && upsy.status !== "connected") void testMcp(upsy, { quiet: true });
+    });
+  }, [ensureUpsyServer, invalidateConnectionAttempt, testMcp, updateServers]);
+
 
   const trackUrl = useCallback((url?: string) => {
     if (url) objectUrlsRef.current.add(url);
@@ -678,43 +806,39 @@ export default function App() {
     });
     // Auto-setup: nobody taps Connect after reload. Saved connectors and a
     // signed-in Upsy reconnect themselves; tools refresh in background.
+    // Hydration merges into live state instead of replacing it: a manual or
+    // OAuth success that lands while the vault loads must stay Connected.
     void (async () => {
-      let list: McpServerConfig[] = MCP_PRESETS.map((preset) => newMcpServer(preset));
+      let loaded: McpServerConfig[] = MCP_PRESETS.map((preset) => newMcpServer(preset));
       try {
         const raw = await loadSecret("mcp-servers");
         const saved = raw ? JSON.parse(raw) as McpServerConfig[] : null;
         if (Array.isArray(saved) && saved.length) {
-          list = saved.map((x) => ({ ...x, status: "not-tested" as const, tools: x.tools ?? [] }));
+          loaded = saved.map((x) => ({ ...x, status: "not-tested" as const, tools: x.tools ?? [] }));
         }
       } catch { /* corrupted config ignored */ }
       const [oauth, upsyKey] = await Promise.all([
         loadSecret(UPSY_OAUTH_TOKEN_SECRET), loadSecret(UPSY_API_KEY_SECRET),
       ]).catch(() => [null, null] as const);
       const upsyToken = oauth || upsyKey;
-      setUpsyConnected(Boolean(upsyToken));
+      let list = mergeLoadedServers(serversRef.current, loaded);
       if (upsyToken) {
         const existing = list.find((x) => x.id === "upsy-mcp");
-        const upsyServer: McpServerConfig = existing
-          ? { ...existing, url: UPSY_CONNECT_URL, token: upsyToken }
+        const candidate: McpServerConfig = existing
+          ? { ...existing, url: UPSY_CONNECT_URL, token: upsyToken, paused: false }
           : { ...newMcpServer(), id: "upsy-mcp", name: "Upsy", url: UPSY_CONNECT_URL,
               token: upsyToken, note: "Your Upsy apps, connected automatically." };
-        list = [upsyServer, ...list.filter((x) => x.id !== "upsy-mcp")];
+        list = upsertUpsyServer(list, candidate);
+        setUpsyConnected(true);
+      } else if (!serversRef.current.some((x) => x.id === "upsy-mcp" && x.status === "connected")) {
+        // Do not let a stale startup read erase a just-completed sign-in.
+        setUpsyConnected((was) => was && Boolean(serversRef.current.find((x) => x.id === "upsy-mcp")?.token));
       }
-      setServers(list);
-      serversRef.current = list;
+      replaceServers(list);
+      serversHydratedRef.current = true;
       for (const server of list) {
-        if (!server.url || server.paused) continue;
-        void listMcpTools(server).then((tools) => {
-          setServers((cur) => cur.map((x) => x.id === server.id ? {
-            ...x, status: "connected" as const, route: server.route,
-            tools: tools.map((t) => ({ ...t, allowed: x.tools.find((o) => o.name === t.name)?.allowed ?? t.allowed })),
-            note: tools.length ? `Ready — ${tools.length} action${tools.length === 1 ? "" : "s"} found, safe ones on.` : "Connected, but no actions found.",
-          } : x));
-          log(`${server.name} reconnected automatically (${tools.length} actions).`, "mcp");
-        }).catch(() => {
-          setServers((cur) => cur.map((x) => x.id === server.id
-            ? { ...x, status: "unreachable" as const, note: "Could not reconnect automatically. Say connect " + x.name + " to retry." } : x));
-        });
+        if (!server.url || server.paused || server.status === "connected") continue;
+        void testMcp(server, { quiet: true });
       }
     })();
     void completeOAuthIfReturning().then(async (result) => {
@@ -722,19 +846,26 @@ export default function App() {
       if (result.serverId === "upsy") {
         await saveSecret(UPSY_OAUTH_TOKEN_SECRET, result.token);
         setUpsyConnected(true);
-        log("Signed in to Upsy and saved token securely on this device.", "mcp");
+        const upsy = await ensureUpsyServer();
+        log("Signed in to Upsy. Connecting automatically…", "mcp");
+        if (upsy) void testMcp(upsy, { quiet: true });
         return;
       }
-      setServers((list) => list.map((x) => x.id === result.serverId ? { ...x, token: result.token } : x));
       const target = serversRef.current.find((x) => x.id === result.serverId);
-      if (target) {
-        const signed = { ...target, token: result.token };
-        void listMcpTools(signed).then((tools) => {
-          setServers((cur) => cur.map((x) => x.id === signed.id
-            ? { ...x, status: "connected" as const, tools, route: signed.route, note: `Ready — ${tools.length} actions found.` } : x));
-        }).catch(() => undefined);
+      if (!target) {
+        log("Signed in, but that connector is no longer in the list.", "mcp");
+        return;
       }
+      // Mark Connecting immediately. If saved URL has not hydrated yet,
+      // mergeLoadedServers preserves this token/state and startup reconnects.
+      updateServers((list) => patchServer(list, result.serverId, {
+        token: result.token,
+        status: "connecting",
+        note: "Connecting…",
+      }));
       log("Signed in and saved safely on this device. Connecting automatically…", "mcp");
+      const signed = serversRef.current.find((x) => x.id === result.serverId);
+      if (signed?.url) void testMcp(signed, { quiet: true });
     }).catch((err) => log(err instanceof Error ? err.message : "Sign-in failed.", "mcp"));
     return () => {
       window.removeEventListener("beforeinstallprompt", onPrompt);
@@ -743,7 +874,7 @@ export default function App() {
       for (const url of objectUrlsRef.current) URL.revokeObjectURL(url);
       objectUrlsRef.current.clear();
     };
-  }, [log]);
+  }, [ensureUpsyServer, log, replaceServers, testMcp, updateServers]);
 
   useEffect(() => {
     const resolved = applyShadeTokens(document.documentElement, themeMode);
@@ -1713,39 +1844,9 @@ export default function App() {
     setKeyMsg("Key removed from this device. You can still try Starfall with typed or basic voice chat.");
   };
 
-  const updateServer = (id: string, patch: Partial<McpServerConfig>) =>
-    setServers((list) => list.map((x) => (x.id === id ? { ...x, ...patch } : x)));
-
-  const testMcp = async (server: McpServerConfig) => {
-    if (server.paused) { log(`${server.name} is paused. Resume to connect.`, "mcp"); return; }
-    updateServer(server.id, { status: "connecting", note: "Connecting…" });
-    try {
-      const tools = await listMcpTools(server);
-      const merged = tools.map((t) => ({
-        ...t,
-        allowed: server.tools.find((old) => old.name === t.name)?.allowed ?? t.allowed,
-      }));
-      updateServer(server.id, {
-        status: "connected", tools: merged,
-        route: server.route, note: tools.length ? `Ready — ${tools.length} action${tools.length === 1 ? "" : "s"} found, safe ones on.` : "Connected, but no actions found.",
-      });
-      log(`${server.name} connected with ${tools.length} action${tools.length === 1 ? "" : "s"}.`, "mcp");
-      setStatus("Connectors connected.");
-      playUiSound("success");
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "unreachable";
-      updateServer(server.id, { status: /HTTPS/.test(msg) ? "needs-https" : "unreachable", tools: [], note: msg });
-      log(`${server.name}: ${msg}`, "mcp");
-      playUiSound("error");
-      if (/auth|token|oauth|401|403|unauthorized/i.test(msg) && server.url) {
-        void discoverOAuth(server.url).then((d) => {
-          if (d) setOauthReadyIds((ids) => (ids.includes(server.id) ? ids : [...ids, server.id]));
-        }).catch(() => {});
-      }
-    }
-  };
-
   useEffect(() => {
+    // Never persist the blank presets over saved connectors before hydration.
+    if (!serversHydratedRef.current) return;
     const t = setTimeout(() => {
       void saveSecret("mcp-servers", JSON.stringify(servers.map(({ status: _status, ...rest }) => rest)));
     }, 600);
@@ -1899,6 +2000,9 @@ export default function App() {
 
   /* ---- Auto sync engine: drains the offline queue, coalesced ---- */
   const buildSyncedConnectors = useCallback((): SyncedConnector[] => {
+    // Before hydration the list is only presets; syncing it could tombstone
+    // saved connectors that have not loaded yet.
+    if (!serversHydratedRef.current) return [];
     const stamps = loadConnectorStamps();
     const now = Date.now();
     const out: SyncedConnector[] = [];
@@ -1927,51 +2031,51 @@ export default function App() {
   }, []);
 
   const applySyncedConnectors = useCallback((synced: SyncedConnector[]) => {
-    if (!synced.length) return;
+    if (!synced.length || !serversHydratedRef.current) return;
     const stamps = loadConnectorStamps();
     const byId = new Map(synced.map((c) => [c.id, c]));
     const current = serversRef.current;
     const next: McpServerConfig[] = [];
+    const reconnect: McpServerConfig[] = [];
     for (const server of current) {
       const remote = byId.get(server.id);
       if (!remote) { next.push(server); continue; }
       byId.delete(server.id);
-      if (remote.deleted) { stamps[server.id] = { hash: "", updatedAt: remote.updatedAt, deleted: true, url: remote.url }; continue; }
-      const merged: McpServerConfig = {
-        ...server, ...remote,
-        status: server.status,
-        tools: remote.tools?.length ? remote.tools.map((t) => ({
-          ...t, allowed: server.tools.find((o) => o.name === t.name)?.allowed ?? t.allowed,
-        })) : server.tools,
-      };
+      if (remote.deleted) {
+        stamps[server.id] = { hash: "", updatedAt: remote.updatedAt, deleted: true, url: remote.url };
+        invalidateConnectionAttempt(server.id);
+        void disconnectMcp(server.id);
+        continue;
+      }
+      const { server: merged, needsReconnect } = mergeSyncedServer(server, remote);
       stamps[server.id] = { hash: connectorHash(merged), updatedAt: remote.updatedAt, url: merged.url };
       next.push(merged);
+      if (needsReconnect) reconnect.push(merged);
     }
     for (const remote of byId.values()) {
       if (remote.deleted || !remote.url) continue;
-      const added = { ...remote, status: "not-tested" as const } as McpServerConfig;
+      const added = {
+        ...remote,
+        status: remote.paused ? "not-tested" as const : "connecting" as const,
+        note: remote.paused ? remote.note : "Connecting…",
+      } as McpServerConfig;
       stamps[remote.id] = { hash: connectorHash(added), updatedAt: remote.updatedAt, url: remote.url };
       next.push(added);
-      if (!added.paused) {
-        void listMcpTools(added).then((tools) => {
-          setServers((cur) => cur.map((x) => x.id === added.id
-            ? { ...x, status: "connected" as const, tools, note: `Ready — ${tools.length} actions found.` } : x));
-          log(`${added.name} arrived from your other device and connected automatically.`, "mcp");
-        }).catch(() => {});
-      }
+      if (!added.paused) reconnect.push(added);
     }
     saveConnectorStamps(stamps);
-    if (JSON.stringify(next.map((x) => x.id)) !== JSON.stringify(current.map((x) => x.id))
-      || next.some((x, i) => connectorHash(x) !== connectorHash(current[i]))) {
-      setServers(next);
-      serversRef.current = next;
-    }
-  }, [log]);
+    replaceServers(next);
+    for (const server of reconnect) void testMcp(server, { quiet: true });
+  }, [invalidateConnectionAttempt, replaceServers, testMcp]);
 
   const runAutoSync = useCallback(async (reason: string) => {
     if (syncRunningRef.current) { syncRerunRef.current = true; return; }
     const state = memoryRef.current;
     if (!state) return;
+    if (!serversHydratedRef.current) {
+      window.setTimeout(() => void runAutoSyncRef.current(reason), 1_000);
+      return;
+    }
     if (!acquireSyncLock(syncOwnerRef.current)) {
       window.setTimeout(() => void runAutoSyncRef.current(reason), 10_000);
       return;
@@ -2080,6 +2184,7 @@ export default function App() {
 
   /* Connector edits sync themselves (hash guard stops status-only loops). */
   useEffect(() => {
+    if (!serversHydratedRef.current) return;
     const signature = servers.filter((x) => x.url)
       .map((x) => `${x.id}:${connectorHash(x)}`).join("|");
     if (!connectorHashSeenRef.current) { connectorHashSeenRef.current = signature; return; }
@@ -2439,19 +2544,7 @@ export default function App() {
       }
       return pool.find((x) => x.name.length > 2 && t.includes(x.name.toLowerCase()));
     };
-    const ensureUpsy = async (): Promise<McpServerConfig | null> => {
-      const token = (await loadSecret(UPSY_OAUTH_TOKEN_SECRET)) || (await loadSecret(UPSY_API_KEY_SECRET));
-      if (!token) { setUpsyConnected(false); return null; }
-      setUpsyConnected(true);
-      const existing = serversRef.current.find((x) => x.id === "upsy-mcp");
-      const server: McpServerConfig = existing
-        ? { ...existing, url: UPSY_CONNECT_URL, token, paused: false }
-        : { ...newMcpServer(), id: "upsy-mcp", name: "Upsy", url: UPSY_CONNECT_URL, token,
-            note: "Your Upsy apps, connected automatically." };
-      setServers((list) => [server, ...list.filter((x) => x.id !== "upsy-mcp")]);
-      serversRef.current = [server, ...serversRef.current.filter((x) => x.id !== "upsy-mcp")];
-      return server;
-    };
+    const ensureUpsy = ensureUpsyServer;
     const statusText = () => {
       const connected = serversRef.current.filter((x) => x.status === "connected" && !x.paused);
       return [
@@ -2719,8 +2812,7 @@ export default function App() {
         if (!url) return { error: "Give me the connector link and I will add and connect it." };
         const name = argString(args, "name", "connector") || "New connector";
         const created = { ...newMcpServer(), name, url };
-        setServers((list) => [...list, created]);
-        serversRef.current = [...serversRef.current, created];
+        updateServers((list) => [...list, created]);
         await testMcp(created);
         const after = serversRef.current.find((x) => x.id === created.id);
         return { result: after?.status === "connected"
@@ -2731,8 +2823,9 @@ export default function App() {
         const server = findServer();
         if (!server) return { error: "Which connector should I remove?" };
         if (!confirmed) return park(`remove connector ${server.name}`);
+        invalidateConnectionAttempt(server.id);
         void disconnectMcp(server.id);
-        setServers((list) => list.filter((x) => x.id !== server.id));
+        updateServers((list) => list.filter((x) => x.id !== server.id));
         if (server.id === "upsy-mcp") {
           await removeSecret(UPSY_API_KEY_SECRET);
           await removeSecret(UPSY_OAUTH_TOKEN_SECRET);
@@ -2799,8 +2892,9 @@ export default function App() {
         if (!confirmed) return park("disconnect Upsy");
         await removeSecret(UPSY_API_KEY_SECRET);
         await removeSecret(UPSY_OAUTH_TOKEN_SECRET);
+        invalidateConnectionAttempt("upsy-mcp");
         void disconnectMcp("upsy-mcp");
-        setServers((list) => list.filter((x) => x.id !== "upsy-mcp"));
+        updateServers((list) => list.filter((x) => x.id !== "upsy-mcp"));
         setUpsyConnected(false);
         return { result: "Upsy disconnected." };
       }
@@ -3421,7 +3515,7 @@ export default function App() {
             onChangeThemeMode={setThemeMode}
             onCloseSettings={() => navigate({ page: "main" })}
             onSelectDetail={(next) => navigate({ page: "settings", section: next })}
-            onUpsyConnectionChange={setUpsyConnected}
+            onUpsyConnectionChange={handleUpsyConnectionChange}
             summaries={{
               connectors: connectedCount ? `${connectedCount} connected` : "None",
               memory: memory?.settings.enabled ? `${savedMemoryCount} saved` : "Off",
@@ -3443,8 +3537,25 @@ export default function App() {
               const btnRadius = shadeTokens.Radius.L;
               const isBuilderPreset = (s: McpServerConfig) =>
                 /\(builders\)/i.test(s.name) && s.status !== "connected" && s.status !== "connecting";
-              const primaryServers = servers.filter((s) => !isBuilderPreset(s));
-              const builderServers = servers.filter(isBuilderPreset);
+              const upsyServer = servers.find((s) => s.id === "upsy-mcp");
+              const upsyStatusLabel = upsyServer?.status === "connected"
+                ? "Connected"
+                : upsyServer?.status === "connecting" || (upsyConnected && !upsyServer)
+                  ? "Connecting…"
+                  : upsyServer?.status === "unreachable"
+                    ? "Can't reach"
+                    : "Not connected";
+              const upsyStatusTone = upsyStatusLabel === "Connected"
+                ? "is-connected"
+                : upsyStatusLabel === "Connecting…"
+                  ? "is-connecting"
+                  : upsyStatusLabel === "Can't reach"
+                    ? "is-error"
+                    : "";
+              // Upsy has its canonical row/detail above; do not render a second
+              // upsy-mcp row whose pill can disagree with it.
+              const primaryServers = servers.filter((s) => s.id !== "upsy-mcp" && !isBuilderPreset(s));
+              const builderServers = servers.filter((s) => s.id !== "upsy-mcp" && isBuilderPreset(s));
 
               const renderConnectorItem = (server: McpServerConfig) => {
                 const isConnected = server.status === "connected";
@@ -3573,8 +3684,14 @@ export default function App() {
                                 className="btn-auto btn-tap"
                                 style={BTN_M_STYLE}
                                 onClick={() => {
+                                  invalidateConnectionAttempt(server.id);
                                   void disconnectMcp(server.id);
-                                  setServers((list) => list.filter((x) => x.id !== server.id));
+                                  updateServers((list) => list.filter((x) => x.id !== server.id));
+                                  if (server.id === "upsy-mcp") {
+                                    void removeSecret(UPSY_API_KEY_SECRET);
+                                    void removeSecret(UPSY_OAUTH_TOKEN_SECRET);
+                                    setUpsyConnected(false);
+                                  }
                                   setExpandedServerId((cur) => (cur === server.id ? null : cur));
                                   log(`${server.name} disconnected.`, "mcp");
                                 }}
@@ -3686,8 +3803,8 @@ export default function App() {
                                   </span>
                                 </span>
                                 <span className="settings-row-trail">
-                                  <span className={`settings-status-pill ${upsyConnected ? "is-connected" : ""}`}>
-                                    {upsyConnected ? "Connected" : "Not connected"}
+                                  <span className={`settings-status-pill ${upsyStatusTone}`}>
+                                    {upsyStatusLabel}
                                   </span>
                                   <CaretRight size={16} aria-hidden="true" />
                                 </span>
@@ -3730,7 +3847,7 @@ export default function App() {
                                   style={BTN_M_STYLE}
                                   onClick={() => {
                                     const created = newMcpServer();
-                                    setServers((list) => [...list, created]);
+                                    updateServers((list) => [...list, created]);
                                     setExpandedServerId(created.id);
                                   }}
                                 >
