@@ -10,6 +10,7 @@
 import { get, put } from "@vercel/blob";
 import { readSession, sha256Hex } from "./_auth.js";
 import { ensureAccount, syncAutomationFromAccount, writeAccount } from "./_account.js";
+import { isDeploymentOwner, OWNER_ONLY_MESSAGE } from "./_owner.js";
 
 const MAX_BYTES = 512 * 1024;
 const hits = new Map<string, { count: number; resetAt: number }>();
@@ -96,12 +97,13 @@ async function handler(req: Request): Promise<Response> {
   if (!user && !syncCode) {
     return rpc(id, textResult("Sign in with GitHub or send x-starfall-sync-code so Starfall knows whose memory this is."));
   }
+  if (!isDeploymentOwner(user)) return rpc(id, textResult(OWNER_ONLY_MESSAGE));
   if (!process.env.BLOB_READ_WRITE_TOKEN) return rpc(id, textResult("Cloud memory store is not connected yet."));
 
   // Default-on account lane: GitHub session alone is enough. Memory +
   // 24/7 scheduling were auto-provisioned at login; no sync code needed.
   if (user && !syncCode) {
-    const { account } = await ensureAccount(user.sub);
+    const { account } = await ensureAccount(user.sub, user.login);
     const payload: Payload = {
       records: account.records, schedules: account.schedules, messages: account.messages,
     };
@@ -110,7 +112,7 @@ async function handler(req: Request): Promise<Response> {
         ...account, records: payload.records, schedules: payload.schedules,
         messages: payload.messages,
       });
-      await syncAutomationFromAccount(user.sub, saved);
+      await syncAutomationFromAccount(user.sub, saved, user.login);
     };
     const visibleA = payload.records.filter((r) => !r.deleted);
     if (toolName === "starfall_memory_recall") {

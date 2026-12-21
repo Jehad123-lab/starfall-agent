@@ -9,6 +9,7 @@
 // effort, per instance), no-store responses.
 import { del, get, put } from "@vercel/blob";
 import { readSession } from "./_auth.js";
+import { isDeploymentOwner, ownerOnlyResponse } from "./_owner.js";
 
 const MAX_BYTES = 512 * 1024;
 const VAULT_RE = /^[a-f0-9]{32,64}$/;
@@ -71,9 +72,17 @@ async function handler(req: Request): Promise<Response> {
   //    GitHub account id; ciphertext still needs the sync code to read.
   let vault = url.searchParams.get("vault") ?? "";
   let auth = req.headers.get("x-starfall-auth") ?? "";
+  // Owner-quota isolation: writes create Blob storage on the owner's
+  // project, so only the deployment owner may write. Others may read
+  // or delete a vault they already have, never create new storage.
+  if (req.method !== "GET" && req.method !== "DELETE"
+    && url.searchParams.get("mode") !== "github") return ownerOnlyResponse();
   if (url.searchParams.get("mode") === "github") {
     const user = await readSession(req);
     if (!user) return json({ error: "sign in with GitHub first" }, 401);
+    if (!isDeploymentOwner(user) && req.method !== "GET" && req.method !== "DELETE") {
+      return ownerOnlyResponse();
+    }
     vault = (await sha256Hex(`starfall-vault:github:${user.sub}`)).slice(0, 40);
     auth = await sha256Hex(`starfall-auth:github:${user.sub}`);
   }

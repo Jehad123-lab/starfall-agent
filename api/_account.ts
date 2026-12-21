@@ -149,11 +149,13 @@ export function asCloudSchedules(schedules: Record<string, unknown>[]): CloudSch
  * cron runs this account's schedules/events even if the PWA never opens
  * again. Preserves paired servers, push, key vault, history and queue.
  */
-export async function syncAutomationFromAccount(sub: string, account: AccountData): Promise<CloudProfile> {
+export async function syncAutomationFromAccount(sub: string, account: AccountData, login?: string): Promise<CloudProfile> {
   const { vault, authHash } = await automationVault(sub);
   const existing = await readProfile(vault);
   const profile: CloudProfile = {
     authHash,
+    ownerLogin: login ?? existing?.ownerLogin,
+    ownerSub: sub,
     enabled: account.settings.scheduling24Enabled,
     pauseAll: account.settings.schedulesPaused,
     timezone: account.settings.timezone || "Asia/Dhaka",
@@ -178,17 +180,18 @@ export async function syncAutomationFromAccount(sub: string, account: AccountDat
 }
 
 /** Auto-provision on login: memory + 24/7 scheduling ON by default. */
-export async function ensureAccount(sub: string): Promise<{ account: AccountData; created: boolean }> {
+export async function ensureAccount(sub: string, login?: string): Promise<{ account: AccountData; created: boolean }> {
   const existing = await readAccount(sub);
   if (existing) {
     // Executor profile may predate the account vault; keep it in step,
     // but never override an explicit scheduling opt-out stored here.
     const { vault } = await automationVault(sub);
-    if (!(await readProfile(vault))) await syncAutomationFromAccount(sub, existing);
+    const prof = await readProfile(vault);
+    if (!prof || (login && !prof.ownerLogin)) await syncAutomationFromAccount(sub, existing, login);
     return { account: existing, created: false };
   }
   const account = await writeAccount(sub, defaultAccount());
-  await syncAutomationFromAccount(sub, account);
+  await syncAutomationFromAccount(sub, account, login);
   return { account, created: true };
 }
 

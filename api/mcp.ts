@@ -3,6 +3,8 @@
 // any remote MCP server without CORS blocks. Credit: github.com/shifatmasud/shade-mcp-lab
 // Tokens pass through only, never stored or logged. Same-origin only.
 export const config = { runtime: "edge" };
+import { readSession } from "./_auth.js";
+import { isDeploymentOwner, ownerOnlyResponse } from "./_owner.js";
 
 const hits = new Map<string, { n: number; reset: number }>();
 function rateLimited(ip: string): boolean {
@@ -43,6 +45,9 @@ export default async function handler(req: Request): Promise<Response> {
   }
   const ip = (req.headers.get("x-forwarded-for") ?? "unknown").split(",")[0].trim();
   if (rateLimited(ip)) return json(429, "Slow down a little");
+  // Owner-quota isolation: relay bandwidth/duration is the owner's.
+  const user = await readSession(req).catch(() => null);
+  if (!isDeploymentOwner(user)) return ownerOnlyResponse();
 
   let target: URL;
   try { target = new URL(url.searchParams.get("url") ?? ""); }

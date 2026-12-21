@@ -13,13 +13,14 @@ import {
   writeProfile, encryptSecret, json, rateLimited, clientIp,
 } from "./_cloud.js";
 import { profileFor } from "./_profile.js";
+import { ownerOnlyResponse } from "./_owner.js";
 import { decryptSecret } from "./_cloud.js";
 
 const GOOGLE = "https://generativelanguage.googleapis.com/v1beta";
 
 async function handler(req: Request): Promise<Response> {
   const url = new URL(req.url);
-  if (!process.env.BLOB_READ_WRITE_TOKEN || !process.env.AUTH_SECRET) {
+  if (!process.env.BLOB_READ_WRITE_TOKEN) {
     return json({ error: "server not configured" }, 503);
   }
   if (rateLimited(`gemini:${clientIp(req)}`, 120)) return json({ error: "slow down" }, 429);
@@ -30,7 +31,7 @@ async function handler(req: Request): Promise<Response> {
   if (req.method === "GET") {
     return json({ saved: Boolean(ctx?.profile.byokEnc), signedIn: Boolean(ctx) });
   }
-  if (!ctx) return json({ error: "sign in with GitHub first" }, 401);
+  if (!ctx) return ownerOnlyResponse();
 
   if (req.method === "DELETE") {
     ctx.profile.byokEnc = null;

@@ -9,6 +9,7 @@ import {
   encryptSecret, json, rateLimited, clientIp, type CloudProfile,
 } from "./_cloud.js";
 import { ensureAccount } from "./_account.js";
+import { isDeploymentOwner, ownerOnlyResponse } from "./_owner.js";
 import { sha256Hex } from "./_auth.js";
 import { UPSY_SERVER_ID, migrateUpsy } from "./_upsy.js";
 
@@ -17,9 +18,16 @@ async function handler(req: Request): Promise<Response> {
   const origin = req.headers.get("origin");
   if (origin && origin !== url.origin) return json({ error: "same-origin only" }, 403);
   if (!process.env.BLOB_READ_WRITE_TOKEN) return json({ error: "cloud store not connected" }, 503);
-  if (!process.env.AUTH_SECRET) return json({ error: "cloud automation not configured yet (AUTH_SECRET)" }, 503);
   const identity = await resolveVault(req);
   if (!identity) return json({ error: "bad vault or sign in first" }, 401);
+  // Owner-quota isolation: only the deployment owner writes/runs 24/7
+  // automation here. Sync-code vaults may read/delete what exists,
+  // never create new storage or schedules on the owner's quota.
+  const isOwner = Boolean(identity.sub && identity.login
+    && isDeploymentOwner({ sub: identity.sub, login: identity.login }));
+  if (!isOwner && req.method !== "GET" && req.method !== "DELETE") {
+    return ownerOnlyResponse();
+  }
   if (rateLimited(`automation:${clientIp(req)}:${identity.vault}`)) {
     return json({ error: "slow down" }, 429);
   }
@@ -28,7 +36,7 @@ async function handler(req: Request): Promise<Response> {
   // Default-on: a GitHub account with no profile yet gets one now,
   // enabled, instead of an opt-in wall.
   if (!existing && identity.sub) {
-    await ensureAccount(identity.sub);
+    await ensureAccount(identity.sub, identity.login);
     existing = await readProfile(identity.vault);
   }
   if (existing && existing.authHash !== authHash) return json({ error: "wrong sync code" }, 401);
@@ -77,6 +85,8 @@ async function handler(req: Request): Promise<Response> {
     }));
     const profile: CloudProfile = {
       authHash,
+      ownerLogin: identity.login ?? existing?.ownerLogin,
+      ownerSub: identity.sub ?? existing?.ownerSub,
       enabled: body.enabled !== false,
       pauseAll: Boolean(body.pauseAll),
       timezone: String(body.timezone ?? "Asia/Dhaka").slice(0, 60),

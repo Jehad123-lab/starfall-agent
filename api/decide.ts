@@ -4,6 +4,7 @@
 import { decide, type DecideRequest } from "../server/decide.js";
 import { decryptSecret, rateLimited, clientIp } from "./_cloud.js";
 import { profileFor } from "./_profile.js";
+import { ownerOnlyResponse } from "./_owner.js";
 
 async function handler(req: Request): Promise<Response> {
   if (req.method !== "POST") return new Response("Method not allowed", { status: 405 });
@@ -19,11 +20,11 @@ async function handler(req: Request): Promise<Response> {
   if (!body || !Array.isArray(body.candidates)) {
     return Response.json({ error: "candidates[] required" }, { status: 400 });
   }
-  let key = process.env.GEMINI_API_KEY;
+  // Owner-only: Decision runs on this deployment's function quota and
+  // only ever with the owner's own stored key — never a deployment key.
   const ctx = await profileFor(req).catch(() => null);
-  if (ctx?.profile.byokEnc) {
-    key = (await decryptSecret(ctx.profile.byokEnc)) || key;
-  }
+  if (!ctx) return ownerOnlyResponse();
+  const key = ctx.profile.byokEnc ? await decryptSecret(ctx.profile.byokEnc) : "";
   const result = await decide(body, key);
   return Response.json(result);
 }

@@ -8,6 +8,7 @@
 // creation on Vercel's side with no charge.
 import { Sandbox } from "@vercel/sandbox";
 import { readSession } from "./_auth.js";
+import { isDeploymentOwner, ownerOnlyResponse } from "./_owner.js";
 import { json, rateLimited, clientIp } from "./_cloud.js";
 
 const MAX_CODE = 20_000;
@@ -20,6 +21,7 @@ async function handler(req: Request): Promise<Response> {
   if (req.method !== "POST") return json({ error: "method not allowed" }, 405);
   const user = await readSession(req);
   if (!user) return json({ error: "sign in with GitHub first" }, 401);
+  if (!isDeploymentOwner(user)) return ownerOnlyResponse();
   if (rateLimited(`sandbox:${user.sub}:${clientIp(req)}`, 20)) {
     return json({ error: "slow down" }, 429);
   }

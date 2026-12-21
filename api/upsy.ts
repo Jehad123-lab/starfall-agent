@@ -17,6 +17,7 @@ import {
   rateLimited, clientIp,
 } from "./_cloud.js";
 import { profileFor } from "./_profile.js";
+import { ownerOnlyResponse } from "./_owner.js";
 import {
   UPSY_CONNECT_URL, UPSY_AUTHORIZE, UPSY_TOKEN, UPSY_REGISTER,
   UPSY_SERVER_ID, migrateUpsy, upsyConnected, storeUpsyGrant, freshUpsyAccess,
@@ -27,7 +28,7 @@ const b64url = (bytes: Uint8Array) =>
 
 async function handler(req: Request): Promise<Response> {
   const url = new URL(req.url);
-  if (!process.env.BLOB_READ_WRITE_TOKEN || !process.env.AUTH_SECRET) {
+  if (!process.env.BLOB_READ_WRITE_TOKEN) {
     return json({ error: "server not configured" }, 503);
   }
   if (rateLimited(`upsy:${clientIp(req)}`, 240)) return json({ error: "slow down" }, 429);
@@ -135,7 +136,7 @@ async function handler(req: Request): Promise<Response> {
   const origin = req.headers.get("origin");
   if (origin && origin !== url.origin) return json({ error: "same-origin only" }, 403);
   const ctx = await profileFor(req);
-  if (!ctx) return json({ error: "sign in first" }, 401);
+  if (!ctx) return ownerOnlyResponse();
 
   if (req.method === "POST" && action === "disconnect") {
     migrateUpsy(ctx.profile);

@@ -13,6 +13,7 @@
 import { Sandbox } from "@vercel/sandbox";
 import { del, get, put } from "@vercel/blob";
 import { readSession, sha256Hex } from "./_auth.js";
+import { isDeploymentOwner, ownerOnlyResponse } from "./_owner.js";
 import {
   clientIp, decryptSecret, encryptSecret, json, rateLimited,
 } from "./_cloud.js";
@@ -329,7 +330,8 @@ async function handler(req: Request): Promise<Response> {
   if (origin && origin !== url.origin) return json({ error: "same-origin only" }, 403);
   const user = await readSession(req);
   if (!user) return json({ error: "sign in with GitHub first" }, 401);
-  if (!process.env.BLOB_READ_WRITE_TOKEN || !process.env.AUTH_SECRET) {
+  if (!isDeploymentOwner(user)) return ownerOnlyResponse();
+  if (!process.env.BLOB_READ_WRITE_TOKEN) {
     return json({ error: "cloud computer store is not connected yet" }, 503);
   }
   if (rateLimited(`computer:${user.sub}:${clientIp(req)}`, 30)) {

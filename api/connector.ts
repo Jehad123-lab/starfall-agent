@@ -13,6 +13,7 @@ import {
   rateLimited, clientIp,
 } from "./_cloud.js";
 import { profileFor } from "./_profile.js";
+import { ownerOnlyResponse } from "./_owner.js";
 import { migrateUpsy, UPSY_SERVER_ID } from "./_upsy.js";
 
 function isPrivateHost(host: string): boolean {
@@ -33,14 +34,14 @@ function isPrivateHost(host: string): boolean {
 
 async function handler(req: Request): Promise<Response> {
   const url = new URL(req.url);
-  if (!process.env.BLOB_READ_WRITE_TOKEN || !process.env.AUTH_SECRET) {
+  if (!process.env.BLOB_READ_WRITE_TOKEN) {
     return json({ error: "server not configured" }, 503);
   }
   if (rateLimited(`connector:${clientIp(req)}`, 480)) return json({ error: "slow down" }, 429);
   const origin = req.headers.get("origin");
   if (origin && origin !== url.origin) return json({ error: "same-origin only" }, 403);
   const ctx = await profileFor(req);
-  if (!ctx) return json({ error: "sign in with GitHub first" }, 401);
+  if (!ctx) return ownerOnlyResponse();
   migrateUpsy(ctx.profile);
   const action = url.searchParams.get("action");
 

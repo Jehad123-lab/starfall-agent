@@ -9,6 +9,7 @@
 // can decrypt to sync/run schedules, so this is not end-to-end; the UI
 // says so plainly. Sync code remains the optional end-to-end copy.
 import { readSession } from "./_auth.js";
+import { isDeploymentOwner, ownerOnlyResponse } from "./_owner.js";
 import { clientIp, json, rateLimited } from "./_cloud.js";
 import {
   ACCOUNT_DEFAULTS, deleteAccount, ensureAccount, sanitizeAccountInput,
@@ -21,7 +22,7 @@ async function handler(req: Request): Promise<Response> {
   if (origin && origin !== url.origin) return json({ error: "same-origin only" }, 403);
   const user = await readSession(req);
   if (!user) return json({ error: "sign in with GitHub first" }, 401);
-  if (!process.env.BLOB_READ_WRITE_TOKEN || !process.env.AUTH_SECRET) {
+  if (!process.env.BLOB_READ_WRITE_TOKEN) {
     return json({ error: "cloud account store is not connected yet" }, 503);
   }
   if (rateLimited(`account:${clientIp(req)}:${user.sub}`)) {
@@ -32,8 +33,9 @@ async function handler(req: Request): Promise<Response> {
     await deleteAccount(user.sub);
     return json({ ok: true, deleted: true });
   }
+  if (!isDeploymentOwner(user)) return ownerOnlyResponse();
 
-  const { account, created } = await ensureAccount(user.sub);
+  const { account, created } = await ensureAccount(user.sub, user.login);
 
   if (req.method === "GET") {
     return json({
@@ -59,7 +61,7 @@ async function handler(req: Request): Promise<Response> {
     const saved = await writeAccount(user.sub, next);
     // Executor profile follows account settings/schedules immediately,
     // so 24/7 runs even if the PWA closes right after this sync.
-    await syncAutomationFromAccount(user.sub, saved);
+    await syncAutomationFromAccount(user.sub, saved, user.login);
     return json({
       ok: true, provisioned: true,
       defaults: { memory: true, scheduling24: true },
