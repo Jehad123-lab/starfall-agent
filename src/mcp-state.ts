@@ -135,3 +135,15 @@ export function upsertUpsyServer(
     : { ...candidate, status: "connecting" as const, note: "Connecting…" };
   return [next, ...servers.filter((server) => server.id !== candidate.id)];
 }
+
+/** Display label for Upsy: a saved credential must never read "Not connected"
+ *  just because Settings mounted before its vault hydration finished. */
+export function upsyDisplayStatus(
+  credentialSaved: boolean,
+  serverStatus: McpServerConfig["status"] | undefined,
+): "Connected" | "Connecting…" | "Can't reach" | "Not connected" {
+  if (serverStatus === "connected") return "Connected";
+  if (serverStatus === "connecting") return "Connecting…";
+  if (serverStatus === "unreachable" || serverStatus === "needs-https") return "Can't reach";
+  return credentialSaved ? "Connecting…" : "Not connected";
+}

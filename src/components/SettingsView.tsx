@@ -49,6 +49,8 @@ export interface SettingsViewProps {
   onCloseSettings: () => void;
   onSelectDetail: (detail: SettingsDetailId | null) => void;
   onUpsyConnectionChange?: (connected: boolean) => void;
+  /** App already knows a credential is saved; never flash Not connected. */
+  upsyCredentialSaved?: boolean;
   summaries: {
     connectors: string;
     memory: string;
@@ -90,6 +92,7 @@ export function SettingsView({
   onCloseSettings,
   onSelectDetail,
   onUpsyConnectionChange,
+  upsyCredentialSaved = false,
   summaries,
   renderSectionContent,
 }: SettingsViewProps) {
@@ -104,7 +107,7 @@ export function SettingsView({
   const disclosureScopeRef = useRef<HTMLDivElement | null>(null);
 
   // Upsy connection state
-  const [upsyStatus, setUpsyStatus] = useState<UpsyStatus>("not_connected");
+  const [upsyStatus, setUpsyStatus] = useState<UpsyStatus>(upsyCredentialSaved ? "connecting" : "not_connected");
   const [upsyMethod, setUpsyMethod] = useState<UpsyMethod>(null);
   const [maskedSavedKey, setMaskedSavedKey] = useState<string | null>(null);
   const [upsyInfo, setUpsyInfo] = useState<string | null>(null);
@@ -332,7 +335,9 @@ export function SettingsView({
             : "Connected · OAuth"
           : upsyStatus === "error"
             ? "Needs attention"
-            : "Not connected";
+            : upsyCredentialSaved
+              ? "Connecting…"
+              : "Not connected";
 
   const appearanceSummary =
     themeMode === "system"

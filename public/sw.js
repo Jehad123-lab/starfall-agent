@@ -1,6 +1,6 @@
 /* Starfall service worker — offline shell only.
    Never caches API/model responses or anything carrying the user's key. */
-const VERSION = "starfall-v3";
+const VERSION = "starfall-v4";
 const SHELL = [
   "/",
   "/index.html",
@@ -42,21 +42,19 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.startsWith("/api/")) return;
 
   if (event.request.mode === "navigate") {
-    // Stale-while-revalidate shell: instant repeat load from cache,
-    // fresh deploy picked up in background (update banner via pwa.ts).
+    // Network-first shell: a stale cached index kept serving old bundles
+    // (and old bugs) for a full reload after every deploy. Cache is only
+    // the offline fallback now.
     event.respondWith(
-      caches.match("/index.html").then((cached) => {
-        const network = fetch(event.request)
-          .then((res) => {
-            if (res.ok) {
-              const copy = res.clone();
-              caches.open(VERSION).then((cache) => cache.put("/index.html", copy));
-            }
-            return res;
-          })
-          .catch(() => cached);
-        return cached || network;
-      }),
+      fetch(event.request)
+        .then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(VERSION).then((cache) => cache.put("/index.html", copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match("/index.html")),
     );
     return;
   }

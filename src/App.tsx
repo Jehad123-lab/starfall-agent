@@ -71,8 +71,7 @@ import {
 } from "./mcp";
 import {
   connectorConfigKey, isLatestConnectionAttempt, mergeLoadedServers,
-  mergeSyncedServer, patchServer, upsertUpsyServer,
-} from "./mcp-state";
+  mergeSyncedServer, patchServer, upsertUpsyServer, upsyDisplayStatus } from "./mcp-state";
 import { registerServiceWorker, acquireWakeLock, isStandalone, isIos, type InstallPromptEvent } from "./pwa";
 import {
   AUTO_SYNC_INTERVAL_MS, acquireSyncLock, completeSyncJob, enqueueSync,
@@ -3531,6 +3530,7 @@ export default function App() {
             onCloseSettings={() => navigate({ page: "main" })}
             onSelectDetail={(next) => navigate({ page: "settings", section: next })}
             onUpsyConnectionChange={handleUpsyConnectionChange}
+            upsyCredentialSaved={upsyConnected}
             summaries={{
               connectors: connectedCount ? `${connectedCount} connected` : "None",
               memory: memory?.settings.enabled ? `${savedMemoryCount} saved` : "Off",
@@ -3553,13 +3553,7 @@ export default function App() {
               const isBuilderPreset = (s: McpServerConfig) =>
                 /\(builders\)/i.test(s.name) && s.status !== "connected" && s.status !== "connecting";
               const upsyServer = servers.find((s) => s.id === "upsy-mcp");
-              const upsyStatusLabel = upsyServer?.status === "connected"
-                ? "Connected"
-                : upsyServer?.status === "connecting" || (upsyConnected && !upsyServer)
-                  ? "Connecting…"
-                  : upsyServer?.status === "unreachable"
-                    ? "Can't reach"
-                    : "Not connected";
+              const upsyStatusLabel = upsyDisplayStatus(upsyConnected, upsyServer?.status);
               const upsyStatusTone = upsyStatusLabel === "Connected"
                 ? "is-connected"
                 : upsyStatusLabel === "Connecting…"

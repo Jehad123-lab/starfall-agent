@@ -1,6 +1,14 @@
 // PWA plumbing: service worker, install prompt, wake lock.
 export function registerServiceWorker(onUpdate: () => void): void {
   if (!("serviceWorker" in navigator) || import.meta.env.DEV) return;
+  let reloading = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    // New deploy took control: reload once so nobody stays on a stale bundle.
+    if (reloading || sessionStorage.getItem("starfall-sw-reloaded")) return;
+    reloading = true;
+    sessionStorage.setItem("starfall-sw-reloaded", "1");
+    window.location.reload();
+  });
   navigator.serviceWorker.register("/sw.js").then((reg) => {
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "visible") void reg.update().catch(() => {});

@@ -6,6 +6,7 @@ import {
   mergeSyncedServer,
   patchServer,
   upsertUpsyServer,
+  upsyDisplayStatus,
 } from "../src/mcp-state.ts";
 
 const server = (patch = {}) => ({
@@ -96,4 +97,10 @@ const tool = { name: "mock_read", description: "", inputSchema: {}, scope: "read
   assert.equal(servers[0].tools.length, 1);
 }
 
-console.log("mock MCP state tests: 7 passed");
+// Saved Upsy credential never displays Not connected during hydration.
+assert.equal(upsyDisplayStatus(true, undefined), "Connecting…");
+assert.equal(upsyDisplayStatus(true, "not-tested"), "Connecting…");
+assert.equal(upsyDisplayStatus(true, "connected"), "Connected");
+assert.equal(upsyDisplayStatus(false, undefined), "Not connected");
+assert.equal(upsyDisplayStatus(true, "unreachable"), "Can't reach");
+console.log("mock MCP state tests: 8 passed");
