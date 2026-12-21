@@ -42,12 +42,12 @@ export interface McpServerConfig {
 }
 
 export const MCP_PRESETS: { name: string; url: string; note: string }[] = [
-  { name: "Phone connector · DroidPod", url: "", note: "Paste the address from DroidPod. Pairing is automatic." },
-  { name: "Other connector", url: "", note: "Paste any connector address, e.g. https://your-mcp.example.com/mcp" },
-  { name: "PC connector · WinPod", url: "", note: "Paste the address from WinPod on your PC." },
-  { name: "Browser connector · BrowserPod", url: "", note: "Paste the address from BrowserPod." },
-  { name: "Web connector · Playwright", url: "", note: "For builders: Playwright over HTTPS." },
-  { name: "Files · read-only", url: "", note: "For builders: Filesystem MCP, read-only." },
+  { name: "Phone", url: "", note: "Paste the link from your phone app." },
+  { name: "Computer", url: "", note: "Paste the link from your computer app." },
+  { name: "Browser", url: "", note: "Paste the link from your browser app." },
+  { name: "Other app", url: "", note: "Paste any connector link, e.g. https://your-app.example.com/connect" },
+  { name: "Web automation (builders)", url: "", note: "For builders: Playwright over HTTPS." },
+  { name: "Files, read-only (builders)", url: "", note: "For builders: Filesystem MCP, read-only." },
 ];
 
 /** Guess a tool's risk scope from its name — user allowlist + confirm still apply. */
@@ -80,12 +80,12 @@ export async function warmMcp(server: McpServerConfig): Promise<McpToolInfo[] | 
 async function connect(server: McpServerConfig): Promise<McpClient> {
   const existing = clients.get(server.id);
   if (existing) return existing.client;
-  if (!server.url) throw new Error("Add the server address first.");
+  if (!server.url) throw new Error("Paste the connector link first.");
   let url: URL;
-  try { url = new URL(server.url); } catch { throw new Error("That address does not look right."); }
+  try { url = new URL(server.url); } catch { throw new Error("That link does not look right."); }
   const isLocalhost = ["localhost", "127.0.0.1"].includes(url.hostname);
   if (url.protocol !== "https:" && !isLocalhost) {
-    throw new Error("Connector servers need HTTPS (Tailscale gives you this free). Plain HTTP is blocked by the browser and unsafe.");
+    throw new Error("Use a link starting with https:// for safety. Regular http:// links are blocked by the browser.");
   }
   const [{ Client }, { StreamableHTTPClientTransport }] = await Promise.all([
     import("@modelcontextprotocol/sdk/client/index.js"),
@@ -131,9 +131,9 @@ async function connect(server: McpServerConfig): Promise<McpClient> {
   }
   const msg = lastErr instanceof Error ? lastErr.message : String(lastErr);
   if (/401|403|unauthorized/i.test(msg)) {
-    throw new Error("Server needs auth. Add a bearer token, custom headers, or use OAuth sign-in below.");
+    throw new Error("This connector needs sign-in. Add an access code in More options, or use Sign in below.");
   }
-  throw new Error("Could not reach this MCP server direct or via Starfall proxy. Check the address, or allow this origin on the server.");
+  throw new Error("Could not reach this connector. Check the link and try again.");
 
 }
 
@@ -168,7 +168,7 @@ export async function callMcpTool(
     const result = await client.callTool({ name: toolName, arguments: args });
     const content = (result.content ?? []) as { type: string; text?: string }[];
     const text = content.filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n").trim();
-    if (result.isError) throw new Error(text || "Tool reported an error.");
+    if (result.isError) throw new Error(text || "That action reported an error.");
     return text || "Done.";
   } catch (err) {
     // One reconnect attempt — sessions die, connectors should recover quietly.
@@ -177,14 +177,14 @@ export async function callMcpTool(
     const result = await client.callTool({ name: toolName, arguments: args });
     const content = (result.content ?? []) as { type: string; text?: string }[];
     const text = content.filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n").trim();
-    if (result.isError) throw new Error(text || (err instanceof Error ? err.message : "Tool error"));
+    if (result.isError) throw new Error(text || (err instanceof Error ? err.message : "Action error"));
     return text || "Done.";
   }
 }
 
 export const newMcpServer = (preset?: (typeof MCP_PRESETS)[number]): McpServerConfig => ({
   id: Math.random().toString(36).slice(2, 10),
-  name: preset?.name ?? "My MCP server",
+  name: preset?.name ?? "New connector",
   url: preset?.url ?? "",
   token: "",
   headers: "",
@@ -193,5 +193,5 @@ export const newMcpServer = (preset?: (typeof MCP_PRESETS)[number]): McpServerCo
   paused: false,
   status: "not-tested",
   tools: [],
-  note: preset?.note ?? "Paste the connector address. Pairing is automatic.",
+  note: preset?.note ?? "Paste the connector link to connect.",
 });

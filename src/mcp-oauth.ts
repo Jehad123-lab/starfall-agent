@@ -44,12 +44,12 @@ const b64url = (bytes: Uint8Array) =>
 export async function startOAuth(serverId: string, serverUrl: string): Promise<void> {
   const discovery = await discoverOAuth(serverUrl);
   if (!discovery) {
-    throw new Error("No OAuth discovery metadata found on that server. Use a bearer token or custom headers instead.");
+    throw new Error("This connector does not support browser sign-in. Use an access code in More options instead.");
   }
   let clientId = await loadSecret(`oauth-client:${serverId}`);
   if (!clientId) {
     if (!discovery.registrationEndpoint) {
-      throw new Error("Server requires OAuth but offers no dynamic registration. Use a bearer token from its dashboard instead.");
+      throw new Error("This connector needs an access code from its app settings instead of browser sign-in.");
     }
     const res = await fetch(discovery.registrationEndpoint, {
       method: "POST",
@@ -62,9 +62,9 @@ export async function startOAuth(serverId: string, serverUrl: string): Promise<v
         token_endpoint_auth_method: "none",
       }),
     });
-    if (!res.ok) throw new Error(`Client registration failed (HTTP ${res.status}). Use a bearer token instead.`);
+    if (!res.ok) throw new Error(`Sign-in could not start (HTTP ${res.status}). Use an access code instead.`);
     const data = (await res.json()) as { client_id?: string };
-    if (!data.client_id) throw new Error("Registration returned no client id.");
+    if (!data.client_id) throw new Error("Sign-in did not return an app ID. Use an access code instead.");
     clientId = data.client_id;
     await saveSecret(`oauth-client:${serverId}`, clientId);
   }
@@ -100,7 +100,7 @@ export async function completeOAuthIfReturning(): Promise<{ serverId: string; to
     serverId: string; verifier: string; state: string; tokenEndpoint: string; clientId: string;
   };
   history.replaceState(null, "", window.location.pathname);
-  if (state !== saved.state) throw new Error("OAuth state mismatch. Sign-in cancelled for safety.");
+  if (state !== saved.state) throw new Error("Sign-in check did not match, so it was cancelled for safety.");
   const res = await fetch(saved.tokenEndpoint, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -112,8 +112,8 @@ export async function completeOAuthIfReturning(): Promise<{ serverId: string; to
       code_verifier: saved.verifier,
     }),
   });
-  if (!res.ok) throw new Error(`Token exchange failed (HTTP ${res.status}).`);
+  if (!res.ok) throw new Error(`Sign-in could not finish (HTTP ${res.status}).`);
   const data = (await res.json()) as { access_token?: string };
-  if (!data.access_token) throw new Error("Token exchange returned no access token.");
+  if (!data.access_token) throw new Error("Sign-in did not finish. Try again.");
   return { serverId: saved.serverId, token: data.access_token };
 }
