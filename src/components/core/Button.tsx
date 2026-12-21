@@ -21,6 +21,7 @@
 import React from 'react';
 import { motion, type MotionValue, useMotionValue, useReducedMotion } from 'framer-motion';
 import { useTheme } from './sub-components/theme-shim';
+import { diffusedBorderColor } from '../../theme';
 import StateLayer from './sub-components/StateLayer';
 import RippleLayer from './sub-components/RippleLayer';
 import SuccessLayer from './sub-components/SuccessLayer';
@@ -166,7 +167,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
 
   const getButtonShadow = () => {
     if (variant === 'outline' || variant === 'secondary' || variant === 'destructive') {
-      return theme.border.getBorder1px(theme.Color.Base.Content['3']).boxShadow;
+      return theme.border.getBorder1px(diffusedBorderColor(theme.Color.Base.Content['3'])).boxShadow;
     }
     return 'none';
   };
@@ -183,19 +184,19 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
         return {
           background: resolvedFill,
           color: resolvedColor,
-          ...theme.border.getBorder1px(theme.Color.Base.Content['3']),
+          ...theme.border.getBorder1px(diffusedBorderColor(theme.Color.Base.Content['3'])),
         };
       case 'outline':
         return {
           background: resolvedFill,
           color: resolvedColor,
-          ...theme.border.getBorder1px(theme.Color.Base.Content['3']),
+          ...theme.border.getBorder1px(diffusedBorderColor(theme.Color.Base.Content['3'])),
         };
       case 'destructive':
         return {
           background: resolvedFill,
           color: resolvedColor,
-          ...theme.border.getBorder1px(theme.Color.Base.Content['3']),
+          ...theme.border.getBorder1px(diffusedBorderColor(theme.Color.Base.Content['3'])),
         };
       case 'tertiary':
       default:
