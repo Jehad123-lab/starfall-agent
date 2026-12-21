@@ -165,7 +165,15 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
   const resolvedFill = useResolvedMotionValue(isOutlineOrTertiary ? 'transparent' : customFill, fallbackBg);
   const resolvedColor = useResolvedMotionValue(customColor, fallbackColor);
 
-  const getButtonShadow = () => 'none';
+  const getButtonShadow = () => {
+    if (variant === 'outline') {
+      return theme.border.getBorder1px(theme.Color.Base.Content['3']).boxShadow;
+    }
+    if (variant === 'destructive') {
+      return theme.border.getBorder1px(theme.Color.Error.Content['1']).boxShadow;
+    }
+    return 'none';
+  };
 
   const getVariantStyles = () => {
     switch (variant) {

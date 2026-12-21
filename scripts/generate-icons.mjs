@@ -48,8 +48,8 @@ function inPolygon(px, py, poly) {
   return inside;
 }
 
-const BG = [18, 19, 21]; // #121315
-const FG = [244, 244, 241]; // #f4f4f1
+const BG = [18, 18, 18]; // #121212 (Shade-DS Base.Surface.1)
+const FG = [240, 240, 240]; // #f0f0f0 (Shade-DS Accent.Surface.1)
 const SAMPLES = 4;
 
 function png(size, maskable = false) {

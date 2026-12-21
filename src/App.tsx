@@ -150,7 +150,12 @@ const now = () => new Date().toLocaleTimeString([], { hour12: false });
 const argsKey = (args: Record<string, unknown>) =>
   JSON.stringify(Object.fromEntries(Object.entries(args).filter(([k]) => k !== "_starfall_confirmed").sort()));
 
-const BTN_M_STYLE = { fontSize: 14, lineHeight: "20px", fontWeight: 500 } as const;
+const BTN_M_STYLE = {
+  fontSize: shadeTokens.Type.Readable.Label.L.fontSize,
+  lineHeight: shadeTokens.Type.Readable.Label.L.lineHeight,
+  fontWeight: shadeTokens.Type.Readable.Label.L.fontWeight,
+  letterSpacing: shadeTokens.Type.Readable.Label.L.letterSpacing,
+} as const;
 const ROW_NO_SCALE = {
   whileHover: { scale: 1, y: 0 },
   whileTap: { scale: 1, y: 0 },
@@ -1867,7 +1872,7 @@ export default function App() {
             variant="tertiary"
             size="M"
             customRadius="full"
-            customColor="#b0b4bc"
+            customColor={shadeTokens.Base.Content[2]}
             className="panel-close"
             onClick={() => closePanel(true)}
             aria-label="Close panel"
@@ -1881,9 +1886,9 @@ export default function App() {
           type="button"
           variant="tertiary"
           size="M"
-          customRadius={12}
+          customRadius={shadeTokens.Radius.L}
           customFill={route.page === "main" ? shadeTokens.Base.Surface[2] : undefined}
-          customColor={route.page === "main" ? shadeTokens.Base.Content[1] : "#b0b4bc"}
+          customColor={route.page === "main" ? shadeTokens.Base.Content[1] : shadeTokens.Base.Content[2]}
           className="rail-btn"
           style={{ width: "100%", ...BTN_M_STYLE }}
           aria-current={route.page === "main" ? "page" : undefined}
@@ -1994,7 +1999,7 @@ export default function App() {
               variant="tertiary"
               size="M"
               customRadius="full"
-              customColor="#b0b4bc"
+              customColor={shadeTokens.Base.Content[2]}
               className="menu-btn"
               onClick={() => setPanelOpen(true)}
               aria-label="Open panel"
@@ -2017,7 +2022,7 @@ export default function App() {
 
         {updateReady && (
           <div className="banner" role="status">Update ready.
-            <Button variant="primary" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => window.location.reload()}>
+            <Button variant="primary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => window.location.reload()}>
               <ArrowsClockwise size={16} weight="regular" aria-hidden="true" />
               <span>Refresh</span>
             </Button>
@@ -2068,7 +2073,7 @@ export default function App() {
                             variant="tertiary"
                             size="M"
                             customRadius="full"
-                            customColor={copiedMsgId === m.id ? "#6dd78c" : "#9499a3"}
+                            customColor={copiedMsgId === m.id ? shadeTokens.Success.Content[1] : shadeTokens.Base.Content[2]}
                             className="msg-action-btn"
                             onClick={() => void copyAssistantMessage(m.id, m.text)}
                             aria-label="Copy"
@@ -2104,8 +2109,8 @@ export default function App() {
                 <div className="confirm-bar" role="alert">
                   <span>Allow <strong>{pending.tool.replaceAll("_", " ")}</strong> on {pending.server.name}?</span>
                   <div className="row">
-                    <Button variant="primary" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => void confirmPending()}>Allow</Button>
-                    <Button variant="outline" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={cancelPending}>Cancel</Button>
+                    <Button variant="primary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => void confirmPending()}>Allow</Button>
+                    <Button variant="outline" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={cancelPending}>Cancel</Button>
                   </div>
                 </div>
               )}
@@ -2143,7 +2148,7 @@ export default function App() {
                         variant="tertiary"
                         size="S"
                         customRadius="full"
-                        customColor="#b0b4bc"
+                        customColor={shadeTokens.Base.Content[2]}
                         className="attach-remove"
                         onClick={() => removeAttachment(a.id)}
                         aria-label={`Remove ${a.name}`}
@@ -2162,7 +2167,7 @@ export default function App() {
                     variant="tertiary"
                     size="M"
                     customRadius="full"
-                    customColor="#b0b4bc"
+                    customColor={shadeTokens.Base.Content[2]}
                     className="composer-add"
                     onClick={() => fileInputRef.current?.click()}
                     aria-label="Add files"
@@ -2194,7 +2199,7 @@ export default function App() {
                     </Button>
                   ) : typed.trim() ? (
                     <>
-                      <Button type="button" variant="tertiary" size="M" customRadius="full" customColor="#b0b4bc" className="composer-btn-mic" onClick={startTalking} aria-label="Talk" title="Talk">
+                      <Button type="button" variant="tertiary" size="M" customRadius="full" customColor={shadeTokens.Base.Content[2]} className="composer-btn-mic" onClick={startTalking} aria-label="Talk" title="Talk">
                         <Microphone size={18} weight="fill" aria-hidden="true" />
                       </Button>
                       <Button type="button" variant="primary" size="L" customRadius="full" className="composer-btn" onClick={sendTyped} aria-label="Send" title="Send">
@@ -2215,9 +2220,9 @@ export default function App() {
                     variant="outline"
                     size="M"
                     customRadius="full"
-                    customColor="#b0b4bc"
+                    customColor={shadeTokens.Base.Content[2]}
                     className="btn-auto starter-chip"
-                    style={{ fontSize: 13, lineHeight: "18px", fontWeight: 500 }}
+                   
                     onClick={() => sendStarter("Remind me tomorrow 7pm")}
                   >
                     <Clock size={15} weight="regular" aria-hidden="true" />
@@ -2228,9 +2233,9 @@ export default function App() {
                     variant="outline"
                     size="M"
                     customRadius="full"
-                    customColor="#b0b4bc"
+                    customColor={shadeTokens.Base.Content[2]}
                     className="btn-auto starter-chip"
-                    style={{ fontSize: 13, lineHeight: "18px", fontWeight: 500 }}
+                   
                     onClick={() => sendStarter("Remember this")}
                   >
                     <Brain size={15} weight="regular" aria-hidden="true" />
@@ -2241,9 +2246,9 @@ export default function App() {
                     variant="outline"
                     size="M"
                     customRadius="full"
-                    customColor="#b0b4bc"
+                    customColor={shadeTokens.Base.Content[2]}
                     className="btn-auto starter-chip"
-                    style={{ fontSize: 13, lineHeight: "18px", fontWeight: 500 }}
+                   
                     onClick={() => sendStarter("What can you do?")}
                   >
                     <Question size={15} weight="regular" aria-hidden="true" />
@@ -2261,7 +2266,7 @@ export default function App() {
                 variant="tertiary"
                 size="M"
                 customRadius="full"
-                customColor="#b0b4bc"
+                customColor={shadeTokens.Base.Content[2]}
                 className="settings-back"
                 onClick={() => navigate({ page: "main" })}
                 aria-label="Back"
@@ -2329,7 +2334,7 @@ export default function App() {
                           <span className="pill">{plainServerStatus(server)}{routeLabel ? ` · ${routeLabel}` : ""}</span>
                         </div>
                         {showNote && <p className="hint">{server.note}</p>}
-                        <div className="row" style={{ marginTop: 8 }}>
+                        <div className="row" style={{ marginTop: shadeTokens.Space.S }}>
                           <input type="text" value={server.url} placeholder="https://your-hands.example.com/mcp"
                             aria-label={`${server.name} address`}
                             onChange={(e) => updateServer(server.id, { url: e.target.value })}
@@ -2343,14 +2348,14 @@ export default function App() {
                               }
                             }} />
                         </div>
-                        <div className="row" style={{ marginTop: 10 }}>
+                        <div className="row" style={{ marginTop: shadeTokens.Space.M }}>
                           {!isConnected ? (
                             <>
-                              <Button type="button" variant="primary" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} disabled={isPairing} onClick={() => void testMcp(server)}>
+                              <Button type="button" variant="primary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} disabled={isPairing} onClick={() => void testMcp(server)}>
                                 <LabelSlot active={isPairing ? "Pairing…" : "Pair"} candidates={["Pair", "Pairing…"]} />
                               </Button>
                               {showOAuth && (
-                                <Button type="button" variant="outline" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => {
+                                <Button type="button" variant="outline" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => {
                                   void startOAuth(server.id, server.url).catch((err) => {
                                     const msg = err instanceof Error ? err.message : "OAuth unavailable";
                                     updateServer(server.id, { note: msg });
@@ -2361,13 +2366,13 @@ export default function App() {
                             </>
                           ) : (
                             <>
-                              <Button type="button" variant="secondary" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => updateServer(server.id, { paused: !server.paused })}>
+                              <Button type="button" variant="secondary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => updateServer(server.id, { paused: !server.paused })}>
                                 {server.paused
                                   ? <Play size={16} weight="regular" aria-hidden="true" />
                                   : <Pause size={16} weight="regular" aria-hidden="true" />}
                                 <LabelSlot active={server.paused ? "Resume" : "Pause"} candidates={["Pause", "Resume"]} />
                               </Button>
-                              <Button type="button" variant="destructive" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => {
+                              <Button type="button" variant="destructive" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => {
                                 void disconnectMcp(server.id);
                                 setServers((list) => list.filter((x) => x.id !== server.id));
                                 log(`${server.name} unpaired.`, "mcp");
@@ -2386,20 +2391,20 @@ export default function App() {
                                 aria-label={`${server.name} pairing token`} autoComplete="off"
                                 onChange={(e) => updateServer(server.id, { token: e.target.value })} />
                             </div>
-                            <div className="row" style={{ marginTop: 8 }}>
+                            <div className="row" style={{ marginTop: shadeTokens.Space.S }}>
                               <input type="text" value={server.headers} placeholder="Extra headers (optional)"
                                 aria-label={`${server.name} custom headers`} autoComplete="off"
                                 onChange={(e) => updateServer(server.id, { headers: e.target.value })} />
                             </div>
-                            <div className="row" style={{ marginTop: 8 }}>
+                            <div className="row" style={{ marginTop: shadeTokens.Space.S }}>
                               <input type="text" value={server.proxyUrl} placeholder="Proxy (optional)"
                                 aria-label={`${server.name} proxy`} autoComplete="off"
                                 onChange={(e) => updateServer(server.id, { proxyUrl: e.target.value })} />
                             </div>
                             {isConnected && (
-                              <div className="row" style={{ marginTop: 10 }} role="group" aria-label={`${server.name} scopes`}>
+                              <div className="row" style={{ marginTop: shadeTokens.Space.M }} role="group" aria-label={`${server.name} scopes`}>
                                 {ALL_SCOPES.map((scope: McpScope) => (
-                                  <Button type="button" key={scope} variant={server.scopes.includes(scope) ? "secondary" : "outline"} size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE}
+                                  <Button type="button" key={scope} variant={server.scopes.includes(scope) ? "secondary" : "outline"} size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE}
                                     aria-pressed={server.scopes.includes(scope)}
                                     onClick={() => updateServer(server.id, {
                                       scopes: server.scopes.includes(scope)
@@ -2436,8 +2441,8 @@ export default function App() {
                       </div>
                     );
                   })}
-                  <div className="row" style={{ marginTop: 10 }}>
-                    <Button type="button" variant="outline" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => setServers((list) => [...list, newMcpServer()])}>
+                  <div className="row" style={{ marginTop: shadeTokens.Space.M }}>
+                    <Button type="button" variant="outline" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => setServers((list) => [...list, newMcpServer()])}>
                       <Plus size={16} weight="regular" aria-hidden="true" />
                       <span>Add hands</span>
                     </Button>
@@ -2447,7 +2452,7 @@ export default function App() {
                       <CaretRight className="disclosure-icon" size={14} weight="bold" aria-hidden="true" />
                       <span>For builders</span>
                     </summary>
-                    <p className="hint" style={{ marginTop: 6 }}>
+                    <p className="hint" style={{ marginTop: shadeTokens.Space.S }}>
                       Decision 2 + Gemini 4 Live + MCP client/host + scheduling + GitHub OAuth + cloud memory. Endpoint: <span className="mono">/api/mcp-server</span>.
                     </p>
                   </details>
@@ -2486,9 +2491,9 @@ export default function App() {
                         />
                       </div>
                       {lastSavedId && visibleRecords(memory.records).some((r) => r.id === lastSavedId) && (
-                        <div className="row" style={{ marginTop: 8 }}>
+                        <div className="row" style={{ marginTop: shadeTokens.Space.S }}>
                           <span className="pill">Just remembered</span>
-                          <Button type="button" variant="tertiary" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => {
+                          <Button type="button" variant="tertiary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => {
                             void deleteMemory(lastSavedId).then(touchMemory);
                             setLastSavedId(null);
                           }}>
@@ -2497,7 +2502,7 @@ export default function App() {
                           </Button>
                         </div>
                       )}
-                      <div className="field-row" style={{ marginTop: 10 }}>
+                      <div className="field-row" style={{ marginTop: shadeTokens.Space.M }}>
                         <select value={newMemKind} aria-label="Memory kind"
                           onChange={(e) => setNewMemKind(e.target.value as MemoryKind)}>
                           {MEMORY_KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
@@ -2510,7 +2515,7 @@ export default function App() {
                               void saveFact(newMemKind, newMemText).then(() => setNewMemText(""));
                             }
                           }} />
-                        <Button type="button" variant={newMemText.trim() ? "primary" : "secondary"} size="M" customRadius={12} className="btn-auto btn-tap btn-row-action" style={BTN_M_STYLE} enableSuccess={Boolean(newMemText.trim())} successLabel="Saved" onClick={() => {
+                        <Button type="button" variant={newMemText.trim() ? "primary" : "secondary"} size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap btn-row-action" style={BTN_M_STYLE} enableSuccess={Boolean(newMemText.trim())} successLabel="Saved" onClick={() => {
                           if (newMemText.trim()) void saveFact(newMemKind, newMemText).then(() => setNewMemText(""));
                         }}>
                           <Check size={16} weight="regular" aria-hidden="true" />
@@ -2519,35 +2524,35 @@ export default function App() {
                       </div>
                       <div className="record-list">
                         {visibleRecords(memory.records).map((r) => (
-                          <div className="mcp-server" key={r.id} style={{ marginBottom: 4, padding: "10px 0" }}>
+                          <div className="mcp-server" key={r.id} style={{ marginBottom: shadeTokens.Space.XS, padding: `${shadeTokens.Space.M}px 0` }}>
                             <div className="row" style={{ justifyContent: "space-between" }}>
                               <span className="pill">{MEMORY_KINDS.find((k) => k.id === r.kind)?.label ?? r.kind}</span>
                               <span className="hint">{r.source}</span>
                             </div>
                             {editMemId === r.id ? (
-                              <div className="field-row" style={{ marginTop: 8 }}>
+                              <div className="field-row" style={{ marginTop: shadeTokens.Space.S }}>
                                 <input type="text" value={editMemText} aria-label="Edit memory"
                                   onChange={(e) => setEditMemText(e.target.value)} />
                                 <div className="row btn-row-action">
-                                  <Button type="button" variant={editMemText.trim() && editMemText.trim() !== r.text.trim() ? "primary" : "secondary"} size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => {
+                                  <Button type="button" variant={editMemText.trim() && editMemText.trim() !== r.text.trim() ? "primary" : "secondary"} size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => {
                                     void updateMemory(r.id, editMemText).then(touchMemory);
                                     setEditMemId(null);
                                   }}>
                                     <Check size={16} weight="regular" aria-hidden="true" />
                                     <span>Save</span>
                                   </Button>
-                                  <Button type="button" variant="tertiary" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => setEditMemId(null)}>Cancel</Button>
+                                  <Button type="button" variant="tertiary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => setEditMemId(null)}>Cancel</Button>
                                 </div>
                               </div>
                             ) : (
                               <>
-                                <p style={{ margin: "6px 0" }}>{r.text}</p>
+                                <p style={{ margin: `${shadeTokens.Space.S}px 0` }}>{r.text}</p>
                                 <div className="row">
-                                  <Button type="button" variant="tertiary" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => { setEditMemId(r.id); setEditMemText(r.text); }}>
+                                  <Button type="button" variant="tertiary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => { setEditMemId(r.id); setEditMemText(r.text); }}>
                                     <PencilSimple size={16} weight="regular" aria-hidden="true" />
                                     <span>Edit</span>
                                   </Button>
-                                  <Button type="button" variant="destructive" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => void deleteMemory(r.id).then(touchMemory)}>
+                                  <Button type="button" variant="destructive" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => void deleteMemory(r.id).then(touchMemory)}>
                                     <Trash size={16} weight="regular" aria-hidden="true" />
                                     <span>Forget</span>
                                   </Button>
@@ -2568,13 +2573,13 @@ export default function App() {
                           aria-label="Sync code" autoComplete="off"
                           onChange={(e) => setSyncCodeInput(e.target.value)} />
                       </div>
-                      <div className="row" style={{ marginTop: 10 }}>
-                        <Button type="button" variant="secondary" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} disabled={syncBusy} onClick={() => {
+                      <div className="row" style={{ marginTop: shadeTokens.Space.M }}>
+                        <Button type="button" variant="secondary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} disabled={syncBusy} onClick={() => {
                           const code = generateSyncCode();
                           setSyncCodeInput(code);
                           setSyncMsg(`Your sync code: ${code} — save it somewhere safe, then tap Sync now.`);
                         }}>Generate</Button>
-                        <Button type="button" variant="secondary" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} disabled={syncBusy} onClick={() => void doCloudSync()}>
+                        <Button type="button" variant="secondary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} disabled={syncBusy} onClick={() => void doCloudSync()}>
                           <ArrowsClockwise size={16} weight="regular" aria-hidden="true" />
                           <LabelSlot
                             active={syncBusy ? "Syncing…" : hasSyncCode && !syncCodeInput ? "Sync now" : "Join + sync"}
@@ -2582,7 +2587,7 @@ export default function App() {
                           />
                         </Button>
                         {hasSyncCode && (
-                          <Button type="button" variant="destructive" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} disabled={syncBusy} onClick={() => {
+                          <Button type="button" variant="destructive" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} disabled={syncBusy} onClick={() => {
                             void (async () => {
                               const secret = await loadSyncSecret();
                               if (secret) await deleteCloudMemory(secret, { github: Boolean(github?.user) }).catch(() => {});
@@ -2596,14 +2601,14 @@ export default function App() {
                         )}
                       </div>
                       {memory.settings.lastSyncAt && (
-                        <p className="hint" style={{ marginTop: 6 }}>
+                        <p className="hint" style={{ marginTop: shadeTokens.Space.S }}>
                           Last synced {new Date(memory.settings.lastSyncAt).toLocaleString()}
                         </p>
                       )}
 
                       <h3 className="subsection-title">Backup & other apps</h3>
                       <div className="row">
-                        <Button type="button" variant="outline" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={exportMemoryFile}>
+                        <Button type="button" variant="outline" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={exportMemoryFile}>
                           <Export size={16} weight="regular" aria-hidden="true" />
                           <span>Export</span>
                         </Button>
@@ -2615,12 +2620,12 @@ export default function App() {
                           aria-label="Import memory file"
                           onChange={(e) => { const f = e.target.files?.[0]; if (f) void importMemoryFile(f); e.target.value = ""; }}
                         />
-                        <Button type="button" variant="outline" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => importFileRef.current?.click()}>
+                        <Button type="button" variant="outline" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => importFileRef.current?.click()}>
                           <DownloadSimple size={16} weight="regular" aria-hidden="true" />
                           <span>Import</span>
                         </Button>
                       </div>
-                      <div className="row" style={{ marginTop: 10 }}>
+                      <div className="row" style={{ marginTop: shadeTokens.Space.M }}>
                         <select value={memory.settings.syncServerId} aria-label="Other app memory"
                           onChange={(e) => void saveMemorySettings({ ...memory.settings, syncServerId: e.target.value }).then(touchMemory)}>
                           <option value="">None</option>
@@ -2629,7 +2634,7 @@ export default function App() {
                           ))}
                         </select>
                       </div>
-                      <div className="switch-list" style={{ marginTop: 8 }} role="group" aria-label="Other app memory switches">
+                      <div className="switch-list" style={{ marginTop: shadeTokens.Space.S }} role="group" aria-label="Other app memory switches">
                         <SwitchRow
                           label="Read from other app"
                           checked={memory.settings.syncRead}
@@ -2641,22 +2646,22 @@ export default function App() {
                           onToggle={() => void saveMemorySettings({ ...memory.settings, syncWrite: !memory.settings.syncWrite }).then(touchMemory)}
                         />
                       </div>
-                      <div className="row" style={{ marginTop: 8 }}>
-                        <Button type="button" variant="secondary" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} disabled={syncBusy} onClick={() => void syncMcpMemory("pull")}>Pull</Button>
-                        <Button type="button" variant="secondary" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} disabled={syncBusy} onClick={() => void syncMcpMemory("push")}>Push</Button>
+                      <div className="row" style={{ marginTop: shadeTokens.Space.S }}>
+                        <Button type="button" variant="secondary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} disabled={syncBusy} onClick={() => void syncMcpMemory("pull")}>Pull</Button>
+                        <Button type="button" variant="secondary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} disabled={syncBusy} onClick={() => void syncMcpMemory("push")}>Push</Button>
                       </div>
-                      {syncMsg && <p className="hint" style={{ marginTop: 8 }} role="status">{syncMsg}</p>}
-                      <div className="row" style={{ marginTop: 14 }}>
+                      {syncMsg && <p className="hint" style={{ marginTop: shadeTokens.Space.S }} role="status">{syncMsg}</p>}
+                      <div className="row" style={{ marginTop: shadeTokens.Space.L }}>
                         {!confirmForgetAll
-                          ? <Button type="button" variant="destructive" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => setConfirmForgetAll(true)}>Forget everything</Button>
+                          ? <Button type="button" variant="destructive" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => setConfirmForgetAll(true)}>Forget everything</Button>
                           : (<>
                               <span className="pill">Forget all memories?</span>
-                              <Button type="button" variant="destructive" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => {
+                              <Button type="button" variant="destructive" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => {
                                 void forgetEverything().then(touchMemory);
                                 setConfirmForgetAll(false);
                                 log("Forgot everything. The forget syncs to cloud too.", "memory");
                               }}>Yes, forget all</Button>
-                              <Button type="button" variant="tertiary" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => setConfirmForgetAll(false)}>Keep</Button>
+                              <Button type="button" variant="tertiary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => setConfirmForgetAll(false)}>Keep</Button>
                             </>)}
                       </div>
                     </>
@@ -2707,7 +2712,7 @@ export default function App() {
                   {notifMsg && <p className="hint" style={{ marginTop: 4 }} role="status">{notifMsg}</p>}
                   {!memory ? <p className="hint">Loading schedules…</p> : (
                     <>
-                      <div className="field-row" style={{ marginTop: 10 }}>
+                      <div className="field-row" style={{ marginTop: shadeTokens.Space.M }}>
                         <input type="text" value={schedWords} placeholder="Every weekday 9am open WhatsApp…"
                           aria-label="New schedule in plain words"
                           onChange={(e) => setSchedWords(e.target.value)}
@@ -2716,31 +2721,31 @@ export default function App() {
                               void createScheduleFromWords(schedWords).then((msg) => { log(msg, "schedule"); setSchedWords(""); });
                             }
                           }} />
-                        <Button type="button" variant="secondary" size="M" customRadius={12} className="btn-auto btn-tap btn-row-action" style={BTN_M_STYLE} onClick={() => {
+                        <Button type="button" variant="secondary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap btn-row-action" style={BTN_M_STYLE} onClick={() => {
                           if (schedWords.trim()) void createScheduleFromWords(schedWords).then((msg) => { log(msg, "schedule"); setSchedWords(""); });
                         }}>Set</Button>
                       </div>
                       {pendingSchedRun && (
-                        <div className="confirm-bar" role="alert" style={{ marginTop: 10 }}>
+                        <div className="confirm-bar" role="alert" style={{ marginTop: shadeTokens.Space.M }}>
                           <span>Run <strong>{pendingSchedRun.actionText}</strong>?</span>
                           <div className="row">
-                            <Button type="button" variant="primary" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => {
+                            <Button type="button" variant="primary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => {
                               const run = pendingSchedRun;
                               setPendingSchedRun(null);
                               void runScheduleRef.current(run, true);
                             }}>Allow</Button>
-                            <Button type="button" variant="outline" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => setPendingSchedRun(null)}>Cancel</Button>
+                            <Button type="button" variant="outline" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => setPendingSchedRun(null)}>Cancel</Button>
                           </div>
                         </div>
                       )}
-                      <div className="record-list" style={{ marginTop: 10 }}>
+                      <div className="record-list" style={{ marginTop: shadeTokens.Space.M }}>
                         {memory.schedules.filter((x) => !x.deleted).map((schedule) => (
-                          <div className="mcp-server" key={schedule.id} style={{ marginBottom: 4, padding: "10px 0" }}>
+                          <div className="mcp-server" key={schedule.id} style={{ marginBottom: shadeTokens.Space.XS, padding: `${shadeTokens.Space.M}px 0` }}>
                             <div className="row" style={{ justifyContent: "space-between" }}>
                               <strong>{schedule.title}</strong>
                               <span className="pill">{schedule.kind === "event" ? "event" : schedule.recurrence}{schedule.enabled ? "" : " · paused"}</span>
                             </div>
-                            <p style={{ margin: "6px 0" }}>{describeSchedule(schedule)}</p>
+                            <p style={{ margin: `${shadeTokens.Space.S}px 0` }}>{describeSchedule(schedule)}</p>
                             <p className="hint">
                               {schedule.kind === "time" && schedule.nextRunAt
                                 ? `Next: ${new Date(schedule.nextRunAt).toLocaleString()} (${schedule.timezone})`
@@ -2749,8 +2754,8 @@ export default function App() {
                                   : "No next run"}
                               {schedule.lastRunAt ? ` · last ${new Date(schedule.lastRunAt).toLocaleString()}` : ""}
                             </p>
-                            <div className="row" style={{ marginTop: 8 }}>
-                              <Button type="button" variant="secondary" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => void upsertSchedule({
+                            <div className="row" style={{ marginTop: shadeTokens.Space.S }}>
+                              <Button type="button" variant="secondary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => void upsertSchedule({
                                 ...schedule, enabled: !schedule.enabled, updatedAt: Date.now(),
                                 nextRunAt: !schedule.enabled ? computeNextRun({ ...schedule, enabled: true }) : schedule.nextRunAt,
                               })}>
@@ -2759,22 +2764,22 @@ export default function App() {
                                   : <Play size={16} weight="regular" aria-hidden="true" />}
                                 <LabelSlot active={schedule.enabled ? "Pause" : "Resume"} candidates={["Pause", "Resume"]} />
                               </Button>
-                              <Button type="button" variant="secondary" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => void upsertSchedule({
+                              <Button type="button" variant="secondary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => void upsertSchedule({
                                 ...schedule, nextRunAt: Date.now() + 30 * 60_000, updatedAt: Date.now(),
                               })}>Snooze 30m</Button>
-                              <Button type="button" variant={schedule.trusted ? "secondary" : "outline"} size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} aria-pressed={schedule.trusted}
+                              <Button type="button" variant={schedule.trusted ? "secondary" : "outline"} size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} aria-pressed={schedule.trusted}
                                 onClick={() => void upsertSchedule({ ...schedule, trusted: !schedule.trusted, updatedAt: Date.now() })}>
                                 Trusted
                               </Button>
-                              <Button type="button" variant={schedule.cloud !== false ? "secondary" : "outline"} size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} aria-pressed={schedule.cloud !== false}
+                              <Button type="button" variant={schedule.cloud !== false ? "secondary" : "outline"} size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} aria-pressed={schedule.cloud !== false}
                                 onClick={() => void upsertSchedule({ ...schedule, cloud: schedule.cloud === false, updatedAt: Date.now() })}>
                                 <LabelSlot active={schedule.cloud !== false ? "Cloud on" : "Cloud off"} candidates={["Cloud on", "Cloud off"]} />
                               </Button>
-                              <Button type="button" variant="secondary" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => void runScheduleRef.current(schedule)}>
+                              <Button type="button" variant="secondary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => void runScheduleRef.current(schedule)}>
                                 <Play size={16} weight="regular" aria-hidden="true" />
                                 <span>Run now</span>
                               </Button>
-                              <Button type="button" variant="destructive" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => {
+                              <Button type="button" variant="destructive" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => {
                                 setLastDeletedSchedule(schedule);
                                 void upsertSchedule({ ...schedule, deleted: true, enabled: false, updatedAt: Date.now() });
                               }}>
@@ -2789,9 +2794,9 @@ export default function App() {
                         )}
                       </div>
                       {lastDeletedSchedule && (
-                        <div className="row" style={{ marginTop: 8 }} role="status">
+                        <div className="row" style={{ marginTop: shadeTokens.Space.S }} role="status">
                           <span className="pill">Deleted “{lastDeletedSchedule.title}”</span>
-                          <Button type="button" variant="tertiary" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => {
+                          <Button type="button" variant="tertiary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => {
                             void upsertSchedule({ ...lastDeletedSchedule, deleted: false, updatedAt: Date.now() });
                             setLastDeletedSchedule(null);
                           }}>
@@ -2823,14 +2828,14 @@ export default function App() {
                                 .map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
                             </select>
                           </div>
-                          <div className="row" style={{ marginTop: 8 }}>
+                          <div className="row" style={{ marginTop: shadeTokens.Space.S }}>
                             <input type="text" value={eventCondition} placeholder="When… new mail from my bank"
                               aria-label="Event condition" onChange={(e) => setEventCondition(e.target.value)} />
                           </div>
-                          <div className="field-row" style={{ marginTop: 8 }}>
+                          <div className="field-row" style={{ marginTop: shadeTokens.Space.S }}>
                             <input type="text" value={eventAction} placeholder="Then… remind me to check it"
                               aria-label="Event action" onChange={(e) => setEventAction(e.target.value)} />
-                            <Button type="button" variant="secondary" size="M" customRadius={12} className="btn-auto btn-tap btn-row-action" style={BTN_M_STYLE} onClick={() => {
+                            <Button type="button" variant="secondary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap btn-row-action" style={BTN_M_STYLE} onClick={() => {
                               if (!eventServerId || !eventTool || !eventCondition.trim() || !eventAction.trim()) {
                                 log("Event schedule needs a hand, a read tool, a when, and a then.", "schedule");
                                 return;
@@ -2863,11 +2868,11 @@ export default function App() {
                     Free tier ($0): Google may use data to improve products. Paid key: not used to improve products.
                   </p>
                   {keyReady ? (
-                    <div className="row" style={{ marginTop: 12, justifyContent: "space-between" }}>
+                    <div className="row" style={{ marginTop: shadeTokens.Space.M, justifyContent: "space-between" }}>
                       <span className="status"><span className="ok mono">{keyMask}</span></span>
                       <div className="row">
-                        <Button type="button" variant="outline" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => window.open("https://aistudio.google.com/apikey", "_blank", "noopener,noreferrer")}>Get free key</Button>
-                        <Button type="button" variant="destructive" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => void removeKey()}>
+                        <Button type="button" variant="outline" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => window.open("https://aistudio.google.com/apikey", "_blank", "noopener,noreferrer")}>Get free key</Button>
+                        <Button type="button" variant="destructive" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => void removeKey()}>
                           <Trash size={16} weight="regular" aria-hidden="true" />
                           <span>Remove</span>
                         </Button>
@@ -2875,21 +2880,21 @@ export default function App() {
                     </div>
                   ) : (
                     <>
-                      <div className="field-row" style={{ marginTop: 12 }}>
+                      <div className="field-row" style={{ marginTop: shadeTokens.Space.M }}>
                         <input type="password" value={keyInput} placeholder="Paste Gemini key…"
                           onChange={(e) => setKeyInput(e.target.value)}
                           onKeyDown={(e) => { if (e.key === "Enter") void saveKey(); }}
                           aria-label="Gemini API key" autoComplete="off" />
-                        <Button type="button" variant={keyInput.trim() ? "primary" : "secondary"} size="M" customRadius={12} className="btn-auto btn-tap btn-row-action" style={BTN_M_STYLE} disabled={keyBusy} onClick={() => void saveKey()}>
+                        <Button type="button" variant={keyInput.trim() ? "primary" : "secondary"} size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap btn-row-action" style={BTN_M_STYLE} disabled={keyBusy} onClick={() => void saveKey()}>
                           <LabelSlot active={keyBusy ? "Checking…" : "Save"} candidates={["Save", "Checking…"]} />
                         </Button>
                       </div>
-                      <div className="row" style={{ marginTop: 10 }}>
-                        <Button type="button" variant="outline" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => window.open("https://aistudio.google.com/apikey", "_blank", "noopener,noreferrer")}>Get free key</Button>
+                      <div className="row" style={{ marginTop: shadeTokens.Space.M }}>
+                        <Button type="button" variant="outline" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => window.open("https://aistudio.google.com/apikey", "_blank", "noopener,noreferrer")}>Get free key</Button>
                       </div>
                     </>
                   )}
-                  {keyMsg && <p className="hint" style={{ marginTop: 8 }} role="status">{keyMsg}</p>}
+                  {keyMsg && <p className="hint" style={{ marginTop: shadeTokens.Space.S }} role="status">{keyMsg}</p>}
                 </section>
               )}
 
@@ -2930,11 +2935,11 @@ export default function App() {
                     <div className="row">
                       {github?.user ? (
                         <>
-                          <Button type="button" variant="outline" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => void fetch("/api/auth/logout", { method: "POST" }).then(() => setGithub({ configured: true, user: null }))}>
+                          <Button type="button" variant="outline" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => void fetch("/api/auth/logout", { method: "POST" }).then(() => setGithub({ configured: true, user: null }))}>
                             <SignOut size={16} weight="regular" aria-hidden="true" />
                             <span>Sign out</span>
                           </Button>
-                          <Button type="button" variant="secondary" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} disabled={syncBusy} onClick={() => {
+                          <Button type="button" variant="secondary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} disabled={syncBusy} onClick={() => {
                             setSyncBusy(true);
                             void syncAccountMemory()
                               .then((r) => { applyMemory(r.state); setSyncMsg(r.message); })
@@ -2945,10 +2950,10 @@ export default function App() {
                             <LabelSlot active={syncBusy ? "Syncing…" : "Sync now"} candidates={["Sync now", "Syncing…"]} />
                           </Button>
                           {!confirmDeleteAccount
-                            ? <Button type="button" variant="destructive" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => setConfirmDeleteAccount(true)}>Delete account data</Button>
+                            ? <Button type="button" variant="destructive" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => setConfirmDeleteAccount(true)}>Delete account data</Button>
                             : (<>
                                 <span className="pill">Delete cloud data?</span>
-                                <Button type="button" variant="destructive" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => {
+                                <Button type="button" variant="destructive" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => {
                                   void deleteAccountData()
                                     .then(async () => {
                                       setConfirmDeleteAccount(false);
@@ -2962,15 +2967,15 @@ export default function App() {
                                     })
                                     .catch((err) => setSyncMsg(err instanceof Error ? err.message : "Delete failed."));
                                 }}>Yes, delete</Button>
-                                <Button type="button" variant="tertiary" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => setConfirmDeleteAccount(false)}>Keep</Button>
+                                <Button type="button" variant="tertiary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => setConfirmDeleteAccount(false)}>Keep</Button>
                               </>)}
                         </>
                       ) : (
-                        <Button type="button" variant="primary" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => { window.location.assign("/api/auth/github"); }}>Sign in with GitHub</Button>
+                        <Button type="button" variant="primary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => { window.location.assign("/api/auth/github"); }}>Sign in with GitHub</Button>
                       )}
                     </div>
                   )}
-                  {syncMsg && <p className="hint" style={{ marginTop: 8 }} role="status">{syncMsg}</p>}
+                  {syncMsg && <p className="hint" style={{ marginTop: shadeTokens.Space.S }} role="status">{syncMsg}</p>}
                 </section>
               )}
 
@@ -3019,7 +3024,7 @@ export default function App() {
                         type="button"
                         variant="primary"
                         size="M"
-                        customRadius={12}
+                        customRadius={shadeTokens.Radius.L}
                         className="btn-auto btn-tap"
                         style={BTN_M_STYLE}
                         onClick={() => {
@@ -3033,7 +3038,7 @@ export default function App() {
                     </div>
                   ) : !installed && !isIos() ? (
                     <div className="row">
-                      <Button type="button" variant="tertiary" size="M" customRadius={12} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => navigate({ page: "main" })}>
+                      <Button type="button" variant="tertiary" size="M" customRadius={shadeTokens.Radius.L} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => navigate({ page: "main" })}>
                         <ArrowLeft size={16} weight="regular" aria-hidden="true" />
                         <span>Back</span>
                       </Button>

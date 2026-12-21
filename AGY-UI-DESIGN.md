@@ -1,14 +1,109 @@
 # Starfall Agent UI design
 
 Designed by AGY CLI, model `gemini-helium-high` (Gemini Helium High), 2026-12-20.
+Shade-DS `Theme.tsx` token & custom-border alignment completed 2026-12-21.
 ChatGPT patterns adapted, no branding/assets copied: conversation thread,
 bottom composer, minimal chrome, suggested prompts, quiet status/history.
-Shade-DS dark tokens (#121315 family), ROI-first, Talk first, no duplicates,
-short humane copy. Memory + 24/7 scheduling on by default per GitHub account.
+Memory + 24/7 scheduling on by default per GitHub account.
+
+## Single source of truth (Shade-DS `Theme.tsx`)
+Source: `https://github.com/shifatmasud/Shade-DS/blob/main/Theme.tsx` (MIT, Shifat Masud).
+
+- **Base units**: `Space = 4`, `Radius = 4`, `Time = 100`.
+- **Injection mechanism**: `src/theme.ts` defines `shadeTokens`, `theme`, `getBorder1px`, `getOutline2px`, `getShadeCssVars()`, and `applyShadeTokens()`. `src/main.tsx` calls `applyShadeTokens()` before React renders, injecting all `--shade-*` CSS custom properties onto `:root` directly from `src/theme.ts`.
+- `src/styles.css` consumes only `var(--shade-...)` tokens (zero `:root` hex/rgba palette definitions).
+- `src/components/core/sub-components/theme-shim.ts` delegates colors, space, radius, height, time, opacity, type, `getBorder1px`, and `getOutline2px` directly to `src/theme.ts`.
+
+## Token mapping table (previous Starfall var → Shade-DS `Theme.tsx` token → value)
+
+### Colors (dark)
+| Previous Starfall var / hex | Shade-DS `Theme.tsx` token | Value |
+| --- | --- | --- |
+| `--bg` (`#121315`) | `Base.Surface.1` (`--shade-base-surface-1`) | `#121212` |
+| `--rail-bg` (`#101113`) | `Base.Surface.1` (`--shade-base-surface-1`) | `#121212` |
+| `--surface` (`#1b1c1f`) | `Base.Surface.2` (`--shade-base-surface-2`) | `#1E1E1E` |
+| `--bubble` (`#26282c`) | `Base.Surface.2` (`--shade-base-surface-2`) | `#1E1E1E` |
+| `--surface-2` (`#24262b`), `--border` (`#26282c`), `#232529` | `Base.Surface.3` (`--shade-base-surface-3`) | `#333333` |
+| `--hairline`, `--border-strong` (`rgba(255,255,255,.08/.14)`) | `Base.Surface.3` via `getBorder1px` / inset divider | `#333333` |
+| `--text` (`#e4e6ea`) | `Base.Content.1` (`--shade-base-content-1`) | `#E0E0E0` |
+| `--text-2` (`#b0b4bc`) | `Base.Content.2` (`--shade-base-content-2`) | `#AAAAAA` |
+| `--text-muted` (`#9499a3`) — small text | `Base.Content.2` (`--shade-base-content-2`) | `#AAAAAA` (WCAG AA safe; `Content.3` `#777777` fails AA small) |
+| Idle dot / decorative / outline border | `Base.Content.3` (`--shade-base-content-3`) | `#777777` |
+| `--accent` (`#f0f0f0`), brand logo/text (`#f4f4f1`) | `Accent.Surface.1` (`--shade-accent-surface-1`) | `#f0f0f0` |
+| `--accent-ink` (`#121315`) | `Accent.Content.1` (`--shade-accent-content-1`) | `#0f0f0f` |
+| `--ok` (`#6dd78c`) / `--ok-surface` (`#1c3325`) | `Success.Content.1` / `Success.Surface.1` | `#6DD78C` / `#032a1d` |
+| `--warn` (`#fbbf24`) | `Warning.Content.1` / `Warning.Surface.1` | `#FF9800` / `#2c1f04` |
+| `--err` (`#f87171`) | `Error.Content.1` / `Error.Surface.1` | `#FF453A` / `#281718` |
+| `--link` (`#7cb2ff`), `--focus-ring` | `Focus.Content.1` / `Focus.Surface.1` | `#64B5F6` / `#0D1B2A` |
+| `theme.active` (`#a78bfa`) | `Active.Content.1` / `Active.Surface.1` | `#D9A7F7` / `#1C062E` |
+| `.panel-scrim` (`rgba(0,0,0,.72)`) | Derived: `Base.Surface.1` @ `Opacity.High` (`0.8`) | `rgba(18, 18, 18, 0.8)` (`--shade-scrim`) |
+| Gradients (`rgba(18,19,21,0)`) | `color-mix(in srgb, var(--shade-base-surface-1) 0%, transparent)` | Fade to transparent without sRGB gray dip |
+| `favicon.svg` / `generate-icons.mjs` / `theme-color` | `Accent.Surface.1` on `Base.Surface.1` | `#f0f0f0` on `#121212` |
+
+### Radius, Space, Height, Motion, Opacity
+| Category | Shade-DS `Theme.tsx` tokens | Key Starfall mappings |
+| --- | --- | --- |
+| **Radius** | `S` 4, `M` 8, `L` 12, `XL` 16, `Full` 9999 | Composer `34px` → `Full`; user bubble `18/6px` → `XL`/`S`; avatars/dots/thumbs/pills `50%`/`999px` → `Full`; cards/inputs/rail-items → `L`; thumbnails/tool rows → `M` |
+| **Space** | `2XS` 2, `XS` 4, `S` 8, `M` 12, `L` 16, `XL` 24, `2XL` 32, `3XL` 40, `4XL` 44, `5XL` 48, `6XL` 56, `7XL` 64, `8XL` 80, `9XL` 100, `10XL` 120, `11XL` 148, `12XL` 200, `13XL` 280, `14XL` 400, `Panel.Width` 400, `Panel.Height` 600 | Off-scale `3/5/6/10/14px` snapped to `2/4/8/12/16px`. Preserved: composer add slot `44×56` (`Height.M` × `Height.L`), composer action slot `104×56` (`Height.M + Space.XS + Height.L`), Talk/Send/Stop `56×56`, textarea `56px` height & constant width |
+| **Height** | `XS` 32, `S` 40, `M` 44, `L` 56, `XL` 64, `Half` 180 | Tap targets ≥ `Height.M` (`44px`); settings tab pill & mobile starter chip `Height.S` (`40px`); primary composer slot `Height.L` (`56px`) |
+| **Time** | `1x` 100ms, `2x` 200ms, `3x` 300ms, `4x` 400ms, `Subtle.1` 150ms, `Subtle.2` 250ms | `120ms` → `1x` (`100ms`), `140/160ms` → `Subtle.1` (`150ms`), `200ms` → `2x` (`200ms`), `220ms` → `Subtle.2` (`250ms`), status dot pulse `950ms` → `calc(var(--shade-time-4x) * 2)` (`800ms`) |
+| **Opacity** | `Subtle` .1, `Light` .2, `Medium` .5, `High` .8, `Disabled` .4, `Hover` .08, `Pressed` .12 | Streaming message & rail icons `High` (`0.8`); disabled rows/buttons `Disabled` (`0.4`); Button hover/pressed layers `Hover`/`Pressed` |
+
+### Typography
+| Role | Shade-DS `Theme.tsx` token | Value |
+| --- | --- | --- |
+| Empty state heading, Settings title | `Readable.Title.L` | Inter `22px / 28px / 600` (snapped from `26/28/19px`) |
+| Brand name, Account profile name | `Readable.Title.M` | Inter `16px / 24px / 600` (snapped from `15px`) |
+| Subsection title | `Readable.Title.S` | Inter `14px / 20px / 600` (snapped from `13px`) |
+| Messages, empty subline, composer textarea, inputs/selects | `Readable.Body.L` | Inter `16px / 24px / 400 / 0.01em` (keeps `16px` to prevent iOS zoom) |
+| Body, banners, inline status, confirm bar, section sub, activity text, tool rows | `Readable.Body.M` | Inter `14px / 20px / 400` (snapped from `13px`) |
+| Hints, switch descriptions, activity timestamps | `Readable.Body.S` | Inter `12px / 16px / 400` |
+| Rail items, button `BTN_M_STYLE`, tab pills, switch labels, disclosure summaries, top status | `Readable.Label.L` | Inter `14px / 20px / 500 / 0.02em` |
+| Pills, summary meta, switch state, attachment names, mobile starter chips, Button `size="M"` | `Readable.Label.M` | Inter `12px / 16px / 500 / 0.02em` (snapped from `12.5/13px`) |
+| Rail hints, tab hints, attachment sizes | `Readable.Label.S` | Inter `11px / 16px / 500 / 0.02em` |
+| Code identifiers, tool names, key masks (`.mono`) | `Expressive.Data` | JetBrains Mono `12px / 16px* / 400 / 0.03em` (`*`wrapped line-height note below) |
+
+`Expressive.Display` (Bebas Neue) and `Expressive.Quote` (Cause) are defined in `src/theme.ts` for token parity, but their webfont files are not loaded while unused to avoid unnecessary font downloads.
+
+## Custom border system (zero plain CSS borders)
+Plain CSS `border`, `border-top/right/bottom/left`, and `border-color` declarations are prohibited across `src/` (only `border: none;` resets inside the custom technique and `border-radius` tokens are used).
+
+1. **Exact `getBorder1px(color)`** (from `Theme.tsx`):
+   ```ts
+   { border: "none", boxShadow: `0 0 1px 0px ${color}, inset 0 0 1px 0px ${color}` }
+   ```
+   Injected as CSS vars: `--shade-border-1px-surface3`, `--shade-border-1px-content3`, `--shade-border-1px-content2`, `--shade-border-1px-focus`, `--shade-border-1px-success`, `--shade-border-1px-error`.
+   Applied to: `.composer`, `.composer:focus-within` (`Content.3`), `.composer:has(textarea:focus-visible)` (`Focus.Content.1`), `.banner`, `.confirm-bar`, `.msg-attach-chip`, `.attach-chip`, `.settings-tab-pill`, `.switch-track` (`Success.Content.1` when on), `.pill`, `input`, `select`, `.account-avatar`, `.account-profile-avatar`, and `Button` `outline`/`destructive` variants.
+   - **Bug fix in `Button.tsx`**: `getButtonShadow()` previously returned `'none'` and was passed to Framer Motion's `animate={{ boxShadow: getButtonShadow() }}`, overwriting `getBorder1px`'s `boxShadow` at runtime. Updated `getButtonShadow()` to return the exact `getBorder1px` `boxShadow` for `outline` and `destructive` variants (and `'none'` for `primary`/`secondary`/`tertiary`).
+2. **Hairline divider variants** (same inset-shadow family, zero CSS border):
+   - `--shade-divider-right-surface3`: `inset -1px 0 0 0 #333333` (`.rail`)
+   - `--shade-divider-top-surface3`: `inset 0 1px 0 0 #333333` (`.rail-bottom`, `.switch-list`)
+   - `--shade-divider-bottom-surface3`: `inset 0 -1px 0 0 #333333` (`.settings-tabs-wrap`, `.section-head`, `.switch-row`, `.activity-item`, `.mcp-server`)
+3. **Exact `getOutline2px(color)`** (from `Theme.tsx`):
+   ```ts
+   { border: "none", outline: `2px solid ${color}`, outlineOffset: "-2px" }
+   ```
+   Applied globally via `:where(:not(.shade-btn)):focus-visible` using `--shade-outline-2px-focus` (`2px solid #64B5F6`) and `--shade-outline-offset` (`-2px`).
+
+## Documented exceptions
+1. **No idle drop shadows (deliberate override)**: Shade-DS `Theme.tsx` defines `Effect.Shadow.Drop.1/2/3` and `Effect.Shadow.Inset.1`. All are overridden to `"none"` per Shifat's standing rule (no shadow ever on idle state). The `getBorder1px` box-shadow technique is the border system, not a drop shadow.
+2. **`Base.Content.3` (`#777777`) contrast rule**: Fails WCAG AA (4.5:1) for small text on `#121212` (~4.2:1). Used strictly for non-text/decorative elements (idle status dot, composer focus-within border swap, `Button` outline border). All small muted text uses `Base.Content.2` (`#AAAAAA`).
+3. **Shade-DS `Button` spring physics**: `{ type: 'spring', stiffness: 400, damping: 30 }` in `src/components/core/Button.tsx` is Shade-DS `Button`'s own component motion token and is preserved as-is.
+4. **Shade-DS `RippleLayer.tsx` internal CSS border animation**: Cloned verbatim from Shade-DS `RippleLayer.tsx`; animates expanding circular `borderWidth: 0 → 80` with `borderStyle: 'solid'` for the tap ripple burst inside `Button`. Not a UI surface border.
+5. **Alpha mask `#000`**: `.composer-input-wrap.has-scroll-fade textarea` uses `#000` inside `mask-image` / `-webkit-mask-image` strictly as an alpha opacity channel, not a painted color.
+6. **Inline SVG data URI fill on `select` chevron**: CSS `var()` cannot interpolate inside `url("data:image/svg+xml,...")`. Uses literal `%23AAAAAA` matching `Base.Content.2` (`#AAAAAA`).
+7. **Layout widths & optical sizes**:
+   - `.app` `max-width: 780px`, `.stage-canvas` `max-width: 760px`, `.settings-page` `max-width: 640px`, `.rail` mobile `min(300px, 82vw)` / desktop `240px`, `.empty-sub` `max-width: 420px`, `.msg.user` `max-width: min(82%, 500px)`, `.attach-chip` `max-width: min(260px, 100%)`, `.composer textarea` `max-height: 152px` (5 lines × 24px + 32px padding).
+   - `.brand-star` `23×23px` with `transform: translate(-1px, 0.8px)` — measured optical vertical/column center alignment against Inter cap-height.
+   - `.rail-icon-box` / `.rail-icon` / `.settings-title-icon` / checkbox `20×20px` — Phosphor glyph / native checkbox size.
+   - `.composer-add-slot` `padding-bottom: calc((var(--shade-height-l) - var(--shade-height-m)) / 2)` (`6px`) — derived mathematically from tokens to center the `44px` `+` button inside the `56px` slot.
+   - `.mono` keeps `line-height: var(--shade-body-s-lh)` (`16px` instead of `Data`'s `12px`) so wrapped long tool names/identifiers do not collide vertically.
+8. **Status pulse animation**: `calc(var(--shade-time-4x) * 2)` (`800ms`), derived from `Time.4x` for calm ambient breathing motion.
+9. **Empty-state webp asset**: `src/assets/starfall-empty.webp` is generated via `scripts/generate-empty.mjs` and untouched here.
 
 ## Nano Banana image prompt (written by AGY Helium)
 Clean, minimal, premium UI empty-state visual for a humane voice agent on a
-solid matte Shade-DS dark #121315 background. Centered in the upper third,
+solid matte Shade-DS dark #121212 background. Centered in the upper third,
 two crisp diagonal white rounded bars are aligned to suggest a sleek abstract
 S/Z logo motif, floating inside a soft diffused violet and green ambient
 voice glow. Smooth subtle halos fade gently into vast negative space, keeping
@@ -23,17 +118,6 @@ grain, heavy 3D chrome.
 Image generated with the environment image tool (model name not disclosed by
 the tool, so Nano Banana use is unverified), optimized to
 `src/assets/starfall-empty.webp` via build script (720px, 2.5 kB, empty-state only).
-
-## Spec (AGY Helium, condensed as implemented)
-- Mobile: 52px top bar (logo, name, quiet status), thread/empty state with
-  visual + greeting + 3 prompt chips, sticky bottom pill composer
-  (Message… + one Talk/Send/Stop button), quiet summary rows below:
-  Hands, Memory, Schedules, Voice, Free key, Activity.
-- Desktop: same 760px centered thread, minimal chrome.
-- States: idle (no status), listening, working, confirm inline, error plain.
-- Remove/merge: header pills, hero card, separate Send, setup pair duplicate,
-  More wrapper, How-it-works section, repeated explanations.
-- Taps: first talk 1, sign in 1, pair paste+1, schedule by voice 1.
 
 ## ROI removal rule (Shifat 2026-12-20)
 "If ROI is less than expected, remove that — this is our ui design."
