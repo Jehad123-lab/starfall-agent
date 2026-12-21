@@ -600,7 +600,7 @@ export function SettingsView({
                   type="button"
                   variant="secondary"
                   size="M"
-                  customRadius={shadeTokens.Radius.XL - shadeTokens.Space.M}
+                  customRadius={shadeTokens.Radius.L}
                   onClick={handleRetry}
                 >
                   Retry
@@ -613,7 +613,7 @@ export function SettingsView({
                   type="button"
                   variant="secondary"
                   size="M"
-                  customRadius={shadeTokens.Radius.XL - shadeTokens.Space.M}
+                  customRadius={shadeTokens.Radius.L}
                   onClick={() => void handleTestConnection()}
                 >
                   Test connection
@@ -622,7 +622,7 @@ export function SettingsView({
                   type="button"
                   variant="destructive"
                   size="M"
-                  customRadius={shadeTokens.Radius.XL - shadeTokens.Space.M}
+                  customRadius={shadeTokens.Radius.L}
                   onClick={() => void handleDisconnectUpsy()}
                 >
                   Disconnect
@@ -649,7 +649,7 @@ export function SettingsView({
               type="button"
               variant="primary"
               size="M"
-              customRadius={shadeTokens.Radius.XL - shadeTokens.Space.M}
+              customRadius={shadeTokens.Radius.L}
               style={{ width: "100%" }}
               disabled={upsyStatus === "connecting" || upsyStatus === "disconnecting"}
               onClick={() => void handleUpsyOAuth()}
@@ -716,7 +716,7 @@ export function SettingsView({
                     type="button"
                     variant="secondary"
                     size="M"
-                    customRadius={shadeTokens.Radius.XL - shadeTokens.Space.M}
+                    customRadius={shadeTokens.Radius.L}
                     aria-pressed={showKey}
                     aria-label={showKey ? "Hide API key" : "Show API key"}
                     onClick={() => setShowKey((prev) => !prev)}
@@ -738,7 +738,7 @@ export function SettingsView({
                     type="submit"
                     variant="primary"
                     size="M"
-                    customRadius={shadeTokens.Radius.XL - shadeTokens.Space.M}
+                    customRadius={shadeTokens.Radius.L}
                     disabled={upsyStatus === "connecting" || upsyStatus === "disconnecting"}
                   >
                     Save key

@@ -21,7 +21,6 @@
 import React from 'react';
 import { motion, type MotionValue, useMotionValue, useReducedMotion } from 'framer-motion';
 import { useTheme } from './sub-components/theme-shim';
-import { diffusedBorderColor } from '../../theme';
 import StateLayer from './sub-components/StateLayer';
 import RippleLayer from './sub-components/RippleLayer';
 import SuccessLayer from './sub-components/SuccessLayer';
@@ -165,12 +164,9 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
   const resolvedFill = useResolvedMotionValue(isOutlineOrTertiary ? 'transparent' : customFill, fallbackBg);
   const resolvedColor = useResolvedMotionValue(customColor, fallbackColor);
 
-  const getButtonShadow = () => {
-    if (variant === 'outline' || variant === 'secondary' || variant === 'destructive') {
-      return theme.border.getBorder1px(diffusedBorderColor(theme.Color.Base.Content['3'])).boxShadow;
-    }
-    return 'none';
-  };
+  // Ultra peaceful quiet UI: no button borders. Secondary = Surface fill,
+  // outline/destructive = content contrast + state layer; focus ring stays.
+  const getButtonShadow = () => 'none';
 
   const getVariantStyles = () => {
     switch (variant) {
@@ -181,22 +177,12 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
           border: 'none',
         };
       case 'secondary':
-        return {
-          background: resolvedFill,
-          color: resolvedColor,
-          ...theme.border.getBorder1px(diffusedBorderColor(theme.Color.Base.Content['3'])),
-        };
       case 'outline':
-        return {
-          background: resolvedFill,
-          color: resolvedColor,
-          ...theme.border.getBorder1px(diffusedBorderColor(theme.Color.Base.Content['3'])),
-        };
       case 'destructive':
         return {
           background: resolvedFill,
           color: resolvedColor,
-          ...theme.border.getBorder1px(diffusedBorderColor(theme.Color.Base.Content['3'])),
+          border: 'none',
         };
       case 'tertiary':
       default:
