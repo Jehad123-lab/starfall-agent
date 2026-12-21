@@ -17,12 +17,22 @@
 
 .home-greeting-title {
   margin: 0;
-  font-family: var(--shade-font-readable);
-  font-size: var(--shade-headline-m-size);
-  line-height: 1.25;
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  /* Big Shade-DS Theme.tsx type token: Expressive Display L_Mobile (48px),
+     Display L (52px) on wider screens. */
+  font-family: var(--shade-font-display);
+  font-size: var(--shade-display-l-mobile-size);
+  line-height: var(--shade-display-l-mobile-lh);
+  font-weight: var(--shade-display-l-weight);
+  letter-spacing: var(--shade-display-l-ls);
   color: var(--shade-base-content-1);
+  text-wrap: balance;
+}
+
+@media (min-width: 768px) {
+  .home-greeting-title {
+    font-size: var(--shade-display-l-size);
+    line-height: var(--shade-display-l-lh);
+  }
 }
 
 /* ---- List-First Settings ---- */
@@ -346,4 +356,26 @@
   .settings-chevron {
     transition: none;
   }
+}
+
+/* Concentric corners: flush children inherit the parent card/list radius
+   (inset 0, so child radius = parent radius); inset children use
+   --shade-radius-child-* = max(0, parent radius - padding) from theme.ts. */
+.settings-row-item:first-child .settings-row-btn,
+.settings-row-item:first-child .settings-choice-row {
+  border-radius: var(--shade-radius-l) var(--shade-radius-l) 0 0;
+}
+.settings-row-item:last-child .settings-row-btn,
+.settings-row-item:last-child .settings-choice-row {
+  border-radius: 0 0 var(--shade-radius-l) var(--shade-radius-l);
+}
+.settings-row-item:only-child .settings-row-btn,
+.settings-row-item:only-child .settings-choice-row {
+  border-radius: var(--shade-radius-l);
+}
+.settings-disclosure .settings-disclosure-trigger {
+  border-radius: var(--shade-radius-l) var(--shade-radius-l) 0 0;
+}
+.settings-disclosure-body {
+  border-radius: 0 0 var(--shade-radius-l) var(--shade-radius-l);
 }

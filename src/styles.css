@@ -537,7 +537,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 .msg-attach-thumb {
   width: var(--shade-height-m);
   height: var(--shade-height-m);
-  border-radius: var(--shade-radius-m);
+  border-radius: var(--shade-radius-child-l-xs);
   object-fit: cover;
   flex: none;
   display: block;
@@ -625,7 +625,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 .attach-thumb {
   width: var(--shade-height-s);
   height: var(--shade-height-s);
-  border-radius: var(--shade-radius-m);
+  border-radius: var(--shade-radius-child-l-xs);
   object-fit: cover;
   flex: none;
   display: block;
@@ -634,7 +634,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 .attach-icon {
   width: var(--shade-height-s);
   height: var(--shade-height-s);
-  border-radius: var(--shade-radius-m);
+  border-radius: var(--shade-radius-child-l-xs);
   flex: none;
   display: inline-grid;
   place-items: center;

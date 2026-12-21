@@ -16,12 +16,12 @@ export interface HomeGreetingProps {
  */
 export function deriveFirstName(user: HomeGreetingUser | null | undefined): string {
   const fullName = user?.name?.trim();
-  if (fullName) {
-    const first = fullName.split(/\s+/)[0];
-    if (first) return first;
-  }
-  const login = user?.login?.trim();
-  return login || "";
+  const login = user?.login?.trim().toLowerCase();
+  // First name only, from the GitHub profile name. Never the login/username:
+  // older sessions stored name=login when the profile name was missing, and
+  // /api/auth/me now refetches the real profile name for those sessions.
+  if (!fullName || fullName.toLowerCase() === login) return "";
+  return fullName.split(/\s+/)[0] || "";
 }
 
 /**

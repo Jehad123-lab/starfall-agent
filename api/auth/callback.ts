@@ -47,7 +47,7 @@ async function handler(req: Request): Promise<Response> {
   try { await ensureAccount(String(user.id)); } catch { /* re-provisioned later */ }
   const cookieValue = await sessionCookie({
     sub: String(user.id), login: user.login,
-    name: user.name ?? user.login, avatar: user.avatar_url ?? "",
+    name: user.name ?? "", avatar: user.avatar_url ?? "",
   });
   return new Response(null, {
     status: 302,
