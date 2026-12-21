@@ -27,7 +27,6 @@ import { Pause } from "@phosphor-icons/react/dist/csr/Pause";
 import { PencilSimple } from "@phosphor-icons/react/dist/csr/PencilSimple";
 import { Play } from "@phosphor-icons/react/dist/csr/Play";
 import { Plus } from "@phosphor-icons/react/dist/csr/Plus";
-import { Question } from "@phosphor-icons/react/dist/csr/Question";
 import { SidebarSimple } from "@phosphor-icons/react/dist/csr/SidebarSimple";
 import { SignOut } from "@phosphor-icons/react/dist/csr/SignOut";
 import { Stop } from "@phosphor-icons/react/dist/csr/Stop";
@@ -1343,16 +1342,6 @@ export default function App() {
     void sendAttachmentsAndText(text, items, mode);
   };
 
-  const sendStarter = (text: string) => {
-    unlockUiSounds();
-    playUiSound("send");
-    const mode = liveState === "live"
-      ? "live"
-      : keyRef.current
-        ? "not-live"
-        : "demo";
-    void sendAttachmentsAndText(text, [], mode);
-  };
 
   /**
    * 24/7 scheduling is ON by default. This uploads the executor profile
@@ -2556,49 +2545,6 @@ export default function App() {
                   </MagneticGlowButton>
                 </div>
               </div>
-              {!hasThread && (
-                <div className="starter-chips" aria-label="Quick starters">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="M"
-                    customRadius="full"
-                    customColor="var(--shade-base-content-2)"
-                    className="btn-auto starter-chip"
-                   
-                    onClick={() => sendStarter("Remind me tomorrow 7pm")}
-                  >
-                    <Clock size={15} weight="regular" aria-hidden="true" />
-                    <span>Remind me at 7pm</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="M"
-                    customRadius="full"
-                    customColor="var(--shade-base-content-2)"
-                    className="btn-auto starter-chip"
-                   
-                    onClick={() => sendStarter("Remember this")}
-                  >
-                    <Brain size={15} weight="regular" aria-hidden="true" />
-                    <span>Remember this</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="M"
-                    customRadius="full"
-                    customColor="var(--shade-base-content-2)"
-                    className="btn-auto starter-chip"
-                   
-                    onClick={() => sendStarter("What can you do?")}
-                  >
-                    <Question size={15} weight="regular" aria-hidden="true" />
-                    <span>What can you do?</span>
-                  </Button>
-                </div>
-              )}
             </div>
           </div>
           ) : (

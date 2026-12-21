@@ -921,39 +921,6 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   }
 }
 
-.starter-chips {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--shade-space-s);
-  width: 100%;
-  margin-top: var(--shade-space-xl);
-  padding: 0;
-}
-.starter-chip {
-  flex: none;
-  white-space: nowrap;
-  max-width: 100%;
-}
-.starter-chip > div > div {
-  gap: var(--shade-space-s) !important;
-}
-@media (max-width: 559px) {
-  .starter-chips {
-    gap: var(--shade-space-s);
-  }
-  .starter-chip {
-    height: var(--shade-height-m) !important;
-    min-height: var(--shade-height-m) !important;
-    padding: 0 var(--shade-space-m) !important;
-    font-size: var(--shade-label-m-size) !important;
-    line-height: var(--shade-label-m-lh) !important;
-    letter-spacing: var(--shade-label-m-ls) !important;
-  }
-  .starter-chip > div > div {
-    gap: var(--shade-space-xs) !important;
-  }
-}
 
 /* ---- Settings page ---- */
 .settings-page {
