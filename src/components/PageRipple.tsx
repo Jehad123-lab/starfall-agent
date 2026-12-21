@@ -35,6 +35,13 @@ import { geminiBeamColors, shadeTokens } from "../theme";
  * the displacement scale envelope — at scale 0 the crest is identical
  * to the page, so it appears/disappears with nothing to ghost.
  *
+ * Wider, softer, fainter glow (21:27 correction): every glow band is
+ * ~1.6x wider, the post-displacement blur spread is up (9 -> 16), and
+ * halo/core/channel opacities are down ~40%, so the ring reads as a
+ * broad faint wash of color around the refraction, never a band. The
+ * refractive crest widens with it; feather stays short so the wider
+ * crest still cannot ghost.
+ *
  * Perf on weak phones: exactly one ripple at a time (a new click replaces
  * the running one), one rAF loop for ~2x Shade Time 4x, static turbulence
  * seed (no per-frame noise re-seed; only the displacement scale eases),
@@ -110,7 +117,7 @@ export function spawnPageRipple(originX: number, originY: number): void {
           numOctaves="2" seed="7" result="noise"/>
         <feDisplacementMap id="pr-glow-displace" in="SourceGraphic" in2="noise" scale="14"
           xChannelSelector="R" yChannelSelector="G" result="displaced"/>
-        <feGaussianBlur in="displaced" stdDeviation="9"/>
+        <feGaussianBlur in="displaced" stdDeviation="16"/>
       </filter>
       <filter id="pr-refract" filterUnits="userSpaceOnUse"
         x="-160" y="-160" width="${width + 320}" height="${height + 320}"
@@ -123,15 +130,15 @@ export function spawnPageRipple(originX: number, originY: number): void {
     </defs>
     <g filter="url(#pr-organic)">
       <circle data-ring="halo" cx="${originX}" cy="${originY}" r="0" fill="none"
-        stroke="url(#pr-iridescent)" stroke-width="54" opacity="0"/>
+        stroke="url(#pr-iridescent)" stroke-width="88" opacity="0"/>
       <circle data-ring="r" cx="${originX}" cy="${originY}" r="0" fill="none"
-        stroke="${red}" stroke-width="26" opacity="0"/>
+        stroke="${red}" stroke-width="42" opacity="0"/>
       <circle data-ring="g" cx="${originX}" cy="${originY}" r="0" fill="none"
-        stroke="${green}" stroke-width="26" opacity="0"/>
+        stroke="${green}" stroke-width="42" opacity="0"/>
       <circle data-ring="b" cx="${originX}" cy="${originY}" r="0" fill="none"
-        stroke="${blue}" stroke-width="26" opacity="0"/>
+        stroke="${blue}" stroke-width="42" opacity="0"/>
       <circle data-ring="core" cx="${originX}" cy="${originY}" r="0" fill="none"
-        stroke="url(#pr-iridescent)" stroke-width="20" opacity="0"/>
+        stroke="url(#pr-iridescent)" stroke-width="32" opacity="0"/>
     </g>
 `;
   wrap.appendChild(svg);
@@ -178,15 +185,16 @@ export function spawnPageRipple(originX: number, originY: number): void {
     pageDisplacement.setAttribute("scale", String(Math.sin(t * Math.PI) * 14 * fadeIn));
 
     rings.halo.setAttribute("r", String(radius));
-    rings.halo.setAttribute("stroke-width", String(54 - eased * 18));
-    rings.halo.setAttribute("opacity", String(0.14 * fade));
+    rings.halo.setAttribute("stroke-width", String(88 - eased * 28));
+    rings.halo.setAttribute("opacity", String(0.08 * fade));
     rings.core.setAttribute("r", String(radius));
-    rings.core.setAttribute("opacity", String(0.22 * fade));
+    rings.core.setAttribute("stroke-width", String(32 - eased * 8));
+    rings.core.setAttribute("opacity", String(0.13 * fade));
     rings.r.setAttribute("r", String(radius + split));
     rings.g.setAttribute("r", String(radius));
     rings.b.setAttribute("r", String(Math.max(0, radius - split)));
     for (const channel of [rings.r, rings.g, rings.b]) {
-      channel.setAttribute("opacity", String(0.07 * fade));
+      channel.setAttribute("opacity", String(0.04 * fade));
     }
 
     // Opaque crest, short feather: the displaced UI replaces the
@@ -194,7 +202,7 @@ export function spawnPageRipple(originX: number, originY: number): void {
     // 57px feather + fading opacity ghosted every icon/text it
     // crossed). Opacity stays 1 — the displacement envelope alone
     // brings the refraction in and out.
-    const crest = 22;
+    const crest = 34;
     const feather = 10;
     const mask =
       `radial-gradient(circle at ${originX}px ${originY}px, ` +
