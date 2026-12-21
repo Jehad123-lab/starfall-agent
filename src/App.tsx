@@ -85,6 +85,7 @@ import {
   type PendingAttachment,
 } from "./attachments";
 import { Button } from "./components/core/Button";
+import Accordion from "./components/core/Accordion";
 import { MagneticGlowButton } from "./components/MagneticGlowButton";
 import { McpIcon } from "./components/McpIcon";
 import { MorphIcon } from "./components/MorphIcon";
@@ -247,7 +248,6 @@ function AccordionBody({ open, className = "settings-disclosure-body", children 
       {open && (
         <motion.div
           key="content"
-          layout="position"
           initial={reduced ? false : { height: 0, opacity: 0, filter: "blur(4px)" }}
           animate={{ height: "auto", opacity: 1, filter: "blur(0px)" }}
           exit={reduced ? { height: 0, opacity: 0 } : { height: 0, opacity: 0, filter: "blur(4px)" }}
@@ -259,7 +259,6 @@ function AccordionBody({ open, className = "settings-disclosure-body", children 
           style={{ overflow: "hidden" }}
         >
           <motion.div
-            layout="position"
             initial={reduced ? false : { y: -20 }}
             animate={{ y: 0 }}
             exit={reduced ? { y: 0 } : { y: -20 }}
@@ -274,22 +273,18 @@ function AccordionBody({ open, className = "settings-disclosure-body", children 
   );
 }
 
-// Nested connector disclosure ("More options" / actions) — replaces native
-// <details>, whose instant open/close popped inside the accordion.
+// Nested connector disclosure ("More options" / actions) — literal Shade-DS
+// Accordion (src/components/core/Accordion.tsx), replacing native <details>
+// whose instant open/close popped inside the accordion.
 function MoreDisclosure({ label, bodyClassName = "more-body", children }: {
-  label: import("react").ReactNode;
+  label: string;
   bodyClassName?: string;
   children: import("react").ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
   return (
-    <div className="more">
-      <button type="button" className="more-trigger" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        <CaretRight className={`disclosure-icon${open ? " is-open" : ""}`} size={14} weight="bold" aria-hidden="true" />
-        <span>{label}</span>
-      </button>
-      <AccordionBody open={open} className={bodyClassName}>{children}</AccordionBody>
-    </div>
+    <Accordion title={label}>
+      <div className={bodyClassName}>{children}</div>
+    </Accordion>
   );
 }
 
@@ -334,7 +329,7 @@ function SwitchRow({
         {description && <span className="switch-desc">{description}</span>}
       </span>
       <span className="switch-meta">
-        <span className="switch-state">{stateText ?? (checked ? "On" : "Off")}</span>
+        {stateText && <span className="switch-state">{stateText}</span>}
         <span className={`switch-track ${checked ? "is-on" : ""}`} aria-hidden="true">
           <span className="switch-thumb" />
         </span>
@@ -3489,7 +3484,7 @@ export default function App() {
                       ? "is-error"
                       : "";
                 return (
-                  <motion.li layout="position" className="settings-row-item" key={server.id}>
+                  <li className="settings-row-item" key={server.id}>
                     <button
                       type="button"
                       className="settings-row-btn"
@@ -3686,7 +3681,7 @@ export default function App() {
                           </MoreDisclosure>
                         )}
                     </AccordionBody>
-                  </motion.li>
+                  </li>
                 );
               };
 
@@ -3709,7 +3704,7 @@ export default function App() {
                                   <span className="settings-row-icon"><LinkIcon size={18} aria-hidden="true" /></span>
                                   <span className="settings-row-text">
                                     <span className="settings-row-label">Upsy</span>
-                                    <span className="settings-row-helper">OAuth sign-in or API key for your apps.</span>
+                                    <span className="settings-row-helper">Sign in or paste a key for your apps.</span>
                                   </span>
                                 </span>
                                 <span className="settings-row-trail">
@@ -3733,7 +3728,7 @@ export default function App() {
                           >
                             <span className="settings-row-text">
                               <span className="settings-row-label">More connectors</span>
-                              <span className="settings-row-helper">Builders presets, custom link, and Starfall endpoint.</span>
+                              <span className="settings-row-helper">Presets and custom links for builders.</span>
                             </span>
                             <CaretDown
                               size={16}
@@ -3959,10 +3954,10 @@ export default function App() {
                                       ) : (
                                         <>
                                           <p className="settings-record-text">{r.text}</p>
-                                          <div className="settings-card-actions">
+                                          <div className="settings-card-actions settings-record-actions">
                                             <Button
                                               type="button"
-                                              variant="tertiary"
+                                              variant="secondary"
                                               size="M"
                                               customRadius={btnRadius}
                                               className="btn-auto btn-tap"
@@ -4185,7 +4180,7 @@ export default function App() {
                               {!confirmForgetAll ? (
                                 <Button
                                   type="button"
-                                  variant="destructive"
+                                  variant="tertiary"
                                   size="M"
                                   customRadius={btnRadius}
                                   className="btn-auto btn-tap"
@@ -4829,7 +4824,7 @@ export default function App() {
                                 ? "Muted with reduced motion."
                                 : "Tones for talk and actions."}
                               checked={soundsOn && !reducedMotion}
-                              stateText={reducedMotion ? "Muted" : soundsOn ? "On" : "Off"}
+                              stateText={reducedMotion ? "Muted" : undefined}
                               disabled={reducedMotion}
                               onToggle={() => {
                                 const next = !soundsOn;

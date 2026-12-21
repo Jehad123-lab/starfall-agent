@@ -1085,6 +1085,8 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   display: inline-flex;
   align-items: center;
   gap: var(--shade-space-m);
+  /* Optical: switch centred on the title line, not floating mid-block. */
+  padding-top: calc((var(--shade-title-m-lh) - var(--shade-space-xl) - var(--shade-space-xs)) / 2);
 }
 .switch-state {
   display: inline-flex;
@@ -1112,7 +1114,8 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   transition: background var(--shade-time-subtle-1) ease;
 }
 .switch-track.is-on {
-  background: var(--shade-success-content-1);
+  /* Calm monochrome on-state; contrast, not saturated green, carries it. */
+  background: var(--shade-base-content-1);
 }
 .switch-thumb {
   position: absolute;
@@ -1126,7 +1129,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 }
 .switch-track.is-on .switch-thumb {
   transform: translateX(calc(var(--shade-space-l) + var(--shade-space-xs)));
-  background: var(--shade-accent-content-1);
+  background: var(--shade-base-surface-1);
 }
 
 /* ---- Account focal profile card & action groups ---- */
@@ -1243,8 +1246,12 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   font-variant-numeric: tabular-nums;
 }
 
-details.more { margin-top: var(--shade-space-s); }
-details.more > summary {
+.more { margin-top: var(--shade-space-s); }
+.more-trigger {
+  background: none;
+  border: none;
+  font: inherit;
+  text-align: left;
   min-height: var(--shade-height-m);
   padding: 0 var(--shade-space-s) 0 0;
   display: inline-flex;
@@ -1259,13 +1266,12 @@ details.more > summary {
   letter-spacing: var(--shade-label-l-ls);
   border-radius: var(--shade-radius-m);
 }
-details.more > summary::-webkit-details-marker { display: none; }
-details.more > summary:hover { color: var(--shade-base-content-1); }
-details.more > summary .disclosure-icon {
+.more-trigger:hover { color: var(--shade-base-content-1); }
+.more-trigger .disclosure-icon {
   transition: transform var(--shade-time-subtle-1) ease;
   flex: none;
 }
-details.more[open] > summary .disclosure-icon {
+.more-trigger .disclosure-icon.is-open {
   transform: rotate(90deg);
 }
 .more-body {
