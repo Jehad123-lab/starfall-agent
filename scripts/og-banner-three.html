@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Starfall OG banner — Three.js WebGL2 render</title>
+<!--
+  Link-preview banner source (1200x630). Rendered with Three.js on WebGL2,
+  NOT AI-generated and NOT a flat SVG fake:
+    - STAR / FALL big all-caps, tight letter + line spacing, trimmed and
+      center-center aligned, behind the logo (canvas texture plane).
+    - Logo is a real extruded 3D prism (ExtrudeGeometry, bevelled) with a
+      translucent PBR glass material (MeshPhysicalMaterial: full transmission,
+      clearcoat, iridescence, dispersion) — refraction is the selling
+      point: STAR / FALL visibly bends through the glass.
+    - Vibrant blurry glowing Gemini colors come from a colored environment
+      (red top, yellow left, blue right, green bottom) reflected/refracted
+      through the glass + matching colored lights + Unreal bloom.
+    - Solid plain Shade-DS Surface 1 background. No shadow anywhere.
+  Render it with: node scripts/render-og-three.mjs
+  (headless Chromium screenshot -> public/og.png + embedded raster in
+  scripts/generate-og.mjs so Vercel builds never need a browser).
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@600&display=swap" rel="stylesheet" />
+<style>
+  html, body { margin: 0; padding: 0; width: 1200px; height: 630px; overflow: hidden; background: #121212; }
+  canvas { display: block; width: 1200px; height: 630px; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "../node_modules/three/build/three.module.js",
+    "three/addons/": "../node_modules/three/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+const W = 1200, H = 630;
+
+// Saturated Gemini colors (the pastel voice-beam tokens read washed out at
+// banner size; these are the same hues at full vibrancy for glass + glow).
+const GEMINI = {
+  red: new THREE.Color('#ff2e1f'),
+  yellow: new THREE.Color('#ffc400'),
+  blue: new THREE.Color('#0047ff'),
+  green: new THREE.Color('#00d95f'),
+};
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+// Supersample 2x, CSS-box stays 1200x630 so the screenshot downscales clean.
+renderer.setPixelRatio(1);
+renderer.setSize(W, H);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = false; // no shadow, ever
+document.body.appendChild(renderer.domElement);
+document.body.dataset.webgl2 = String(renderer.capabilities.isWebGL2);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#121212'); // Shade-DS Surface 1, solid plain
+
+const camera = new THREE.PerspectiveCamera(34, W / H, 0.1, 100);
+camera.position.set(0, 0, 7.2);
+camera.lookAt(0, 0, 0);
+
+/* ---- Colored environment: blurry Gemini reflections in the glass ---- */
+{
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color('#050505');
+  const panel = (color, x, y, z, w, h, intensity) => {
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ color: color.clone().multiplyScalar(intensity), side: THREE.DoubleSide }),
+    );
+    m.position.set(x, y, z);
+    m.lookAt(0, 0, 0);
+    envScene.add(m);
+  };
+  panel(GEMINI.red, 0, 6, 2, 7, 3.4, 5.2);      // top
+  panel(GEMINI.yellow, -6, 0, 2, 3.4, 7, 4.6);  // left
+  panel(GEMINI.blue, 6, 0, 2, 3.4, 7, 5.2);     // right
+  panel(GEMINI.green, 0, -6, 2, 7, 3.4, 4.6);   // bottom
+  panel(GEMINI.blue, 2.5, 2.5, 6, 3, 3, 1.6); // frontal tint, no white wash
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(envScene, 0.9).texture; // blur = blurry color
+  pmrem.dispose();
+}
+
+/* ---- STAR / FALL behind the logo (in-scene so glass refracts it) ---- */
+async function makeTextPlane() {
+  await document.fonts.load('600 360px Inter');
+  await document.fonts.ready;
+  const scale = 2;
+  const c = document.createElement('canvas');
+  c.width = W * scale; c.height = H * scale;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#121212';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = '#868b96';
+  ctx.font = `600 ${360 * scale}px Inter, system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  try { ctx.letterSpacing = `${-10 * scale}px`; } catch { /* older canvas */ }
+  // Cap-height trimmed block, center-center (600,315): baselines from the
+  // approved flat composition (STAR cap box 49-313, FALL 323-581).
+  ctx.fillText('STAR', 600 * scale, 313 * scale);
+  ctx.fillText('FALL', 600 * scale, 581.3 * scale);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  // Plane fills the frame exactly at its depth.
+  const z = -1.35;
+  const dist = camera.position.z - z;
+  const h = 2 * dist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const plane = new THREE.Mesh(
+    new THREE.PlaneGeometry(h * (W / H), h),
+    new THREE.MeshBasicMaterial({ map: tex }),
+  );
+  plane.position.z = z;
+  return plane;
+}
+
+/* ---- Real extruded logo, PBR glass iridescent ---- */
+function makeLogo() {
+  // Approved straight-edge star, square bounding box (waist 43/187).
+  const pts = [
+    [0, 0.935], [0.23, 0.215], [1.025, 0], [0.23, -0.215],
+    [0, -0.935], [-0.23, -0.215], [-1.025, 0], [-0.23, 0.215],
+  ];
+  const shape = new THREE.Shape();
+  pts.forEach(([x, y], i) => (i === 0 ? shape.moveTo(x, y) : shape.lineTo(x, y)));
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.42,
+    bevelEnabled: true,
+    bevelThickness: 0.17,
+    bevelSize: 0.095,
+    bevelSegments: 8,
+    curveSegments: 4,
+  });
+  geo.center();
+
+  const glass = new THREE.MeshPhysicalMaterial({
+    // Translucent frosted PBR glass: near-white base + full transmission so
+    // the STAR / FALL text behind genuinely shows through, frosted by
+    // roughness (blurry) rather than blocked by a dark opaque tint.
+    color: new THREE.Color('#f5f8ff'),
+    metalness: 0,
+    roughness: 0.09,
+    transmission: 1,
+    thickness: 2.4,
+    ior: 1.72,
+    dispersion: 7,
+    clearcoat: 1,
+    clearcoatRoughness: 0.08,
+    iridescence: 1,
+    iridescenceIOR: 1.9,
+    iridescenceThicknessMinimum: 140,
+    iridescenceThicknessMaximum: 980,
+    specularIntensity: 1.2,
+    envMapIntensity: 0.75,
+    attenuationColor: new THREE.Color('#eef4ff'),
+    attenuationDistance: 4.5,
+  });
+
+  // Blurry glowing Gemini color field inside the PBR glass: a smooth
+  // directional emissive gradient (red top, yellow left, blue right,
+  // green bottom) with no patterns or hard segments. Transmission,
+  // iridescence, clearcoat and dispersion stay fully PBR on top.
+  glass.onBeforeCompile = (shader) => {
+    shader.uniforms.uRed = { value: GEMINI.red };
+    shader.uniforms.uYellow = { value: GEMINI.yellow };
+    shader.uniforms.uBlue = { value: GEMINI.blue };
+    shader.uniforms.uGreen = { value: GEMINI.green };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLocal;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLocal = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vLocal;
+        uniform vec3 uRed; uniform vec3 uYellow; uniform vec3 uBlue; uniform vec3 uGreen;`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        {
+          vec2 d = vLocal.xy;
+          float r = length(d);
+          // Gaussian color blobs at the four tips: blurry, no segments.
+          float wT = exp(-dot(d - vec2(0.0, 0.85), d - vec2(0.0, 0.85)) / 0.42);
+          float wB = exp(-dot(d - vec2(0.0, -0.85), d - vec2(0.0, -0.85)) / 0.42);
+          float wL = exp(-dot(d - vec2(-0.92, 0.0), d - vec2(-0.92, 0.0)) / 0.42);
+          float wR = exp(-dot(d - vec2(0.92, 0.0), d - vec2(0.92, 0.0)) / 0.42);
+          vec3 field = (uRed * wT + uGreen * wB + uYellow * wL + uBlue * wR)
+                     / max(wT + wB + wL + wR, 0.001);
+          float glow = 0.1 + 0.62 * smoothstep(0.04, 0.85, r);
+          float luma = dot(field, vec3(0.2126, 0.7152, 0.0722));
+          field = max(mix(vec3(luma), field, 2.0), vec3(0.0));
+          // Kept below saturation so transmitted text stays visible
+          // through the glass (translucency, not an opaque emissive fill).
+          totalEmissiveRadiance += field * glow * 0.44;
+        }`);
+  };
+  const logo = new THREE.Mesh(geo, glass);
+  logo.scale.setScalar(1.38);
+  logo.rotation.set(0.14, -0.4, 0); // shows real extrusion depth
+  return logo;
+}
+
+/* ---- Vibrant Gemini lights (glow color, no shadows) ---- */
+function addLights() {
+  const mk = (color, x, y, z, i) => {
+    const l = new THREE.PointLight(color, i, 0, 1.6);
+    l.position.set(x, y, z);
+    l.castShadow = false;
+    scene.add(l);
+  };
+  mk(GEMINI.red, 0, 3.4, 2.6, 11);
+  mk(GEMINI.yellow, -3.6, 0, 2.6, 9);
+  mk(GEMINI.blue, 3.6, 0, 2.6, 11);
+  mk(GEMINI.green, 0, -3.4, 2.6, 9);
+  scene.add(new THREE.AmbientLight('#ffffff', 0.08));
+}
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(W, H), 0.14, 0.42, 0.92);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+(async () => {
+  scene.add(await makeTextPlane());
+  scene.add(makeLogo());
+  addLights();
+  // A few frames so transmission + bloom settle before the screenshot.
+  for (let i = 0; i < 2; i++) {
+    composer.render();
+    await new Promise((r) => requestAnimationFrame(r));
+  }
+  document.body.dataset.ready = 'true';
+  document.title = 'READY';
+})();
+</script>
+</body>
+</html>

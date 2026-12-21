@@ -1,0 +1,155 @@
+<!doctype html>
+<!-- Prerenders the Starfall boot-loader rotation with Three.js WebGL2:
+     real extruded metallic PBR logo, horizontal rotation, 36 frames
+     in a 6x6 transparent sprite sheet. The app ships only the image
+     (public/loader.webp animated WebP) — no Three.js runtime on load path.
+     Re-render: npm run loader:render
+     Neutral studio metal (Shifat 2026-12-21 21:38-21:49 Dhaka):
+     metallic, no backglow, not white-washed, neutral color/lights
+     (every light/panel/tint a true gray, no hue), seamless (no tile
+     seam mid-face, transparent cell padding vs sprite bleed), and
+     photoreal studio env (structured softbox window +
+     strip lights + negative-fill dark cards, 2026-12-21 21:54 Dhaka
+     "looks not real" fix) and REAL scanned PBR textures: ambientCG Metal009 brushed silver
+     steel (CC0, https://ambientcg.com/view?id=Metal009), maps embedded in
+     scripts/loader-textures.js (color desaturated to neutral gray, luminance
+     scan detail kept; roughness + NormalGL as scanned). -->
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:transparent}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head><body>
+<script type="module">
+import * as THREE from "three";
+import { METAL009_MAPS } from "/scripts/loader-textures.js";
+
+const FRAME = 256, COLS = 6, ROWS = 6, FRAMES = COLS * ROWS;
+// Neutral grays only: no hue anywhere in lights or tints.
+
+const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true });
+renderer.setClearColor(0x000000, 0);
+renderer.setPixelRatio(1);
+renderer.setSize(FRAME * COLS, FRAME * ROWS);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.2;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = false;
+document.body.appendChild(renderer.domElement);
+document.body.dataset.webgl2 = String(renderer.capabilities.isWebGL2);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
+camera.position.set(0, 0, 7.2);
+camera.lookAt(0, 0, 0);
+
+{ // Photoreal studio: a real metal face is only as real as what it
+  // reflects. Structured environment — one big softbox window upper
+  // left, thin strip lights for edge streaks, dark negative-fill
+  // cards for contrast, dim floor bounce. Uniform backdrop = clay.
+  const env = new THREE.Scene();
+  env.background = new THREE.Color("#050505");
+  const panel = (hex, x, y, z, w, h, i) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ color:new THREE.Color(hex).multiplyScalar(i), side:THREE.DoubleSide }));
+    m.position.set(x, y, z); m.lookAt(0, 0, 0); env.add(m);
+  };
+  const softbox = (x, y, z, w, h, i) => { // gradient falloff window
+    const c = document.createElement("canvas"); c.width = c.height = 256;
+    const g = c.getContext("2d");
+    const grad = g.createRadialGradient(110, 100, 10, 128, 128, 180);
+    grad.addColorStop(0, "#ffffff"); grad.addColorStop(0.4, "#a8a8a8");
+    grad.addColorStop(0.75, "#242424"); grad.addColorStop(1, "#050505");
+    g.fillStyle = grad; g.fillRect(0, 0, 256, 256);
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }));
+    m.material.color.multiplyScalar(i);
+    m.position.set(x, y, z); m.lookAt(0, 0, 0); env.add(m);
+  };
+  // Key softbox window behind camera, upper left: the front face
+  // reflects this, giving a bright-to-dark gradient across the face.
+  softbox(-2.8, 2.8, 5, 8, 6, 7.6);
+  softbox(3.6, -2.6, 5, 5.5, 4, 1.8);
+  // Thin vertical strip right: long specular streak on bevels/sides.
+  panel("#ffffff", 6, 0.5, 2.5, 0.55, 9, 7);
+  // Top strip: bright rim on upper edges.
+  panel("#f4f4f4", 0.5, 6.5, 1.5, 9, 0.7, 5);
+  // Dim floor bounce below.
+  panel("#c8c8c8", 0, -6.5, 2, 10, 2.6, 2.0);
+  // Negative-fill dark cards: contrast so metal never washes uniform.
+  panel("#000000", 4.5, -3.5, 5, 6, 5, 1);
+  panel("#0d0d0d", -6.5, -1, 1, 3, 9, 1);
+  // Back rim strips behind logo for silhouette separation in dark mode.
+  panel("#e8e8e8", -5, 2.5, -5, 0.5, 8, 4);
+  panel("#dcdcdc", 5, 2.5, -5, 0.5, 8, 3.2);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(env, 0.02).texture;
+  pmrem.dispose();
+}
+
+// Real scanned PBR maps (ambientCG Metal009, CC0): brushed silver
+// steel color (desaturated neutral), roughness and NormalGL as
+// scanned. Seamless tile; cap UVs span shape coords -1..1, so
+// repeat 0.5 / offset 0.5 maps the scan exactly once across the
+// face — no tile seam can appear mid-face.
+const texLoader = new THREE.TextureLoader();
+const loadMap = (file, srgb) => new Promise((resolve, reject) =>
+  texLoader.load(METAL009_MAPS[file], (t) => {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(0.5, 0.5); t.offset.set(0.5, 0.5);
+    t.anisotropy = 8;
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    resolve(t);
+  }, undefined, reject));
+const [metalColor, metalRough, metalNormal] = await Promise.all([
+  loadMap("color", true),
+  loadMap("rough", false),
+  loadMap("normal", false),
+]);
+
+const outline = [[50,8],[60,40],[92,50],[60,60],[50,92],[40,60],[8,50],[40,40]];
+const shape = new THREE.Shape();
+outline.forEach(([px, py], i) => {
+  const x = (px - 50) / 50, y = (50 - py) / 50;
+  i === 0 ? shape.moveTo(x, y) : shape.lineTo(x, y);
+});
+shape.closePath();
+const geometry = new THREE.ExtrudeGeometry(shape, {
+  depth:0.34, bevelEnabled:true, bevelThickness:0.09, bevelSize:0.065, bevelSegments:6, steps:1,
+});
+geometry.center();
+
+const material = new THREE.MeshPhysicalMaterial({
+  color: new THREE.Color("#ffffff"), // neutral: scan luminance only
+  map: metalColor,
+  metalness:1, roughness:0.52, roughnessMap: metalRough, // scanned rough
+  normalMap: metalNormal, normalScale: new THREE.Vector2(0.9, 0.9),
+  anisotropy:0.85,
+  clearcoat:0,
+  envMapIntensity:1.38, specularIntensity:1,
+});
+const logo = new THREE.Group();
+logo.add(new THREE.Mesh(geometry, material));
+
+logo.scale.setScalar(1.55);
+logo.rotation.x = -0.08;
+scene.add(logo);
+
+const light = (hex, x, y, i) => {
+  const p = new THREE.PointLight(new THREE.Color(hex), i, 30);
+  p.position.set(x, y, 5); scene.add(p);
+};
+light("#ffffff", -4, 4, 2.5);
+
+// One horizontal turn across the sheet, row-major.
+renderer.setScissorTest(true);
+for (let f = 0; f < FRAMES; f++) {
+  const col = f % COLS, row = Math.floor(f / COLS);
+  const x = col * FRAME, y = (ROWS - 1 - row) * FRAME; // GL origin bottom-left
+  const PAD = 10; // transparent cell padding: no adjacent-frame seam bleed
+  renderer.setViewport(x + PAD, y + PAD, FRAME - PAD * 2, FRAME - PAD * 2);
+  renderer.setScissor(x, y, FRAME, FRAME);
+  logo.rotation.y = (f / FRAMES) * Math.PI * 2;
+  renderer.render(scene, camera);
+}
+document.body.dataset.done = "1";
+</script>
+</body></html>
