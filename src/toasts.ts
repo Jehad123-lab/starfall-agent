@@ -1,0 +1,135 @@
+/**
+ * Calm temporary notifications (Shifat 2026-12-21 18:55 Dhaka):
+ * status + activity outcomes stack as small popups at bottom center,
+ * then leave by themselves. Never eye-catchy: no color/icon/sound is
+ * attached to a tone here — tone only sets dwell time and live-region
+ * urgency in the component. Activity history stays complete in the
+ * feed; this module only decides what is worth popping up.
+ *
+ * Pure logic, mock-tested in scripts/test-toasts.mjs.
+ */
+
+export type ToastTone = "neutral" | "success" | "warning" | "error";
+
+export interface ToastNotice {
+  /** Semantic identity: same key replaces, never stacks duplicates. */
+  key: string;
+  text: string;
+  tone: ToastTone;
+  actionLabel?: string;
+  onAction?: () => void;
+}
+
+export interface ToastItem extends ToastNotice {
+  id: number;
+  durationMs: number;
+}
+
+/** Three at most: a calm stack, never a wall of popups. */
+export const MAX_TOASTS = 3;
+
+export function toastDurationMs(text: string, tone: ToastTone): number {
+  const reading = 3200 + Math.max(0, text.trim().length - 28) * 45;
+  const floor = tone === "error" ? 5600 : tone === "warning" ? 4800 : 3200;
+  return Math.min(9000, Math.max(floor, reading));
+}
+
+export function makeToast(id: number, notice: ToastNotice): ToastItem {
+  return { ...notice, id, durationMs: toastDurationMs(notice.text, notice.tone) };
+}
+
+/**
+ * Add to the stack (render order: oldest top, newest bottom-center).
+ * A notice with an existing key replaces that popup in place — keeping
+ * its id so layout motion stays calm — and moves to the newest slot.
+ */
+export function enqueueToast(stack: ToastItem[], next: ToastItem): ToastItem[] {
+  const existing = stack.find((t) => t.key === next.key);
+  const merged = existing ? { ...next, id: existing.id } : next;
+  return [...stack.filter((t) => t.key !== next.key), merged].slice(-MAX_TOASTS);
+}
+
+const slug = (text: string): string =>
+  text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64) || "notice";
+
+/** One semantic key per real-world event, across status/activity/settings. */
+export function toastKey(text: string): string {
+  const t = text.trim();
+  if (/^connectors connected\.?$/i.test(t) || /\b(re)?connected with \d+ actions?\b/i.test(t)) {
+    return "connectors-connected";
+  }
+  if (/^update ready\.?$/i.test(t)) return "update-ready";
+  if (/^copied\.?$/i.test(t) || /^could not copy\b/i.test(t)) return "copy";
+  if (/\b(ai key|key saved|key removed|paste your free key)\b/i.test(t)) return "ai-key";
+  if (/\bupsy\b/i.test(t) && /\b(verified|disconnected|sign-in|testing|registering|api key saved|could not reach|connection check)\b/i.test(t)) {
+    return "upsy-status";
+  }
+  if (/^signed in\b.*\bconnecting automatically\b/i.test(t)) return "connectors-connected";
+  if (/\bvoice chat\b|\bpaused\. tap the mic\b|^stopped\.?$/i.test(t)) return "voice-status";
+  if (/\b(sent (your )?memories|got \d+ items? from|synced\. got)\b/i.test(t)) return "memory-sync";
+  if (/\b(uploaded (copy|\d+ items?))\b/i.test(t)) return "memory-upload";
+  if (/\b(always-on schedules|notifications? (are|turned|blocked)|notification prompt)\b/i.test(t)) {
+    return slug(t.split(/[.(]/)[0]);
+  }
+  return slug(t);
+}
+
+export function toastTone(text: string): ToastTone {
+  const t = text.trim();
+  if (/\b(could not|failed|blocked|denied|expired|needs attention|hit a problem|did not work|can't reach|cannot reach|sign-in failed|delete failed|no matching connector|something went wrong)\b/i.test(t)) {
+    return "error";
+  }
+  if (/\b(waiting for your yes|needs your yes|held that|held for safety|not sent yet|sign in .* first|choose a connected|turn on .* first|allow .* first|create a code first|paste .* first|quiet hours|needs your ai key)\b/i.test(t)) {
+    return "warning";
+  }
+  if (/\b(connected|saved|synced|verified|done|turned on|notifications are on|schedule set|i will remember|forgot|deleted|downloaded|uploaded|sent your memories|got \d+ item|auto-setup|installed)\b/i.test(t)) {
+    return "success";
+  }
+  return "neutral";
+}
+
+const notice = (text: string): ToastNotice => ({
+  key: toastKey(text),
+  text: text.trim(),
+  tone: toastTone(text),
+});
+
+/**
+ * Home status line → popup, except ongoing state (Ready / Listening /
+ * Connecting / mic permission) which already lives in the top status
+ * and must never pop up on repeat.
+ */
+export function classifyStatusToast(text: string): ToastNotice | null {
+  const t = text.trim();
+  if (!t) return null;
+  if (/^ready when you are\.?$/i.test(t)) return null;
+  if (/^listening\b/i.test(t)) return null;
+  if (/^(still )?connecting\b/i.test(t)) return null;
+  if (/^allow the microphone\b/i.test(t)) return null;
+  return notice(t);
+}
+
+/**
+ * Activity feed → popup only for meaningful outcomes. Conversation,
+ * planning/progress, raw tool payloads, and routine startup sync stay
+ * in Activity history without ever catching the eye.
+ */
+export function classifyActivityToast(text: string, source: string): ToastNotice | null {
+  const t = text.trim();
+  if (!t || source === "you") return null;
+  if (/^(you|starfall|heard|planned|working on|running|matched)\b/i.test(t)) return null;
+  if (/^memory (ready|check)\b/i.test(t)) return null;
+  if (/^voice chat started\b/i.test(t)) return null;
+  if (/^you started speaking\b/i.test(t)) return null;
+  if (/^always-on schedules updated\.?$/i.test(t)) return null;
+  if (/^signed in as\b/i.test(t)) return null;
+  if (/^auto sync will retry\b/i.test(t)) return null;
+  // Raw MCP success payloads ("Upsy · tool: {...}") are history, not news.
+  if (source === "mcp" && /^.+ · .+: /.test(t) && !/\bfailed\b/i.test(t)) return null;
+  // Dispatcher progress arrives with an explicit terminal override from
+  // App; its raw feed lines only toast for plain terminal outcomes.
+  if (source === "starfall" && !/^(done\.?|okay, stopped\.?|stopped\b|needs your ai key\b|waiting\b|no matching\b|something went wrong\b|action was stopped\b|auto-setup:)/i.test(t)) {
+    return null;
+  }
+  return notice(t);
+}

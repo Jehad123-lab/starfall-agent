@@ -446,10 +446,11 @@ export const getShadeCssVars = (resolved: ShadeResolvedTheme = "dark"): Record<s
 
     // Layout tokens (centralized 2026-12-21): z ladder + page gutter were
     // hand-declared in styles.css :root; values identical, now token-owned.
-    // Z: composer 20 < sticky 30 < scrim 40 < rail drawer 50.
+    // Z: composer 20 < sticky 30 < scrim 40 < toast 45 < rail drawer 50.
     "--z-composer": "20",
     "--z-sticky": "30",
     "--z-scrim": "40",
+    "--z-toast": "45",
     "--z-rail": "50",
     // Generous side padding: Space XL phone (desktop Space 3XL via media
     // query in styles.css, which can only override, never redefine tokens).

@@ -416,31 +416,66 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   flex: none;
   background: var(--shade-base-content-3);
 }
-.status-dot.listening {
-  background: var(--shade-success-content-1);
-  animation: pulse calc(var(--shade-time-4x) * 2) ease-in-out infinite alternate;
-}
+/* Ongoing Listening/Working state only: one quiet neutral dot, no
+   pulse, no status color — never eye-catchy (Shifat 2026-12-21). */
+.status-dot.listening,
 .status-dot.busy {
-  background: var(--shade-warning-content-1);
-  animation: pulse calc(var(--shade-time-4x) * 2) ease-in-out infinite alternate;
+  background: var(--shade-base-content-3);
 }
 
-/* ---- Notices ---- */
-.banner {
-  margin-top: var(--shade-space-m);
-  /* Outer Radius XL, inset Space M: inner = XL - M (concentric). */
-  padding: var(--shade-space-m);
-  border-radius: var(--shade-radius-xl);
+/* ---- Stacked temporary popups, bottom center ----
+   Status + activity outcomes (Shifat 2026-12-21 18:55): calm stack
+   above the composer, muted Surface 3 + Content 2, no border, no
+   shadow, no icon, no status color. Plain notices never block taps;
+   only an actionable notice (Retry / Refresh) takes pointer events. */
+.toast-stack {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(env(safe-area-inset-bottom) + var(--shade-space-l));
+  z-index: var(--z-toast);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--shade-space-s);
+  padding: 0 calc(var(--page-gutter) + env(safe-area-inset-right)) 0 calc(var(--page-gutter) + env(safe-area-inset-left));
+  pointer-events: none;
+}
+.toast-stack.is-above-composer {
+  bottom: calc(env(safe-area-inset-bottom) + var(--shade-height-xl) + var(--shade-space-xl));
+}
+.toast {
+  max-width: min(var(--shade-panel-width), 100%);
+  min-height: var(--shade-height-s);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--shade-space-s);
+  padding: var(--shade-space-s) var(--shade-space-m);
   border: none;
-  background: var(--shade-base-surface-2);
+  border-radius: var(--shade-radius-l);
+  background: var(--shade-base-surface-3);
   color: var(--shade-base-content-2);
   font-size: var(--shade-body-m-size);
   line-height: var(--shade-body-m-lh);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--shade-space-m);
-  flex-wrap: wrap;
+  font-weight: var(--shade-body-m-weight);
+  letter-spacing: var(--shade-body-m-ls);
+  text-align: center;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.toast.has-action {
+  pointer-events: auto;
+  padding: var(--shade-space-xs) var(--shade-space-xs) var(--shade-space-xs) var(--shade-space-m);
+  text-align: left;
+}
+.toast-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.toast-action {
+  flex: none;
+  min-height: var(--shade-height-m);
 }
 
 /* ---- Main stage & conversation ---- */
@@ -592,15 +627,6 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   display: block;
   background: var(--shade-base-surface-3);
 }
-
-.inline-status {
-  margin: 0;
-  padding: var(--shade-space-xs) var(--shade-space-m);
-  font-size: var(--shade-body-m-size);
-  line-height: var(--shade-body-m-lh);
-  color: var(--shade-base-content-2);
-}
-.inline-status.is-error { color: var(--shade-error-content-1); }
 
 /* Inline confirmation for risky actions */
 .confirm-bar {
@@ -1523,11 +1549,6 @@ select {
   color: var(--shade-base-content-1);
 }
 
-@keyframes pulse {
-  from { transform: scale(0.92); }
-  to { transform: scale(1.12); }
-}
-
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation: none !important;
@@ -1570,6 +1591,7 @@ select {
   }
 
   .panel-scrim { display: none; }
+  .toast-stack { left: 240px; }
   /* Override Button.tsx inline display:inline-flex on desktop persistent rail (RCA-16) */
   .panel-close { display: none !important; }
   .topbar-left { display: none; }

@@ -41,6 +41,7 @@ type UpsyMethod = "oauth" | "api_key" | null;
 
 
 import { UPSY_API_KEY_SECRET, UPSY_OAUTH_TOKEN_SECRET } from "../upsy-secrets";
+import type { ToastNotice, ToastTone } from "../toasts";
 export interface SettingsViewProps {
   /** Initial detail section when navigated via deep link; null = list-first. */
   initialDetail: SettingsDetailId | null;
@@ -50,6 +51,8 @@ export interface SettingsViewProps {
   onCloseSettings: () => void;
   onSelectDetail: (detail: SettingsDetailId | null) => void;
   onUpsyConnectionChange?: (connected: boolean) => void;
+  /** Status outcomes join App's stacked bottom-center popups. */
+  onNotify?: (notice: ToastNotice, record?: boolean) => void;
   /** App already knows a credential is saved; never flash Not connected. */
   upsyCredentialSaved?: boolean;
   /** Live connector status from App; wins over credential-presence guesses. */
@@ -95,6 +98,7 @@ export function SettingsView({
   onCloseSettings,
   onSelectDetail,
   onUpsyConnectionChange,
+  onNotify,
   upsyCredentialSaved = false,
   upsyServerStatus,
   summaries,
@@ -114,10 +118,18 @@ export function SettingsView({
   const [upsyStatus, setUpsyStatus] = useState<UpsyStatus>(upsyCredentialSaved ? "connecting" : "not_connected");
   const [upsyMethod, setUpsyMethod] = useState<UpsyMethod>(null);
   const [maskedSavedKey, setMaskedSavedKey] = useState<string | null>(null);
-  const [upsyInfo, setUpsyInfo] = useState<string | null>(null);
-  const [upsyError, setUpsyError] = useState<string | null>(null);
   const [lastAction, setLastAction] = useState<"oauth" | "test" | "disconnect" | null>(null);
   const upsyActionGenerationRef = useRef(0);
+  const notifyUpsy = useCallback((
+    text: string,
+    tone: ToastTone,
+    opts: { record?: boolean; actionLabel?: string; onAction?: () => void } = {},
+  ) => {
+    onNotify?.(
+      { key: "upsy-status", text, tone, actionLabel: opts.actionLabel, onAction: opts.onAction },
+      opts.record ?? true,
+    );
+  }, [onNotify]);
 
   // Paste-API-key disclosure & form state
   const [apiKeyOpen, setApiKeyOpen] = useState(false);
@@ -204,17 +216,17 @@ export function SettingsView({
     upsyActionGenerationRef.current++;
     setUpsyStatus("connecting");
     setLastAction("oauth");
-    setUpsyError(null);
-    setUpsyInfo("Registering client and preparing PKCE sign-in…");
+    notifyUpsy("Preparing Upsy sign-in…", "neutral", { record: false });
     try {
       await startOAuth("upsy", UPSY_CONNECT_URL);
     } catch (err: unknown) {
       setUpsyStatus("error");
-      setUpsyInfo(null);
-      setUpsyError(
+      notifyUpsy(
         err instanceof Error
           ? err.message
           : "Unable to start Upsy sign-in. You can paste an API key below.",
+        "error",
+        { actionLabel: "Retry", onAction: () => void handleUpsyOAuth() },
       );
     }
   };
@@ -229,7 +241,6 @@ export function SettingsView({
     setKeyValidationError(null);
     upsyActionGenerationRef.current++;
     setUpsyStatus("connecting");
-    setUpsyError(null);
     try {
       // Stored encrypted on-device in Starfall's WebCrypto vault (src/byok.ts).
       // Per https://upsy.ai/guides/upsy-api, never expose API keys in public browser bundles.
@@ -242,15 +253,16 @@ export function SettingsView({
       setUpsyMethod("api_key");
       setMaskedSavedKey(masked);
       setUpsyStatus("connected");
-      setUpsyInfo(
+      notifyUpsy(
         trimmed.startsWith("upsy_sk_")
           ? "API key saved in encrypted device storage."
           : "API key saved (note: Upsy keys normally begin with upsy_sk_).",
+        "success",
       );
       onUpsyConnectionChange?.(true);
     } catch {
       setUpsyStatus("error");
-      setUpsyError("Could not save the API key to on-device storage.");
+      notifyUpsy("Could not save the API key to on-device storage.", "error");
     }
   };
 
@@ -258,14 +270,13 @@ export function SettingsView({
     upsyActionGenerationRef.current++;
     setUpsyStatus("connecting");
     setLastAction("test");
-    setUpsyError(null);
-    setUpsyInfo("Testing connection to https://upsy.ai/connect…");
+    notifyUpsy("Testing Upsy connection…", "neutral", { record: false });
     try {
       let token =
         (await loadSecret(UPSY_OAUTH_TOKEN_SECRET)) ?? (await loadSecret(UPSY_API_KEY_SECRET));
       if (!token) {
         setUpsyStatus("not_connected");
-        setUpsyInfo("Sign in with Upsy or save an API key first.");
+        notifyUpsy("Sign in with Upsy or save an API key first.", "warning");
         return;
       }
       // Through the same-origin relay: Upsy sends no CORS headers, so a
@@ -301,23 +312,21 @@ export function SettingsView({
         throw new Error(`Connection check failed (HTTP ${res.status}).`);
       }
       setUpsyStatus("connected");
-      setUpsyInfo("Verified connection to https://upsy.ai/connect.");
+      notifyUpsy("Upsy connection verified.", "success");
     } catch (err: unknown) {
       setUpsyStatus("error");
-      setUpsyInfo(null);
-      setUpsyError(
-        err instanceof Error
-          ? err.message
-          : "Could not reach https://upsy.ai/connect (check CORS or proxy).",
+      notifyUpsy(
+        err instanceof Error ? err.message : "Could not reach Upsy. Try again in a moment.",
+        "error",
+        { actionLabel: "Retry", onAction: () => void handleTestConnection() },
       );
     }
-  }, []);
+  }, [notifyUpsy]);
 
   const handleDisconnectUpsy = async () => {
     upsyActionGenerationRef.current++;
     setUpsyStatus("disconnecting");
     setLastAction("disconnect");
-    setUpsyError(null);
     try {
       await removeSecret(UPSY_API_KEY_SECRET);
       await removeSecret(UPSY_OAUTH_TOKEN_SECRET);
@@ -327,21 +336,13 @@ export function SettingsView({
       setMaskedSavedKey(null);
       setUpsyMethod(null);
       setUpsyStatus("not_connected");
-      setUpsyInfo("Disconnected from Upsy.");
+      notifyUpsy("Disconnected from Upsy.", "neutral");
       onUpsyConnectionChange?.(false);
     } catch {
       setUpsyStatus("error");
-      setUpsyError("Could not clear saved Upsy credentials.");
-    }
-  };
-
-  const handleRetry = () => {
-    if (lastAction === "oauth") void handleUpsyOAuth();
-    else if (lastAction === "test") void handleTestConnection();
-    else if (lastAction === "disconnect") void handleDisconnectUpsy();
-    else {
-      setUpsyError(null);
-      setUpsyStatus(upsyMethod ? "connected" : "not_connected");
+      notifyUpsy("Could not clear saved Upsy credentials.", "error", {
+        actionLabel: "Retry", onAction: () => void handleDisconnectUpsy(),
+      });
     }
   };
 
@@ -615,25 +616,6 @@ export function SettingsView({
             <p className="settings-card-helper">
               Connect Upsy so Starfall can use your apps and memory.
             </p>
-            {upsyInfo && (
-              <div className="settings-notice is-success" role="status" aria-live="polite">
-                {upsyInfo}
-              </div>
-            )}
-            {upsyError && (
-              <div className="settings-notice is-error" role="alert">
-                <p>{upsyError}</p>
-                <Button transition={gentleSpring} 
-                  type="button"
-                  variant="secondary"
-                  size="M"
-                  customRadius={shadeTokens.Radius.L}
-                  onClick={handleRetry}
-                >
-                  Retry
-                </Button>
-              </div>
-            )}
             {upsyStatus === "connected" && (
               <div className="settings-card-actions">
                 <Button transition={gentleSpring} 

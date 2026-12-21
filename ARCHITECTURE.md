@@ -16,6 +16,9 @@ New code goes in the module that owns the concern — never grow App.tsx.
 - `src/mcp-state.ts` connector state merges · `src/connecting.ts` deadlines
 - `src/oauth-pending.ts` / `src/oauth-refresh.ts` sign-in survival
 - `src/app-tools.ts` LLM app-control catalog · `src/dispatcher.ts` Decision 2
+- `src/toasts.ts` calm stacked bottom-center status/activity popups
+  (dedupe/cap/classify; Activity history stays complete, progress and
+  conversation never pop up) · `src/components/ToastStack.tsx` render
 - `src/storage-keys.ts` every localStorage key (values frozen forever)
 
 ## Runtime modules
@@ -36,3 +39,6 @@ New code goes in the module that owns the concern — never grow App.tsx.
 `npm run check && npm test && npm run build`, then live-verify bundle.
 Motion rules: page = blur fade only; accordion = height only, opaque;
 click/drag = gentle spring; appear/depart = easeOutBack/easeInBack.
+Notifications: stacked temporary popups bottom center, never eye-catchy
+(no color/icon/sound/shadow); ongoing Listening/Working, confirm bars,
+form validation, and the sync code stay contextual in place.

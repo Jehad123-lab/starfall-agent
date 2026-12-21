@@ -98,6 +98,11 @@ import { MagneticGlowButton } from "./components/MagneticGlowButton";
 import { McpIcon } from "./components/McpIcon";
 import { MorphIcon } from "./components/MorphIcon";
 import { HomeGreeting, deriveFirstName } from "./components/HomeGreeting";
+import { ToastStack } from "./components/ToastStack";
+import {
+  classifyActivityToast, classifyStatusToast, enqueueToast, makeToast,
+  toastKey, toastTone, type ToastItem, type ToastNotice,
+} from "./toasts";
 import { UPSY_API_KEY_SECRET, UPSY_OAUTH_TOKEN_SECRET } from "./upsy-secrets";
 import { parseRoute, routeHash, routesEqual, type Route, type SettingsSection } from "./route";
 import { needsServerAuth, plainRouteLabel, plainScopeLabel, plainServerStatus } from "./labels";
@@ -202,7 +207,6 @@ export default function App() {
     try { return (localStorage.getItem(STORAGE_KEYS.thinking) as ThinkingLevel) || "MINIMAL"; }
     catch { return "MINIMAL"; }
   });
-  const [lastDeletedSchedule, setLastDeletedSchedule] = useState<ScheduleRecord | null>(null);
   const [liveState, setLiveState] = useState<"off" | "connecting" | "live">("off");
   const [liveAuth, setLiveAuth] = useState("");
   const [demoListening, setDemoListening] = useState(false);
@@ -234,16 +238,17 @@ export default function App() {
   const [typed, setTyped] = useState("");
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
   const [fileStatus, setFileStatus] = useState<{ text: string; isError: boolean } | null>(null);
-  const [status, setStatus] = useState("Ready when you are.");
+  const [status, setStatusState] = useState("Ready when you are.");
   const [busy, setBusy] = useState(false);
   const [usageTokens, setUsageTokens] = useState(0);
   const [feed, setFeed] = useState<FeedItem[]>([
     { id: 0, text: "Hi, I am Starfall. Tap the mic or type to get started.", source: "starfall", at: now() },
   ]);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [keyReady, setKeyReady] = useState(false);
   const [keyMask, setKeyMask] = useState("");
   const [keyInput, setKeyInput] = useState("");
-  const [keyMsg, setKeyMsg] = useState("");
+  const [keyMsg, setKeyMsgState] = useState("");
   const [keyBusy, setKeyBusy] = useState(false);
   const [installEvent, setInstallEvent] = useState<InstallPromptEvent | null>(null);
   const [installed, setInstalled] = useState(isStandalone());
@@ -309,7 +314,7 @@ export default function App() {
       localStorage.setItem(STORAGE_KEYS.greetingName, JSON.stringify({ login: github.user.login, firstName }));
     } catch { /* private mode */ }
   }, [github]);
-  const [syncMsg, setSyncMsg] = useState("");
+  const [syncMsg, setSyncMsgState] = useState("");
   const [syncBusy, setSyncBusy] = useState(false);
   const [hasSyncCode, setHasSyncCode] = useState(false);
   const [lastSavedId, setLastSavedId] = useState<string | null>(null);
@@ -324,11 +329,11 @@ export default function App() {
   const [eventServerId, setEventServerId] = useState("");
   const [eventTool, setEventTool] = useState("");
   const [pendingSchedRun, setPendingSchedRun] = useState<ScheduleRecord | null>(null);
-  const [cloud24Msg, setCloud24Msg] = useState("");
+  const [cloud24Msg, setCloud24MsgState] = useState("");
   const [cloud24Busy, setCloud24Busy] = useState(false);
   const [oauthReadyIds, setOauthReadyIds] = useState<string[]>([]);
   const [notifPerm, setNotifPerm] = useState<NotificationPermission | "unsupported">(() => readNotifPermission());
-  const [notifMsg, setNotifMsg] = useState("");
+  const [notifMsg, setNotifMsgState] = useState("");
 
   const keyRef = useRef<string | null>(null);
   const liveRef = useRef<LiveSession | null>(null);
@@ -337,6 +342,9 @@ export default function App() {
   const wantDemoRef = useRef(false);
   const wakeLockRef = useRef<{ release: () => void } | null>(null);
   const feedIdRef = useRef(1);
+  const toastIdRef = useRef(1);
+  const toastsRef = useRef<ToastItem[]>([]);
+  const toastTimersRef = useRef(new Map<number, ReturnType<typeof setTimeout>>());
   const msgIdRef = useRef(1);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -397,9 +405,110 @@ export default function App() {
   const startLiveRef = useRef<() => Promise<void>>(async () => {});
   const appStateRef = useRef("");
 
-  const log = useCallback((text: string, source: string) => {
-    setFeed((f) => [{ id: feedIdRef.current++, text, source, at: now() }, ...f].slice(0, 50));
+  /* Stacked temporary popups, bottom center (Shifat 2026-12-21 18:55).
+     One calm stack for status + activity outcomes: deduplicated by
+     semantic key, capped at three, auto-dismissed, no sound/color/icon.
+     Activity history below stays complete even when a popup is quiet. */
+  const dismissToast = useCallback((id: number) => {
+    const timer = toastTimersRef.current.get(id);
+    if (timer) clearTimeout(timer);
+    toastTimersRef.current.delete(id);
+    toastsRef.current = toastsRef.current.filter((t) => t.id !== id);
+    setToasts(toastsRef.current);
   }, []);
+  const scheduleToast = useCallback((toast: ToastItem) => {
+    const old = toastTimersRef.current.get(toast.id);
+    if (old) clearTimeout(old);
+    toastTimersRef.current.set(
+      toast.id,
+      setTimeout(() => dismissToast(toast.id), toast.durationMs),
+    );
+  }, [dismissToast]);
+  const pushToast = useCallback((notice: ToastNotice) => {
+    const next = enqueueToast(toastsRef.current, makeToast(toastIdRef.current++, notice));
+    const kept = new Set(next.map((t) => t.id));
+    for (const [id, timer] of toastTimersRef.current) {
+      if (!kept.has(id)) { clearTimeout(timer); toastTimersRef.current.delete(id); }
+    }
+    toastsRef.current = next;
+    setToasts(next);
+    const current = next.find((t) => t.key === notice.key);
+    if (current && !document.hidden) scheduleToast(current);
+  }, [scheduleToast]);
+  const pauseToast = useCallback((id: number) => {
+    const timer = toastTimersRef.current.get(id);
+    if (timer) clearTimeout(timer);
+    toastTimersRef.current.delete(id);
+  }, []);
+  const resumeToast = useCallback((id: number) => {
+    const toast = toastsRef.current.find((t) => t.id === id);
+    if (toast && !document.hidden) scheduleToast(toast);
+  }, [scheduleToast]);
+  useEffect(() => {
+    // A popup must not expire unseen in a hidden tab; dwell resumes
+    // when Starfall is visible again.
+    const onVisibility = () => {
+      if (document.hidden) {
+        for (const timer of toastTimersRef.current.values()) clearTimeout(timer);
+        toastTimersRef.current.clear();
+      } else {
+        for (const toast of toastsRef.current) scheduleToast(toast);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      for (const timer of toastTimersRef.current.values()) clearTimeout(timer);
+      toastTimersRef.current.clear();
+    };
+  }, [scheduleToast]);
+
+  const addFeed = useCallback((text: string, source: string) => {
+    setFeed((f) => (f[0]?.text === text
+      ? f
+      : [{ id: feedIdRef.current++, text, source, at: now() }, ...f].slice(0, 50)));
+  }, []);
+
+  const log = useCallback((text: string, source: string, notice?: ToastNotice | null) => {
+    addFeed(text, source);
+    const popup = notice === undefined ? classifyActivityToast(text, source) : notice;
+    if (popup) pushToast(popup);
+  }, [addFeed, pushToast]);
+
+  /** Home status outcomes pop up; ongoing Listening/Connecting does not. */
+  const setStatus = useCallback((text: string) => {
+    setStatusState(text);
+    const popup = classifyStatusToast(text);
+    if (popup) {
+      pushToast(popup);
+      if (popup.tone === "error") addFeed(text, "status");
+    }
+  }, [addFeed, pushToast]);
+
+  /* Settings outcomes use the same stack instead of inline notices.
+     The sync code itself is the one exception: it must stay readable
+     in place and must never enter Activity history. */
+  const announceSettings = useCallback((text: string, source: string) => {
+    if (!text || text.startsWith("Your code:")) return;
+    pushToast(classifyStatusToast(text) ?? { key: toastKey(text), text, tone: toastTone(text) });
+    addFeed(text, source);
+  }, [addFeed, pushToast]);
+  const setKeyMsg = useCallback((text: string) => {
+    setKeyMsgState(text); announceSettings(text, "ai-key");
+  }, [announceSettings]);
+  const setSyncMsg = useCallback((text: string) => {
+    setSyncMsgState(text); announceSettings(text, "memory");
+  }, [announceSettings]);
+  const setCloud24Msg = useCallback((text: string) => {
+    setCloud24MsgState(text); announceSettings(text, "cloud");
+  }, [announceSettings]);
+  const setNotifMsg = useCallback((text: string) => {
+    setNotifMsgState(text); announceSettings(text, "notifications");
+  }, [announceSettings]);
+  const notifyFromSettings = useCallback((notice: ToastNotice, record = true) => {
+    pushToast(notice);
+    if (record) addFeed(notice.text, "upsy");
+  }, [addFeed, pushToast]);
 
   // One write path for connector state: ref and React state move together, so
   // an async caller reading serversRef after a successful connect cannot see
@@ -474,7 +583,8 @@ export default function App() {
           ? `Ready — ${tools.length} action${tools.length === 1 ? "" : "s"} found, safe ones on.`
           : "Connected, but no actions found.",
       }));
-      log(`${current.name} connected with ${tools.length} action${tools.length === 1 ? "" : "s"}.`, "mcp");
+      log(`${current.name} connected with ${tools.length} action${tools.length === 1 ? "" : "s"}.`, "mcp",
+        { key: "connectors-connected", text: "Connectors connected.", tone: "success" });
       if (!options.quiet) {
         setStatus("Connectors connected.");
         playUiSound("success");
@@ -511,7 +621,8 @@ export default function App() {
                 ? `Ready — ${tools.length} action${tools.length === 1 ? "" : "s"} found, safe ones on.`
                 : "Connected, but no actions found.",
             }));
-            log(`${current.name} reconnected with ${tools.length} action${tools.length === 1 ? "" : "s"}.`, "mcp");
+            log(`${current.name} reconnected with ${tools.length} action${tools.length === 1 ? "" : "s"}.`, "mcp",
+              { key: "connectors-connected", text: "Connectors connected.", tone: "success" });
             return true;
           } catch (retryErr) {
             msg = retryErr instanceof Error ? retryErr.message : msg;
@@ -526,7 +637,8 @@ export default function App() {
         tools: [],
         note: msg,
       }));
-      log(`${current.name}: ${msg}`, "mcp");
+      log(`${current.name}: ${msg}`, "mcp",
+        options.quiet && !/sign-in expired/i.test(msg) ? null : undefined);
       if (!options.quiet) playUiSound("error");
       if (/auth|token|oauth|401|403|unauthorized|sign-in/i.test(msg) && current.url) {
         void discoverOAuth(current.url).then((d) => {
@@ -650,7 +762,7 @@ export default function App() {
 
   /** Demo-mode voice only (no key). With a key, Gemini Live speaks. */
   const speakDemo = useCallback((text: string) => {
-    setStatus(text);
+    setStatusState(text);
     setAgentText("");
     if (!text.startsWith("Listening —")) pushMessage("assistant", text);
     try {
@@ -693,7 +805,10 @@ export default function App() {
     registerServiceWorker(() => setUpdateReady(true));
     window.setTimeout(() => { void loadSettings(); }, 2500);
     const onPrompt = (e: Event) => { e.preventDefault(); setInstallEvent(e as InstallPromptEvent); };
-    const onInstalled = () => { setInstalled(true); setInstallEvent(null); };
+    const onInstalled = () => {
+      setInstalled(true); setInstallEvent(null);
+      log("Starfall installed.", "install");
+    };
     window.addEventListener("beforeinstallprompt", onPrompt);
     window.addEventListener("appinstalled", onInstalled);
     void loadMemory().then((state) => {
@@ -777,6 +892,15 @@ export default function App() {
   }, [ensureUpsyServer, log, replaceServers, testMcp, updateServers]);
 
   useEffect(() => {
+    if (!updateReady) return;
+    addFeed("Update ready.", "install");
+    pushToast({
+      key: "update-ready", text: "Update ready.", tone: "neutral",
+      actionLabel: "Refresh", onAction: () => window.location.reload(),
+    });
+  }, [addFeed, pushToast, updateReady]);
+
+  useEffect(() => {
     const resolved = applyShadeTokens(document.documentElement, themeMode);
     setResolvedTheme(resolved);
     try { window.localStorage.setItem(STORAGE_KEYS.themeMode, themeMode); } catch { /* ignore */ }
@@ -845,12 +969,16 @@ export default function App() {
 
   /** Dispatcher progress → activity trail + Live speaks briefly. */
   const onDispatchEvent = useCallback((e: { stage: string; message: string; latencyMs: number; speak?: string }) => {
-    log(e.message, "starfall");
+    const terminal = ["done", "blocked", "queued", "needs_confirm", "cancelled"].includes(e.stage);
+    const popupText = e.speak || e.message;
+    log(e.message, "starfall", terminal
+      ? { key: `dispatch-${e.stage}`, text: popupText, tone: toastTone(popupText) }
+      : null);
     if (e.speak && liveRef.current?.isOpen) {
       liveRef.current.sendText(
         `(Progress update from Decision 2 dispatcher: ${e.speak} Say it briefly and warmly, then keep listening. Do not claim more than this.)`);
-    } else if (e.speak && (e.stage === "done" || e.stage === "needs_confirm" || e.stage === "queued")) {
-      setStatus(e.speak);
+    } else if (e.speak && terminal) {
+      setStatusState(e.speak);
     }
     if (e.stage === "tool_started") setBusy(true);
     if (["done", "blocked", "queued", "needs_confirm", "waiting", "cancelled"].includes(e.stage)) setBusy(false);
@@ -965,7 +1093,18 @@ export default function App() {
     touchMemory(result.state);
     if (!result.record) return result.reason ?? "I could not save that.";
     setLastSavedId(result.record.id);
-    log(`I will remember that: ${result.record.text} (undo in Memory)`, "memory");
+    const savedId = result.record.id;
+    log(`I will remember that: ${result.record.text}`, "memory", {
+      key: "memory-saved",
+      text: `I will remember that: ${result.record.text}`,
+      tone: "success",
+      actionLabel: "Undo",
+      onAction: () => {
+        void deleteMemory(savedId).then(touchMemory);
+        setLastSavedId(null);
+        log("Forgot that.", "memory");
+      },
+    });
     return `I will remember that: ${result.record.text}`;
   }, [log, touchMemory]);
 
@@ -989,6 +1128,19 @@ export default function App() {
     const rest = state.schedules.filter((x) => x.id !== schedule.id);
     await persistSchedules([schedule, ...rest]);
   }, [persistSchedules]);
+
+  const announceDeletedSchedule = useCallback((schedule: ScheduleRecord) => {
+    log(`Deleted schedule: ${schedule.title}.`, "schedule", {
+      key: "schedule-deleted",
+      text: `Deleted “${schedule.title}”`,
+      tone: "neutral",
+      actionLabel: "Undo",
+      onAction: () => {
+        void upsertSchedule({ ...schedule, deleted: false, updatedAt: Date.now() });
+        log(`Restored schedule: ${schedule.title}.`, "schedule");
+      },
+    });
+  }, [log, upsertSchedule]);
 
   const createScheduleFromWords = useCallback(async (words: string): Promise<string> => {
     const parsed = parseScheduleWords(words);
@@ -2330,19 +2482,8 @@ export default function App() {
   const hasThread = messages.length > 0 || Boolean(userText.trim()) || Boolean(agentText.trim());
   const activeWorking = listening || liveState === "connecting" || busy;
   const topStatusLabel = listening ? "Listening" : liveState === "connecting" ? "Connecting" : busy ? "Working" : "";
-  const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant")?.text;
-  const isFileNotice = Boolean(fileStatus && status === fileStatus.text);
-  const isCopyError = status.startsWith("Could not copy");
-  const isInlineError = isFileNotice ? fileStatus!.isError : /^Could not/i.test(status);
-  const showInlineStatus = Boolean(
-    status
-    && (isFileNotice || isCopyError || (!activeWorking && !pending))
-    && status !== "Ready when you are."
-    && !status.startsWith("Paused.")
-    && !status.startsWith("Listening")
-    && !status.startsWith("Connecting")
-    && status !== lastAssistant
-  );
+  // Status outcomes are stacked bottom-center popups (ToastStack);
+  // there is deliberately no persistent inline status line anymore.
 
   const copyAssistantMessage = async (id: number, text: string) => {
     let ok = false;
@@ -2382,6 +2523,7 @@ export default function App() {
       if (status.startsWith("Could not copy")) {
         setStatus("Ready when you are.");
       }
+      pushToast({ key: "copy", text: "Copied.", tone: "success" });
       playUiSound("success");
     } else {
       setStatus("Could not copy. Select the text to copy it.");
@@ -2652,7 +2794,7 @@ export default function App() {
         if (!schedule) return { error: "No schedule matched that. Say list my schedules." };
         if (/delete|remove|cancel/.test(change)) {
           if (!confirmed) return park(`delete schedule “${schedule.title}”`);
-          setLastDeletedSchedule(schedule);
+          announceDeletedSchedule(schedule);
           await upsertSchedule({ ...schedule, deleted: true, enabled: false, updatedAt: Date.now() });
           return { result: `Deleted schedule: ${schedule.title}.` };
         }
@@ -3219,15 +3361,6 @@ export default function App() {
           )}
         </header>
 
-        {updateReady && (
-          <motion.div layout="position" className="banner" role="status" initial={reducedMotion ? false : { scale: 0.96, y: -6 }} animate={{ scale: 1, y: 0, transition: appearTransition }} exit={{ scale: 0.96, y: -6, transition: departTransition }}>Update ready.
-            <Button transition={gentleSpring}  variant="primary" size="M" customRadius={shadeTokens.Radius.XL - shadeTokens.Space.M} className="btn-auto btn-tap" style={BTN_M_STYLE} onClick={() => window.location.reload()}>
-              <ArrowsClockwise size={16} weight="regular" aria-hidden="true" />
-              <span>Refresh</span>
-            </Button>
-          </motion.div>
-        )}
-
         <main
           className={`main-stage ${isSettings ? "is-settings" : hasThread ? "has-thread" : "is-empty"}`}
         >
@@ -3295,12 +3428,6 @@ export default function App() {
                     <motion.div layout="position" className="msg assistant streaming">{agentText}</motion.div>
                   )}
                 </motion.div>
-              )}
-
-              {showInlineStatus && (
-                <p className={`inline-status ${isInlineError ? "is-error" : ""}`} role="status" aria-live="polite">
-                  {status}
-                </p>
               )}
 
               {pending && (
@@ -3440,6 +3567,7 @@ export default function App() {
             onCloseSettings={() => navigate({ page: "main" })}
             onSelectDetail={(next) => navigate({ page: "settings", section: next })}
             onUpsyConnectionChange={handleUpsyConnectionChange}
+            onNotify={notifyFromSettings}
             upsyCredentialSaved={upsyConnected}
             upsyServerStatus={servers.find((x) => x.id === "upsy-mcp")?.status}
             summaries={{
@@ -3821,26 +3949,6 @@ export default function App() {
                               />
                             </div>
 
-                            {lastSavedId && visibleRecords(memory.records).some((r) => r.id === lastSavedId) && (
-                              <div className="row">
-                                <span className="pill">Just remembered</span>
-                                <Button transition={gentleSpring} 
-                                  type="button"
-                                  variant="tertiary"
-                                  size="M"
-                                  customRadius={btnRadius}
-                                  className="btn-auto btn-tap"
-                                  style={BTN_M_STYLE}
-                                  onClick={() => {
-                                    void deleteMemory(lastSavedId).then(touchMemory);
-                                    setLastSavedId(null);
-                                  }}
-                                >
-                                  <ArrowCounterClockwise size={16} weight="regular" aria-hidden="true" />
-                                  <span>Undo</span>
-                                </Button>
-                              </div>
-                            )}
 
                             <motion.section layout="position" className="settings-card settings-disclosure" data-layout="position">
                               <button
@@ -4182,7 +4290,7 @@ export default function App() {
                               </AccordionBody>
                             </motion.section>
 
-                            {syncMsg && <p className="hint" role="status">{syncMsg}</p>}
+                            {syncMsg.startsWith("Your code:") && <p className="hint" role="status">{syncMsg}</p>}
 
                             <div className="settings-danger-row">
                               {!confirmForgetAll ? (
@@ -4410,7 +4518,7 @@ export default function App() {
                                           className="btn-auto btn-tap"
                                           style={BTN_M_STYLE}
                                           onClick={() => {
-                                            setLastDeletedSchedule(schedule);
+                                            announceDeletedSchedule(schedule);
                                             void upsertSchedule({ ...schedule, deleted: true, enabled: false, updatedAt: Date.now() });
                                           }}
                                         >
@@ -4424,26 +4532,6 @@ export default function App() {
                               )}
                             </div>
 
-                            {lastDeletedSchedule && (
-                              <div className="row" role="status">
-                                <span className="pill">Deleted “{lastDeletedSchedule.title}”</span>
-                                <Button transition={gentleSpring} 
-                                  type="button"
-                                  variant="tertiary"
-                                  size="M"
-                                  customRadius={btnRadius}
-                                  className="btn-auto btn-tap"
-                                  style={BTN_M_STYLE}
-                                  onClick={() => {
-                                    void upsertSchedule({ ...lastDeletedSchedule, deleted: false, updatedAt: Date.now() });
-                                    setLastDeletedSchedule(null);
-                                  }}
-                                >
-                                  <ArrowCounterClockwise size={16} weight="regular" aria-hidden="true" />
-                                  <span>Undo</span>
-                                </Button>
-                              </div>
-                            )}
 
                             <div className="settings-group">
                               <h3 className="settings-group-heading">Always-on</h3>
@@ -4483,8 +4571,6 @@ export default function App() {
                                 />
                               </div>
                             </div>
-                            {cloud24Msg && <p className="hint" role="status">{cloud24Msg}</p>}
-                            {notifMsg && <p className="hint" role="status">{notifMsg}</p>}
 
                             <motion.section layout="position" className="settings-card settings-disclosure" data-layout="position">
                               <button
@@ -4668,7 +4754,6 @@ export default function App() {
                             </p>
                           </section>
                         )}
-                        {keyMsg && <p className="hint" role="status">{keyMsg}</p>}
                       </div>
                     </section>
                   )}
@@ -4794,7 +4879,7 @@ export default function App() {
                           </section>
                         )}
 
-                        {syncMsg && <p className="hint" role="status">{syncMsg}</p>}
+                        {syncMsg.startsWith("Your code:") && <p className="hint" role="status">{syncMsg}</p>}
 
                         <div className="settings-group">
                           <h3 className="settings-group-heading">Profile</h3>
@@ -4934,6 +5019,14 @@ export default function App() {
           )}
         </main>
       </div>
+      <ToastStack
+        toasts={toasts}
+        aboveComposer={!isSettings}
+        reducedMotion={reducedMotion}
+        onDismiss={dismissToast}
+        onPause={pauseToast}
+        onResume={resumeToast}
+      />
     </div>
     </MotionConfig>
   );
