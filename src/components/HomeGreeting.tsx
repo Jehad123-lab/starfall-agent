@@ -26,7 +26,7 @@ export function deriveFirstName(user: HomeGreetingUser | null | undefined): stri
 /**
  * Gemini-style personal home greeting for the Starfall home screen.
  * Greeting only — no subtitle, no home actions. Styled with Shade-DS tokens
- * and Motion (reduced-motion safe, fade paired with blur).
+ * and Motion layout="position" (reduced-motion safe, no fade/blur).
  */
 export function HomeGreeting({ user }: HomeGreetingProps) {
   const reducedMotion = useReducedMotion();
@@ -38,7 +38,7 @@ export function HomeGreeting({ user }: HomeGreetingProps) {
       layout={reducedMotion ? false : "position"}
       className="empty-state home-greeting"
       // Instant first paint: the cached name must render with no entrance
-      // animation, otherwise every reload jitters (fade+blur+y replay).
+      // animation, otherwise every reload jitters (entrance replay).
       initial={false}
     >
       <h1 className="home-greeting-title">{greetingText}</h1>

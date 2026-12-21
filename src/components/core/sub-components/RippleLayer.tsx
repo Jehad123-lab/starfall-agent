@@ -6,9 +6,7 @@
 import React, { useState, useRef, useMemo } from 'react';
 import { motion, AnimatePresence, useReducedMotion, type MotionValue } from 'framer-motion';
 import { useHost, useHostEvents, useHostRect } from '../../../hooks/useHost';
-import { shadeTokens } from '../../../theme';
 
-const RIPPLE_FADE_S = shadeTokens.Time['3x'] / 1000;
 const FORCED_SPRING = { type: 'spring', stiffness: 600, damping: 34 } as const;
 
 export interface Ripple {
@@ -70,28 +68,19 @@ export default function RippleLayer({
 
   const effectiveTransition = useMemo(() => {
     if (reducedMotion) return { duration: 0 };
-    const base = typeof transition === 'object' && transition !== null ? transition : {};
-    const fadeDuration = typeof base.duration === 'number' ? base.duration : RIPPLE_FADE_S;
-    const fadeTiming = {
-      duration: fadeDuration,
-      ease: 'easeOut' as const,
-      times: [0, 0.2, 1],
-    };
-    return {
-      ...base,
-      opacity: fadeTiming,
-      filter: fadeTiming,
-    };
+    // No fade/blur (page-morph only): the ring grows and its border
+    // thins back to 0 instead of fading out.
+    return typeof transition === 'object' && transition !== null ? transition : {};
   }, [transition, reducedMotion]);
 
   if (forced) {
     return (
       <div style={containerStyle}>
         <motion.div
-          initial={reducedMotion ? false : { opacity: 0, scale: 0.98, filter: 'blur(4px)' }}
-          animate={{ opacity: opacity, scale: 1, filter: 'blur(0px)' }}
+          initial={reducedMotion ? false : { scale: 0.98 }}
+          animate={{ scale: 1 }}
           transition={reducedMotion ? { duration: 0 } : FORCED_SPRING}
-          style={{ width: '100%', height: '100%', backgroundColor: color as any, pointerEvents: 'none' }}
+          style={{ width: '100%', height: '100%', backgroundColor: color as any, pointerEvents: 'none', opacity }}
         />
       </div>
     );
@@ -107,15 +96,12 @@ export default function RippleLayer({
         {ripples.map((ripple) => (
           <motion.div
             key={ripple.id}
-            initial={{ width: 0, height: 0, opacity: 0, filter: 'blur(0px)', borderWidth: 0 }}
+            initial={{ width: 0, height: 0, borderWidth: 0 }}
             animate={{
               width: maxDiameter,
               height: maxDiameter,
-              opacity: [opacity * 0.5, opacity, 0],
-              filter: ['blur(0px)', 'blur(2px)', 'blur(8px)'],
-              borderWidth: 80,
+              borderWidth: [0, 80, 0],
             }}
-            exit={{ opacity: 0, filter: 'blur(8px)' }}
             style={{
               position: 'absolute',
               top: ripple.y,
@@ -124,6 +110,7 @@ export default function RippleLayer({
               transform: 'translate(-50%, -50%)',
               borderColor: color as any,
               borderStyle: 'solid',
+              opacity,
             }}
             transition={effectiveTransition}
             onAnimationComplete={() => setRipples(prev => prev.filter(r => r.id !== ripple.id))}

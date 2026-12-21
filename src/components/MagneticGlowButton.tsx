@@ -36,8 +36,8 @@ function useMediaQuery(query: string): boolean {
  * 1. Border-glow click (Shifat 2026-12-21: ripple felt off, border glow
  *    cleaner; ripple code saved in Shade-DS
  *    components/Core/sub-components/ClickRipple). On click a Gemini-gradient
- *    ring hugging the disc edge expands outward, diffusing with blur as it
- *    fades (fade always paired with blur). Shade Time 4x, calm, no distortion,
+ *    ring hugging the disc edge expands outward and returns (scale only;
+ *    no fade/blur — blur-fade is page-morph only). Shade Time 4x, calm,
  *    parent size never changes (ring is absolute, pointer-events none).
  * 2. Magnetic hover proximity: fine pointers within proximityRadius gently
  *    pull the mover via rAF damped spring capped at maxOffset.
@@ -184,8 +184,8 @@ export const MagneticGlowButton = React.forwardRef<HTMLButtonElement, MagneticGl
                 key={glowKey}
                 className="mwb-click-glow"
                 aria-hidden="true"
-                initial={{ opacity: shadeTokens.Opacity.High, scale: 1, filter: "blur(2px)" }}
-                animate={{ opacity: 0, scale: 1.5, filter: "blur(8px)" }}
+                initial={{ scale: 1 }}
+                animate={{ scale: [1, 1.5, 1] }}
                 transition={{ duration: shadeTokens.Time["4x"] / 1000, ease: [0.22, 1, 0.36, 1] }}
                 onAnimationComplete={() => setGlowKey(0)}
               />

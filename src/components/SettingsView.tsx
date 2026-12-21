@@ -667,9 +667,9 @@ export function SettingsView({
             <AnimatePresence initial={false}>
             {apiKeyOpen && (
               <motion.form
-                initial={reducedMotion ? false : { height: 0, opacity: 0, filter: "blur(4px)" }}
-                animate={{ height: "auto", opacity: 1, filter: "blur(0px)" }}
-                exit={reducedMotion ? { height: 0, opacity: 0 } : { height: 0, opacity: 0, filter: "blur(4px)" }}
+                initial={reducedMotion ? false : { height: 0 }}
+                animate={{ height: "auto" }}
+                exit={{ height: 0 }}
                 transition={{ type: "spring", visualDuration: 0.25, bounce: 0.12 }}
                 style={{ overflow: "hidden" }}
                 id={apiKeyPanelId}

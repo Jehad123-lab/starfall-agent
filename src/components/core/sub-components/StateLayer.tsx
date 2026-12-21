@@ -113,10 +113,10 @@ export default function StateLayer({
     return (
       <div style={containerStyle}>
         <motion.div
-          initial={reducedMotion ? false : { opacity: 0, scale: 0.95, filter: 'blur(4px)' }}
-          animate={{ opacity: opacity, scale: 1, filter: 'blur(0px)' }}
+          initial={reducedMotion ? false : { scale: 0.95 }}
+          animate={{ scale: 1 }}
           transition={reducedMotion ? { duration: 0 } : (transition || FORCED_SPRING)}
-          style={{ position: 'absolute', inset: 0, backgroundColor: color as any }}
+          style={{ position: 'absolute', inset: 0, backgroundColor: color as any, opacity }}
         />
       </div>
     );

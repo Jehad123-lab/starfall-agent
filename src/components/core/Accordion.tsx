@@ -6,6 +6,8 @@
  * - useTheme: ../../Theme.tsx -> ./sub-components/theme-shim (exact Theme.tsx
  *   tokens via src/theme.ts, reactive light/dark, same shape as Button clone).
  * - playSound: exact Shade-DS services/soundService.ts at ../../services/soundService.
+ * STARFALL OVERRIDE (Shifat 2026-12-21): body animation drops the opacity
+ * fade — blur/fade animation is page-morph only; height + masked slide kept.
  * Connector rows keep their rich settings-row header (name/status/chevron) and
  * reuse this component's exact masked-slide animation via AccordionBody in
  * App.tsx; this component is the canonical Shade-DS accordion for title rows.
@@ -95,12 +97,11 @@ const Accordion: React.FC<AccordionProps> = ({ title, children, defaultOpen = fa
           <motion.div
             key="content"
             layout="position"
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
+            initial={{ height: 0 }}
+            animate={{ height: 'auto' }}
+            exit={{ height: 0 }}
             transition={{ 
-              height: { duration: 0.5, ease: [0.16, 1, 0.3, 1] },
-              opacity: { duration: 0.3, delay: 0.1 }
+              height: { duration: 0.5, ease: [0.16, 1, 0.3, 1] }
             }}
             style={{ overflow: 'hidden' }}
           >

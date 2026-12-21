@@ -110,22 +110,16 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   background: var(--shade-base-surface-1);
 }
 
+/* Scrim: static dim only — no fade/blur animation (page-morph only). */
 .panel-scrim {
   position: fixed;
   inset: 0;
   z-index: var(--z-scrim);
   background: var(--shade-scrim);
-  backdrop-filter: blur(0px);
-  -webkit-backdrop-filter: blur(0px);
-  opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: opacity var(--shade-time-2x) ease, backdrop-filter var(--shade-time-2x) ease, -webkit-backdrop-filter var(--shade-time-2x) ease, visibility var(--shade-time-2x) ease;
 }
 .panel-scrim.is-open {
-  opacity: 1;
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
   visibility: visible;
   pointer-events: auto;
 }
@@ -649,13 +643,9 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
 }
 @keyframes chip-enter {
   from {
-    opacity: 0;
-    filter: blur(5px);
     transform: translateY(6px) scale(0.96);
   }
   to {
-    opacity: 1;
-    filter: blur(0);
     transform: translateY(0) scale(1);
   }
 }
@@ -908,7 +898,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   border-radius: var(--shade-radius-full);
 }
 /* Border-glow click ring: Gemini conic gradient masked to a thin ring hugging
-   the disc edge; Motion expands + blurs + fades it (fade paired with blur).
+   the disc edge; Motion expands it and returns (scale only, no fade/blur).
    Absolute + pointer-events none, so parent size never changes. */
 .mwb-click-glow {
   position: absolute;
@@ -919,6 +909,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   mask: radial-gradient(farthest-side, transparent calc(100% - var(--shade-space-s)), #000 calc(100% - var(--shade-space-s)));
   pointer-events: none;
   z-index: 0;
+  opacity: var(--shade-opacity-high);
 }
 @supports (background: conic-gradient(in oklch, red, blue)) {
   .mwb-scale::before,
@@ -1510,8 +1501,8 @@ select {
 }
 
 @keyframes pulse {
-  from { transform: scale(0.92); opacity: var(--shade-opacity-high); filter: blur(1.5px); }
-  to { transform: scale(1.12); opacity: 1; filter: blur(0); }
+  from { transform: scale(0.92); }
+  to { transform: scale(1.12); }
 }
 
 @media (prefers-reduced-motion: reduce) {

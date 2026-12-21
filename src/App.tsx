@@ -239,7 +239,7 @@ const ROW_NO_SCALE = {
 // Smooth accordion body — exact masked-slide animation from Shade-DS
 // components/Core/Accordion.tsx (cloned at src/components/core/Accordion.tsx):
 // outer container handles height clip, inner handles vertical motion.
-// Height (never scale) = zero distortion; fade paired with blur (Shifat rule);
+// Height (never scale) = zero distortion; no fade/blur (page-morph only);
 // siblings glide via layout="position" on the row.
 function AccordionBody({ open, className = "settings-disclosure-body", children }: {
   open: boolean;
@@ -252,13 +252,11 @@ function AccordionBody({ open, className = "settings-disclosure-body", children 
       {open && (
         <motion.div
           key="content"
-          initial={reduced ? false : { height: 0, opacity: 0, filter: "blur(4px)" }}
-          animate={{ height: "auto", opacity: 1, filter: "blur(0px)" }}
-          exit={reduced ? { height: 0, opacity: 0 } : { height: 0, opacity: 0, filter: "blur(4px)" }}
+          initial={reduced ? false : { height: 0 }}
+          animate={{ height: "auto" }}
+          exit={{ height: 0 }}
           transition={reduced ? { duration: 0 } : {
             height: { duration: 0.5, ease: [0.16, 1, 0.3, 1] },
-            opacity: { duration: 0.3, delay: 0.1 },
-            filter: { duration: 0.3, delay: 0.1 },
           }}
           style={{ overflow: "hidden" }}
         >
@@ -2978,7 +2976,7 @@ export default function App() {
             aria-label="Close sidebar"
             title="Close sidebar"
           >
-            <MorphIcon iconKey={panelOpen ? "open" : "closed"} size={20} rotate={10} blur={4}>
+            <MorphIcon iconKey={panelOpen ? "open" : "closed"} size={20} rotate={10}>
               <SidebarSimple size={20} weight={panelOpen ? "fill" : "regular"} aria-hidden="true" />
             </MorphIcon>
           </Button>
@@ -3019,7 +3017,7 @@ export default function App() {
               <MorphIcon
                 iconKey={`connectors-${route.page === "settings" && (route.section === "connectors" || route.section === "upsy") ? "active" : "idle"}`}
                 size={20}
-                blur={4}
+               
                 rotate={8}
               >
                 <McpIcon className="rail-icon" size={20} weight={route.page === "settings" && (route.section === "connectors" || route.section === "upsy") ? "fill" : "regular"} aria-hidden="true" />
@@ -3040,7 +3038,7 @@ export default function App() {
               <MorphIcon
                 iconKey={`appearance-${route.page === "settings" && route.section === "appearance" ? "active" : "idle"}`}
                 size={20}
-                blur={4}
+               
                 rotate={8}
               >
                 <SunDim className="rail-icon" size={20} weight={route.page === "settings" && route.section === "appearance" ? "fill" : "regular"} aria-hidden="true" />
@@ -3061,7 +3059,7 @@ export default function App() {
               <MorphIcon
                 iconKey={`memory-${route.page === "settings" && route.section === "memory" ? "active" : "idle"}`}
                 size={20}
-                blur={4}
+               
                 rotate={8}
               >
                 <Brain className="rail-icon" size={20} weight={route.page === "settings" && route.section === "memory" ? "fill" : "regular"} aria-hidden="true" />
@@ -3082,7 +3080,7 @@ export default function App() {
               <MorphIcon
                 iconKey={`schedules-${route.page === "settings" && route.section === "schedules" ? "active" : "idle"}`}
                 size={20}
-                blur={4}
+               
                 rotate={8}
               >
                 <Clock className="rail-icon" size={20} weight={route.page === "settings" && route.section === "schedules" ? "fill" : "regular"} aria-hidden="true" />
@@ -3103,7 +3101,7 @@ export default function App() {
               <MorphIcon
                 iconKey={`key-${route.page === "settings" && route.section === "key" ? "active" : "idle"}`}
                 size={20}
-                blur={4}
+               
                 rotate={8}
               >
                 <Key className="rail-icon" size={20} weight={route.page === "settings" && route.section === "key" ? "fill" : "regular"} aria-hidden="true" />
@@ -3125,7 +3123,7 @@ export default function App() {
               <MorphIcon
                 iconKey={`activity-${route.page === "settings" && route.section === "activity" ? "active" : "idle"}`}
                 size={20}
-                blur={4}
+               
                 rotate={8}
               >
                 <ClockCounterClockwise className="rail-icon" size={20} weight={route.page === "settings" && route.section === "activity" ? "fill" : "regular"} aria-hidden="true" />
@@ -3147,7 +3145,7 @@ export default function App() {
                 <MorphIcon
                   iconKey={`install-${route.page === "settings" && route.section === "install" ? "active" : "idle"}`}
                   size={20}
-                  blur={4}
+                 
                   rotate={8}
                 >
                   <DownloadSimple className="rail-icon" size={20} weight={route.page === "settings" && route.section === "install" ? "fill" : "regular"} aria-hidden="true" />
@@ -3183,7 +3181,7 @@ export default function App() {
                   <MorphIcon
                     iconKey={`account-${route.page === "settings" && route.section === "account" ? "active" : "idle"}`}
                     size={20}
-                    blur={4}
+                   
                     rotate={8}
                   >
                     <UserCircle className="rail-icon" size={20} weight={route.page === "settings" && route.section === "account" ? "fill" : "regular"} aria-hidden="true" />
@@ -3214,7 +3212,7 @@ export default function App() {
               aria-expanded={panelOpen}
               aria-controls="side-panel"
             >
-              <MorphIcon iconKey={panelOpen ? "open" : "closed"} size={20} rotate={10} blur={4}>
+              <MorphIcon iconKey={panelOpen ? "open" : "closed"} size={20} rotate={10}>
                 <SidebarSimple size={20} weight={panelOpen ? "fill" : "regular"} aria-hidden="true" />
               </MorphIcon>
             </Button>

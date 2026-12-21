@@ -74,18 +74,14 @@ export const AnimatedCheckIcon: React.FC<AnimatedCheckIconProps> = ({
         variants={{
           initial: { 
             pathLength: 0, 
-            scale: 0.2, 
-            opacity: 0,
-            filter: 'blur(4px)',
+            scale: 0.2,
             rotate: -20,
             x: -5,
             y: 5
           },
           animate: { 
             pathLength: 1, 
-            scale: 1, 
-            opacity: 1,
-            filter: 'blur(0px)',
+            scale: 1,
             rotate: 0,
             x: 0,
             y: 0,
@@ -105,12 +101,6 @@ export const AnimatedCheckIcon: React.FC<AnimatedCheckIconProps> = ({
                 type: 'spring', 
                 stiffness: 400, 
                 damping: 20 
-              },
-              opacity: { 
-                duration: 0.15 
-              },
-              filter: {
-                duration: 0.15
               },
               x: { type: 'spring', stiffness: 500, damping: 20 },
               y: { type: 'spring', stiffness: 500, damping: 20 }

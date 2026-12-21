@@ -12,8 +12,6 @@ export interface MorphIconProps {
   iconKey: string | number;
   /** Fixed square slot size in CSS px so parent layout never shifts. */
   size: number;
-  /** Peak blur radius in px paired with opacity during enter/exit. */
-  blur?: number;
   /** Subtle rotation angle in degrees during enter/exit. */
   rotate?: number;
   /** Optional class name for the fixed slot wrapper. */
@@ -24,13 +22,13 @@ export interface MorphIconProps {
 }
 
 /**
- * Fixed-size icon slot that morphs between icon states using transform + blur-paired opacity.
+ * Fixed-size icon slot that morphs between icon states using transform only
+ * (scale/rotate; no fade/blur — blur-fade is page-morph only, Shifat 2026-12-21).
  * Parent dimensions never change; reduced-motion swaps instantaneously with zero filters.
  */
 export function MorphIcon({
   iconKey,
   size,
-  blur = 5,
   rotate = 14,
   className,
   style,
@@ -72,19 +70,15 @@ export function MorphIcon({
         <motion.span
           key={iconKey}
           style={layerStyle}
-          initial={{ opacity: 0, scale: 0.55, rotate: -rotate, filter: `blur(${blur}px)` }}
+          initial={{ scale: 0.55, rotate: -rotate }}
           animate={{
-            opacity: 1,
             scale: 1,
             rotate: 0,
-            filter: "blur(0px)",
             transition: { duration: MORPH_IN_S, ease: MORPH_EASE_IN },
           }}
           exit={{
-            opacity: 0,
             scale: 0.55,
             rotate,
-            filter: `blur(${blur}px)`,
             transition: { duration: MORPH_OUT_S, ease: MORPH_EASE_OUT },
           }}
         >
