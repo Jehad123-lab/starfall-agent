@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "node scripts/check-private.mjs && node scripts/generate-icons.mjs && node scripts/generate-empty.mjs && tsc -b && vite build",
     "preview": "vite preview",
-    "test:mcp": "node scripts/test-mcp-state.mjs && node scripts/test-connecting.mjs"
+    "test:mcp": "node scripts/test-mcp-state.mjs && node scripts/test-connecting.mjs && node scripts/test-oauth-refresh.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",

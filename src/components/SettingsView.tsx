@@ -17,7 +17,7 @@ import { UserCircle } from "@phosphor-icons/react/dist/csr/UserCircle";
 import { Button } from "./core/Button";
 import { McpIcon } from "./McpIcon";
 import { loadSecret, maskKey, removeSecret, saveSecret } from "../byok";
-import { startOAuth, UPSY_CONNECT_URL } from "../mcp-oauth";
+import { clearOAuthTokens, refreshOAuthToken, startOAuth, UPSY_CONNECT_URL } from "../mcp-oauth";
 import {
   shadeTokens,
   type ShadeResolvedTheme,
@@ -51,6 +51,8 @@ export interface SettingsViewProps {
   onUpsyConnectionChange?: (connected: boolean) => void;
   /** App already knows a credential is saved; never flash Not connected. */
   upsyCredentialSaved?: boolean;
+  /** Live connector status from App; wins over credential-presence guesses. */
+  upsyServerStatus?: "not-tested" | "connecting" | "connected" | "unreachable" | "needs-https";
   summaries: {
     connectors: string;
     memory: string;
@@ -93,6 +95,7 @@ export function SettingsView({
   onSelectDetail,
   onUpsyConnectionChange,
   upsyCredentialSaved = false,
+  upsyServerStatus,
   summaries,
   renderSectionContent,
 }: SettingsViewProps) {
@@ -231,6 +234,7 @@ export function SettingsView({
       // Per https://upsy.ai/guides/upsy-api, never expose API keys in public browser bundles.
       await saveSecret(UPSY_API_KEY_SECRET, trimmed);
       await removeSecret(UPSY_OAUTH_TOKEN_SECRET);
+      await clearOAuthTokens("upsy");
       const masked = maskKey(trimmed);
       setApiKeyInput("");
       setShowKey(false);
@@ -256,25 +260,40 @@ export function SettingsView({
     setUpsyError(null);
     setUpsyInfo("Testing connection to https://upsy.ai/connect…");
     try {
-      const token =
+      let token =
         (await loadSecret(UPSY_OAUTH_TOKEN_SECRET)) ?? (await loadSecret(UPSY_API_KEY_SECRET));
       if (!token) {
         setUpsyStatus("not_connected");
         setUpsyInfo("Sign in with Upsy or save an API key first.");
         return;
       }
-      const res = await fetch(UPSY_CONNECT_URL, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json, text/event-stream",
-          Authorization: `Bearer ${token}`,
+      // Through the same-origin relay: Upsy sends no CORS headers, so a
+      // direct browser fetch always failed even with a good credential.
+      const probe = (bearer: string) => fetch(
+        `/api/mcp?url=${encodeURIComponent(UPSY_CONNECT_URL)}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json, text/event-stream",
+            Authorization: `Bearer ${bearer}`,
+          },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
         },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
-      });
-      if (res.status === 401) {
+      );
+      let res = await probe(token);
+      if (res.status === 401 || res.status === 403) {
+        // Access tokens last 15 minutes: refresh once, then probe again.
+        const fresh = await refreshOAuthToken("upsy").catch(() => null);
+        if (fresh) {
+          token = fresh;
+          await saveSecret(UPSY_OAUTH_TOKEN_SECRET, fresh);
+          res = await probe(fresh);
+        }
+      }
+      if (res.status === 401 || res.status === 403) {
         throw new Error(
-          "Upsy refused the credential (HTTP 401). Check if it expired or was revoked.",
+          "Sign-in expired. Tap Sign in with Upsy once — after that it stays connected by itself.",
         );
       }
       if (!res.ok) {
@@ -301,6 +320,7 @@ export function SettingsView({
     try {
       await removeSecret(UPSY_API_KEY_SECRET);
       await removeSecret(UPSY_OAUTH_TOKEN_SECRET);
+      await clearOAuthTokens("upsy");
       setApiKeyInput("");
       setShowKey(false);
       setMaskedSavedKey(null);
@@ -325,7 +345,11 @@ export function SettingsView({
   };
 
   const upsySummary =
-    upsyStatus === "connecting"
+    upsyServerStatus === "unreachable" || upsyServerStatus === "needs-https"
+      ? "Can't reach"
+      : upsyServerStatus === "connected"
+        ? "Connected"
+        : upsyStatus === "connecting"
       ? "Connecting…"
       : upsyStatus === "disconnecting"
         ? "Disconnecting…"

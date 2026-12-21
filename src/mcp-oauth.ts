@@ -3,7 +3,27 @@
 // RFC 7591 dynamic client registration + PKCE (S256) + RFC 8707 resource +
 // RFC 9207 issuer verification.
 // Tokens and client IDs are stored encrypted on-device via src/byok.ts.
-import { saveSecret, loadSecret } from "./byok";
+import { saveSecret, loadSecret, removeSecret } from "./byok";
+import {
+  clearOAuthRefresh, loadOAuthMeta, oauthExpiryMs,
+  refreshOAuthToken as refreshWithVault, saveOAuthRefresh,
+} from "./oauth-refresh";
+
+export { shouldRefreshOAuth } from "./oauth-refresh";
+
+const vaultDeps = { load: loadSecret, save: saveSecret, remove: removeSecret };
+
+/** Fresh access token from the stored refresh token, or null = sign in again. */
+export const refreshOAuthToken = (serverId: string) =>
+  refreshWithVault(serverId, vaultDeps);
+
+/** Forget refresh state on disconnect (client registration is kept). */
+export const clearOAuthTokens = (serverId: string) =>
+  clearOAuthRefresh(serverId, vaultDeps);
+
+/** When the current access token expires, if known. */
+export const oauthExpiresAt = async (serverId: string) =>
+  (await loadOAuthMeta(serverId, vaultDeps))?.expiresAt ?? null;
 
 export const UPSY_CONNECT_URL = "https://upsy.ai/connect";
 export const UPSY_ISSUER = "https://upsy.ai";
@@ -241,10 +261,20 @@ export async function completeOAuthIfReturning(): Promise<CompletedOAuthResult |
     throw new Error(`Sign-in could not finish (HTTP ${res.status}).`);
   }
 
-  const data = (await res.json()) as { access_token?: string; refresh_token?: string };
+  const data = (await res.json()) as {
+    access_token?: string; refresh_token?: string; expires_in?: number;
+  };
   if (!data.access_token) {
     throw new Error("Sign-in did not return an access token. Try again.");
   }
+  // Access tokens are short-lived (Upsy: 15 minutes). Keeping the rotating
+  // refresh token is what lets Starfall reconnect by itself for 30 days.
+  await saveOAuthRefresh(saved.serverId, data.refresh_token, {
+    clientId: saved.clientId,
+    tokenEndpoint: saved.tokenEndpoint,
+    resource: saved.resource,
+    expiresAt: oauthExpiryMs(data.expires_in, Date.now()),
+  }, vaultDeps);
 
   return {
     serverId: saved.serverId,

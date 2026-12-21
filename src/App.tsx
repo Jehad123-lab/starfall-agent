@@ -43,7 +43,10 @@ import { X } from "@phosphor-icons/react/dist/csr/X";
 // is sufficient. Without a key: clearly labelled demo (typed + browser
 // voice fallback + local tool matching).
 import { loadGeminiKey, saveGeminiKey, removeGeminiKey, maskKey, saveSecret, loadSecret, removeSecret } from "./byok";
-import { startOAuth, discoverOAuth, completeOAuthIfReturning, UPSY_CONNECT_URL } from "./mcp-oauth";
+import {
+  startOAuth, discoverOAuth, completeOAuthIfReturning, UPSY_CONNECT_URL,
+  refreshOAuthToken, clearOAuthTokens, oauthExpiresAt, shouldRefreshOAuth,
+} from "./mcp-oauth";
 import { argBool, argString, parseAppCommand, scopeFrom, sectionFrom, themeFrom, urlFrom } from "./app-tools";
 import { decide as decideDirect, testGeminiKey, matchToolLocally, type ToolCandidate } from "./gemini";
 import {
@@ -639,7 +642,45 @@ export default function App() {
       return true;
     } catch (err) {
       if (!stillCurrent()) return serversRef.current.find((x) => x.id === current.id)?.status === "connected";
-      const msg = err instanceof Error ? err.message : "unreachable";
+      let msg = err instanceof Error ? err.message : "unreachable";
+      // Access tokens expire fast (Upsy: 15 minutes). On an auth failure,
+      // refresh once and retry before showing any not-connected state.
+      if (/auth|token|oauth|401|403|unauthorized|sign-in/i.test(msg)) {
+        const oauthId = current.id === "upsy-mcp" ? "upsy" : current.id;
+        const fresh = await refreshOAuthToken(oauthId).catch(() => null);
+        if (fresh && fresh !== current.token) {
+          if (current.id === "upsy-mcp") await saveSecret(UPSY_OAUTH_TOKEN_SECRET, fresh);
+          const renewed = { ...current, token: fresh };
+          updateServers((list) => patchServer(list, current.id, {
+            token: fresh, status: "connecting", note: "Connecting…",
+          }));
+          try {
+            const tools = await listMcpTools(renewed);
+            const live = serversRef.current.find((x) => x.id === current.id);
+            if (!live || !isLatestConnectionAttempt(connectionAttemptsRef.current, current.id, attempt)) {
+              return live?.status === "connected";
+            }
+            updateServers((list) => patchServer(list, current.id, {
+              status: "connected",
+              tools: tools.map((t) => ({
+                ...t,
+                allowed: live.tools.find((old) => old.name === t.name)?.allowed ?? t.allowed,
+              })),
+              route: renewed.route,
+              note: tools.length
+                ? `Ready — ${tools.length} action${tools.length === 1 ? "" : "s"} found, safe ones on.`
+                : "Connected, but no actions found.",
+            }));
+            log(`${current.name} reconnected with ${tools.length} action${tools.length === 1 ? "" : "s"}.`, "mcp");
+            return true;
+          } catch (retryErr) {
+            msg = retryErr instanceof Error ? retryErr.message : msg;
+          }
+        } else if (current.id === "upsy-mcp") {
+          // No usable refresh token (old sign-in or revoked): say it plainly.
+          msg = "Sign-in expired. Tap Sign in with Upsy once — after that it stays connected by itself.";
+        }
+      }
       updateServers((list) => patchServer(list, current.id, {
         status: /HTTPS/.test(msg) ? "needs-https" : "unreachable",
         tools: [],
@@ -660,7 +701,16 @@ export default function App() {
   }, [beginConnectionAttempt, log, updateServers]);
 
   const ensureUpsyServer = useCallback(async (): Promise<McpServerConfig | null> => {
-    const token = (await loadSecret(UPSY_OAUTH_TOKEN_SECRET)) || (await loadSecret(UPSY_API_KEY_SECRET));
+    let oauthToken = await loadSecret(UPSY_OAUTH_TOKEN_SECRET);
+    // Refresh before the 15-minute access token dies, not after it fails.
+    if (oauthToken && shouldRefreshOAuth(await oauthExpiresAt("upsy"), Date.now())) {
+      const fresh = await refreshOAuthToken("upsy").catch(() => null);
+      if (fresh) {
+        oauthToken = fresh;
+        await saveSecret(UPSY_OAUTH_TOKEN_SECRET, fresh);
+      }
+    }
+    const token = oauthToken || (await loadSecret(UPSY_API_KEY_SECRET));
     if (!token) {
       setUpsyConnected(false);
       return null;
@@ -2843,6 +2893,7 @@ export default function App() {
         if (server.id === "upsy-mcp") {
           await removeSecret(UPSY_API_KEY_SECRET);
           await removeSecret(UPSY_OAUTH_TOKEN_SECRET);
+          await clearOAuthTokens("upsy");
           setUpsyConnected(false);
         }
         return { result: `${server.name} removed.` };
@@ -2906,6 +2957,7 @@ export default function App() {
         if (!confirmed) return park("disconnect Upsy");
         await removeSecret(UPSY_API_KEY_SECRET);
         await removeSecret(UPSY_OAUTH_TOKEN_SECRET);
+        await clearOAuthTokens("upsy");
         invalidateConnectionAttempt("upsy-mcp");
         void disconnectMcp("upsy-mcp");
         updateServers((list) => list.filter((x) => x.id !== "upsy-mcp"));
@@ -3531,6 +3583,7 @@ export default function App() {
             onSelectDetail={(next) => navigate({ page: "settings", section: next })}
             onUpsyConnectionChange={handleUpsyConnectionChange}
             upsyCredentialSaved={upsyConnected}
+            upsyServerStatus={servers.find((x) => x.id === "upsy-mcp")?.status}
             summaries={{
               connectors: connectedCount ? `${connectedCount} connected` : "None",
               memory: memory?.settings.enabled ? `${savedMemoryCount} saved` : "Off",
@@ -3699,6 +3752,7 @@ export default function App() {
                                   if (server.id === "upsy-mcp") {
                                     void removeSecret(UPSY_API_KEY_SECRET);
                                     void removeSecret(UPSY_OAUTH_TOKEN_SECRET);
+                                    void clearOAuthTokens("upsy");
                                     setUpsyConnected(false);
                                   }
                                   setExpandedServerId((cur) => (cur === server.id ? null : cur));
