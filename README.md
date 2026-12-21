@@ -12,6 +12,31 @@ Starfall Agent is a **humane voice agent** and an installable **PWA**. Voice
 alone is sufficient; eye/mouth helpers are optional and deferred.
 Talk or type in English, and it answers in plain English while it helps.
 
+## Why use Starfall now
+
+**Use Starfall if you want a voice agent that actually does things —
+on the phone you already have, for $0 to start, with no desktop
+streamed to the cloud and no premium plan.**
+
+Most voice assistants talk. Starfall talks *and acts*: Gemini Live 1
+listens and speaks like a person while Gemini Decision 2 decides and
+executes in parallel through MCP — Upsy for your apps and memory,
+DroidPod / WinPod / BrowserPod as hands on your own devices, or any
+custom MCP connector you add by link. Sign in with GitHub and memory,
+schedules and chat history live in your cloud account by default, so
+reminders and 24/7 jobs keep running even when your machine is off.
+It is a lite installable PWA built for weak Android phones, open
+source (MIT), and bring-your-own-key: a free Gemini key from AI Studio
+starts it at $0 (Google may use free-tier data to improve its
+products; a paid key does not). Risky actions — send, delete, pay —
+always ask for your spoken yes first, never run silently.
+
+That is the deal, plainly: **humane voice, real hands, cloud memory,
+weak-phone friendly, $0 to start — live today at
+https://starfall-agent.vercel.app.** Honest limits are listed below;
+nothing here needs a flagship phone, a paid plan, or your whole
+screen in someone else's cloud.
+
 ## Formula
 
 **Gemini Live 1 + Gemini Decision 2 + MCP SDK + GitHub OAuth +
