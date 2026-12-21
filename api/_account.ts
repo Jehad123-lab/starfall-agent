@@ -39,6 +39,22 @@ export interface AccountData {
   thread: Record<string, unknown>[];
   /** Synced connector configs (incl. tokens, encrypted at rest like the rest). */
   connectors: Record<string, unknown>[];
+  /**
+   * Compact cloud tool index for this GitHub account: tool/argument
+   * metadata only. Never URLs, tokens, private endpoints or schemas.
+   * Refreshed on connector connect/change; used for cached Decision
+   * shortlists and Live schema injection across devices.
+   */
+  toolIndex: { updatedAt: number; cards: ToolIndexCard[] };
+}
+
+export interface ToolIndexCard {
+  serverId: string;
+  serverName: string;
+  tool: string;
+  description: string;
+  args: string;
+  destructive: boolean;
 }
 
 export const ACCOUNT_DEFAULTS: AccountSettings = {
@@ -65,6 +81,7 @@ export function defaultAccount(now = Date.now()): AccountData {
   return {
     version: 1, provisionedAt: now, updatedAt: now,
     settings: { ...ACCOUNT_DEFAULTS }, records: [], schedules: [], messages: [], thread: [], connectors: [],
+    toolIndex: { updatedAt: 0, cards: [] },
   };
 }
 
@@ -87,6 +104,7 @@ export async function readAccount(sub: string): Promise<AccountData | null> {
       messages: Array.isArray(parsed.messages) ? parsed.messages : [],
       thread: Array.isArray(parsed.thread) ? parsed.thread : [],
       connectors: Array.isArray(parsed.connectors) ? parsed.connectors : [],
+      toolIndex: sanitizeToolIndex(parsed.toolIndex, { updatedAt: 0, cards: [] }),
     };
   } catch { return null; }
 }
@@ -98,6 +116,7 @@ export async function writeAccount(sub: string, data: AccountData): Promise<Acco
   data.messages = data.messages.slice(0, 50);
   data.thread = (data.thread ?? []).slice(0, 220);
   data.connectors = (data.connectors ?? []).slice(0, 50);
+  data.toolIndex = sanitizeToolIndex(data.toolIndex, { updatedAt: 0, cards: [] });
   const vault = await accountVault(sub);
   const enc = await encryptSecret(JSON.stringify(data));
   await put(`accounts/${vault}.json`, JSON.stringify({ enc, updatedAt: data.updatedAt, version: 1 }), {
@@ -200,6 +219,36 @@ function mergeById(
     .slice(0, cap);
 }
 
+const URL_RE = /https?:\/\/\S+|\b[a-z0-9-]+\.(?:ts\.net|vercel\.app)\S*/gi;
+
+/**
+ * Whitelist-sanitize the cloud tool index. Only compact metadata fields
+ * survive; URLs/private endpoints/secrets are stripped from text, so a
+ * buggy or hostile client cannot park credentials in the index.
+ */
+export function sanitizeToolIndex(
+  input: unknown, base: AccountData["toolIndex"],
+): AccountData["toolIndex"] {
+  const raw = (input ?? {}) as { updatedAt?: unknown; cards?: unknown };
+  if (!Array.isArray(raw.cards)) return base;
+  const clean = (v: unknown, cap: number) =>
+    String(v ?? "").replace(URL_RE, "").replace(SECRET_RE, "").slice(0, cap).trim();
+  const cards = raw.cards
+    .filter((c): c is Record<string, unknown> => Boolean(c) && typeof c === "object"
+      && typeof (c as Record<string, unknown>).tool === "string")
+    .map((c) => ({
+      serverId: clean(c.serverId, 80),
+      serverName: clean(c.serverName, 80),
+      tool: clean(c.tool, 120),
+      description: clean(c.description, 160),
+      args: clean(c.args, 240),
+      destructive: Boolean(c.destructive),
+    }))
+    .filter((c) => c.tool.length > 0)
+    .slice(0, 400);
+  return { updatedAt: Number(raw.updatedAt ?? 0) || Date.now(), cards };
+}
+
 /** Validate + cap an account payload from the client. Secrets refused. */
 export function sanitizeAccountInput(
   body: Record<string, unknown>, base: AccountData,
@@ -284,5 +333,6 @@ export function sanitizeAccountInput(
     }))
     .slice(0, 50);
   const connectors = mergeById(base.connectors ?? [], connectorsIn, 50);
-  return { ...base, settings, records, schedules, messages, thread, connectors };
+  const toolIndex = sanitizeToolIndex(body.toolIndex, base.toolIndex ?? { updatedAt: 0, cards: [] });
+  return { ...base, settings, records, schedules, messages, thread, connectors, toolIndex };
 }

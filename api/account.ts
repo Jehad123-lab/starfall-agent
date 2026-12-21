@@ -42,7 +42,8 @@ async function handler(req: Request): Promise<Response> {
       settings: account.settings,
       records: account.records, schedules: account.schedules,
       messages: account.messages, thread: account.thread ?? [],
-      connectors: account.connectors ?? [], updatedAt: account.updatedAt,
+      connectors: account.connectors ?? [], toolIndex: account.toolIndex ?? { updatedAt: 0, cards: [] },
+      updatedAt: account.updatedAt,
       encryption: "server-side AES-GCM at rest (not end-to-end); sync code is the optional end-to-end copy",
     });
   }
@@ -66,6 +67,7 @@ async function handler(req: Request): Promise<Response> {
       records: saved.records.length, schedules: saved.schedules.length,
       thread: (saved.thread ?? []).filter((m) => !m.deleted).length,
       connectors: (saved.connectors ?? []).filter((c) => !c.deleted).length,
+      toolIndexCards: saved.toolIndex?.cards.length ?? 0,
       cloudSchedules: saved.schedules.filter(
         (s) => !s.deleted && s.enabled && (s as { cloud?: boolean }).cloud !== false).length,
     });
