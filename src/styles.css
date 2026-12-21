@@ -20,6 +20,45 @@ html {
      otherwise shifts width mid-transition (jitter). */
   scrollbar-gutter: stable;
 }
+/* Ultra-minimal scrollbar (Shifat 2026-12-21 20:52): the browser default
+   thick gray bar + arrow buttons grabbed attention on the calm UI.
+   Now one Space.XS pill in diffused Content 3 (theme.ts tokens), no
+   track, no buttons, no corner — it whispers idle and only deepens on
+   hover/drag. Size never changes, so no layout shift. Applies to every
+   scroller (rail, thread, settings, textarea, future surfaces).
+   No horizontal scrolling anywhere: horizontal bars are zero-size and
+   every scroller below pins overflow-x hidden. */
+/* Firefox only: in Chrome, scrollbar-width/color would override the
+   ::-webkit-scrollbar pill below (10px bar, arrow buttons return). */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--shade-scrollbar-thumb) transparent;
+  }
+}
+*::-webkit-scrollbar {
+  width: var(--shade-scrollbar-size);
+  height: 0;
+}
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+*::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--shade-scrollbar-thumb);
+  border-radius: var(--shade-radius-full);
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--shade-scrollbar-thumb-hover);
+}
+*::-webkit-scrollbar-thumb:active {
+  background: var(--shade-scrollbar-thumb-active);
+}
 html, body, #root {
   height: 100%;
 }
@@ -830,6 +869,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   margin: 0;
   resize: none;
   overflow-y: hidden;
+  overflow-x: hidden;
   display: block;
 }
 .composer textarea::placeholder {

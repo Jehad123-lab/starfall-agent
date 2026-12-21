@@ -302,6 +302,15 @@ export const getShadeCssVars = (resolved: ShadeResolvedTheme = "dark"): Record<s
     "--shade-scrim": hexToRgba(resolved === "light" ? Base.Content[1] : Base.Surface[1], Opacity.High),
     "--shade-base-content-muted": hexToRgba(Base.Content[2], Opacity.High),
 
+    // Ultra-minimal scrollbar (Shifat 2026-12-21 20:52): Content 3 at
+    // Opacity.Light idle — a whisper against the page, never attention-
+    // grabbing; deepens only on hover (Opacity.Disabled) / drag
+    // (Opacity.Medium). Size is exact Space.XS; track stays transparent.
+    "--shade-scrollbar-thumb": hexToRgba(Base.Content[3], Opacity.Light),
+    "--shade-scrollbar-thumb-hover": hexToRgba(Base.Content[3], Opacity.Disabled),
+    "--shade-scrollbar-thumb-active": hexToRgba(Base.Content[3], Opacity.Medium),
+    "--shade-scrollbar-size": px(Space.XS),
+
     // Custom 1px borders via Shade-DS getBorder1px / getBorder1pxEdge.
     // Very subtle (2026-12-21): every container/neutral/status border and
     // outline at exact Opacity.Subtle (blends into page color); stronger
