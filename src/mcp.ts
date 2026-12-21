@@ -42,10 +42,10 @@ export interface McpServerConfig {
 }
 
 export const MCP_PRESETS: { name: string; url: string; note: string }[] = [
-  { name: "Phone", url: "", note: "Paste the link from your phone app." },
-  { name: "Computer", url: "", note: "Paste the link from your computer app." },
-  { name: "Browser", url: "", note: "Paste the link from your browser app." },
-  { name: "Other app", url: "", note: "Paste any connector link, e.g. https://your-app.example.com/connect" },
+  { name: "Phone", url: "", note: "Paste link from phone app." },
+  { name: "Computer", url: "", note: "Paste link from computer app." },
+  { name: "Browser", url: "", note: "Paste link from browser app." },
+  { name: "Other app", url: "", note: "Paste any connector link." },
   { name: "Web automation (builders)", url: "", note: "For builders: Playwright over HTTPS." },
   { name: "Files, read-only (builders)", url: "", note: "For builders: Filesystem MCP, read-only." },
 ];

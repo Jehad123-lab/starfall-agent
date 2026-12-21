@@ -14,7 +14,7 @@
   /* No vertical padding: the stage gap alone sets the greeting-to-composer
      distance. Stacking padding here doubled it (XL + XL = 48px), which read
      as a detached, unnatural void under the big Display type. */
-  padding: 0 var(--shade-space-l);
+  padding: 0;
   text-align: center;
 }
 
@@ -46,7 +46,7 @@
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: var(--shade-space-xl);
+  gap: var(--shade-space-2xl);
   padding-bottom: var(--shade-space-2xl);
 }
 
@@ -92,7 +92,7 @@
 .settings-disclosure-trigger {
   width: 100%;
   min-height: var(--shade-space-6xl);
-  padding: var(--shade-space-m);
+  padding: var(--shade-space-l) var(--shade-space-m);
   border: none;
   background: transparent;
   color: var(--shade-base-content-1);
@@ -414,3 +414,11 @@
 .settings-record-actions { display: flex; }
 .settings-record-actions > button { flex: 1 1 0; }
 .settings-record-head .pill { padding: 0; background: transparent; }
+
+/* Connector accordion body: list is negative-margin, so inline Space M
+   brings input/actions back onto the row-label edge (optical alignment);
+   generous bottom space separates it from the next row. */
+.settings-disclosure-body.connector-body {
+  padding: var(--shade-space-xs) var(--shade-space-m) var(--shade-space-xl);
+}
+.connector-actions > button { flex: 1 1 0; }

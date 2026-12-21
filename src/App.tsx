@@ -189,6 +189,10 @@ const DEFAULT_PRESET_NOTES = new Set([
   ...MCP_PRESETS.map((p) => p.note),
   "Paste the connector address. Pairing is automatic.",
   "Paste the connector link to connect.",
+  "Paste the link from your phone app.",
+  "Paste the link from your computer app.",
+  "Paste the link from your browser app.",
+  "Paste any connector link, e.g. https://your-app.example.com/connect",
 ]);
 
 function routeHash(route: Route): string {
@@ -3494,11 +3498,13 @@ export default function App() {
                       <span className="settings-row-lead">
                         <span className="settings-row-text">
                           <span className="settings-row-label">{server.name}</span>
-                          {isConnected && server.tools.length > 0 && (
+                          {isConnected && server.tools.length > 0 ? (
                             <span className="settings-row-helper">
                               {server.tools.length} action{server.tools.length === 1 ? "" : "s"} ready
                             </span>
-                          )}
+                          ) : DEFAULT_PRESET_NOTES.has(server.note) ? (
+                            <span className="settings-row-helper">{server.note}</span>
+                          ) : null}
                         </span>
                       </span>
                       <span className="settings-row-trail">
@@ -3512,7 +3518,7 @@ export default function App() {
                         />
                       </span>
                     </button>
-                    <AccordionBody open={isExpanded}>
+                    <AccordionBody open={isExpanded} className="settings-disclosure-body connector-body">
                         {showNote && <p className="settings-card-helper">{server.note}</p>}
                         <div className="settings-input-row">
                           <input
@@ -3533,12 +3539,12 @@ export default function App() {
                             }}
                           />
                         </div>
-                        <div className="settings-card-actions">
+                        <div className="settings-card-actions connector-actions">
                           {!isConnected ? (
                             <>
                               <Button
                                 type="button"
-                                variant={server.url.trim() ? "primary" : "secondary"}
+                                variant="primary"
                                 size="M"
                                 customRadius={btnRadius}
                                 className="btn-auto btn-tap"
@@ -3704,7 +3710,7 @@ export default function App() {
                                   <span className="settings-row-icon"><LinkIcon size={18} aria-hidden="true" /></span>
                                   <span className="settings-row-text">
                                     <span className="settings-row-label">Upsy</span>
-                                    <span className="settings-row-helper">Sign in or paste a key for your apps.</span>
+                                    <span className="settings-row-helper">Sign in or paste a key.</span>
                                   </span>
                                 </span>
                                 <span className="settings-row-trail">

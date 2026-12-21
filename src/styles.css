@@ -16,6 +16,9 @@
   --z-sticky: 30;
   --z-scrim: 40;
   --z-rail: 50;
+  /* Generous page side padding (Shifat 2026-12-21): Space XL phone,
+     Space 3XL desktop — content never hugs the screen edge. */
+  --page-gutter: var(--shade-space-xl);
 }
 html {
   /* Reserve scrollbar space always: settings scroll vs home fixed
@@ -310,7 +313,7 @@ input, textarea, select { font-size: inherit; line-height: inherit; }
   width: 100%;
   max-width: 780px;
   margin: 0 auto;
-  padding: env(safe-area-inset-top) var(--shade-space-l) 0;
+  padding: env(safe-area-inset-top) calc(var(--page-gutter) + env(safe-area-inset-right)) 0 calc(var(--page-gutter) + env(safe-area-inset-left));
   display: flex;
   flex-direction: column;
 }
@@ -1564,7 +1567,7 @@ select {
     height: 100dvh;
     width: 240px;
     flex: none;
-    padding: var(--shade-space-l) var(--shade-space-m);
+    padding: var(--shade-space-l);
     transform: none;
     visibility: visible;
   }
@@ -1572,12 +1575,13 @@ select {
     padding: 0 var(--shade-space-s) var(--shade-space-s) var(--shade-space-l);
   }
 
+  :root { --page-gutter: var(--shade-space-3xl); }
   .app {
     flex: 1;
     width: 100%;
     max-width: none;
     margin: 0;
-    padding: 0 var(--shade-space-2xl);
+    padding: 0 var(--page-gutter);
   }
   .app.is-settings {
     padding-bottom: var(--shade-space-5xl);

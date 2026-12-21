@@ -377,7 +377,7 @@ export function SettingsView({
                     <span className="settings-row-icon"><LinkIcon size={18} aria-hidden="true" /></span>
                     <span className="settings-row-text">
                       <span className="settings-row-label">Upsy</span>
-                      <span className="settings-row-helper">Sign in or paste a key for your apps.</span>
+                      <span className="settings-row-helper">Sign in or paste a key.</span>
                     </span>
                   </span>
                   <span className="settings-row-trail">
