@@ -27,6 +27,14 @@ import { geminiBeamColors, shadeTokens } from "../theme";
  * as a solid wire. Attention is grabbed by refraction alone, never by
  * a line or by color.
  *
+ * No ghost doubles (21:17 correction): a semi-transparent displaced
+ * copy blended over the original UI reads as doubled icons/text. The
+ * refractive crest is therefore fully opaque where it passes (it
+ * replaces the UI under it, like real water), with a short mask
+ * feather, a gentler displacement, and strength controlled only by
+ * the displacement scale envelope — at scale 0 the crest is identical
+ * to the page, so it appears/disappears with nothing to ghost.
+ *
  * Perf on weak phones: exactly one ripple at a time (a new click replaces
  * the running one), one rAF loop for ~2x Shade Time 4x, static turbulence
  * seed (no per-frame noise re-seed; only the displacement scale eases),
@@ -70,7 +78,7 @@ export function spawnPageRipple(originX: number, originY: number): void {
     "position:absolute",
     "inset:0",
     "-webkit-backdrop-filter:blur(2px) saturate(1.08) brightness(1.02)",
-    "backdrop-filter:url(#pr-refract) saturate(1.08) brightness(1.02)",
+    "backdrop-filter:url(#pr-refract) blur(0.6px) saturate(1.08) brightness(1.02)",
   ].join(";");
   wrap.appendChild(refract);
 
@@ -107,7 +115,7 @@ export function spawnPageRipple(originX: number, originY: number): void {
       <filter id="pr-refract" filterUnits="userSpaceOnUse"
         x="-160" y="-160" width="${width + 320}" height="${height + 320}"
         color-interpolation-filters="sRGB">
-        <feTurbulence type="fractalNoise" baseFrequency="0.011 0.015"
+        <feTurbulence type="fractalNoise" baseFrequency="0.008 0.011"
           numOctaves="2" seed="7" result="noise"/>
         <feDisplacementMap id="pr-page-displace" in="SourceGraphic" in2="noise" scale="0"
           xChannelSelector="R" yChannelSelector="G"/>
@@ -164,8 +172,10 @@ export function spawnPageRipple(originX: number, originY: number): void {
     // Organic warp grows with the ring so the young ring stays round-ish
     // and the full-page ring undulates like liquid.
     displacement.setAttribute("scale", String(14 + eased * 34));
-    // Page content under the crest refracts hardest mid-travel.
-    pageDisplacement.setAttribute("scale", String(Math.sin(t * Math.PI) * 56 * fadeIn));
+    // Page content under the crest refracts hardest mid-travel. Scale
+    // stays gentle (peak shift ~7px): stronger displacement tears
+    // glyphs into offset copies that read as ghost doubles.
+    pageDisplacement.setAttribute("scale", String(Math.sin(t * Math.PI) * 14 * fadeIn));
 
     rings.halo.setAttribute("r", String(radius));
     rings.halo.setAttribute("stroke-width", String(54 - eased * 18));
@@ -179,14 +189,20 @@ export function spawnPageRipple(originX: number, originY: number): void {
       channel.setAttribute("opacity", String(0.07 * fade));
     }
 
-    const band = 88;
+    // Opaque crest, short feather: the displaced UI replaces the
+    // original under the ring instead of blending over it (the old
+    // 57px feather + fading opacity ghosted every icon/text it
+    // crossed). Opacity stays 1 — the displacement envelope alone
+    // brings the refraction in and out.
+    const crest = 22;
+    const feather = 10;
     const mask =
       `radial-gradient(circle at ${originX}px ${originY}px, ` +
-      `transparent ${Math.max(0, radius - band)}px, black ${Math.max(0, radius - band * 0.35)}px, ` +
-      `black ${radius + band * 0.35}px, transparent ${radius + band}px)`;
+      `transparent ${Math.max(0, radius - crest - feather)}px, black ${Math.max(0, radius - crest)}px, ` +
+      `black ${radius + crest}px, transparent ${radius + crest + feather}px)`;
     refract.style.maskImage = mask;
     refract.style.webkitMaskImage = mask;
-    refract.style.opacity = String(1 * fade);
+    refract.style.opacity = "1";
 
     if (t < 1) {
       rafId = requestAnimationFrame(frame);
