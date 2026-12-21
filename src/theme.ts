@@ -491,6 +491,9 @@ export const applyShadeTokens = (
   activeResolvedTheme = resolved;
   root.setAttribute("data-shade-theme", resolved);
   root.style.colorScheme = resolved;
+  // Canvas follows the resolved theme too (boot-theme.js set it pre-body;
+  // keep it in sync so explicit light never sits on a black page).
+  root.style.background = getShadePalette(resolved).Base.Surface[1];
   // Browser chrome follows the exact Base Surface 1 token of the active theme.
   // Both media-scoped metas get the resolved surface, so explicit
   // light/dark wins over the OS scheme in browser chrome too.

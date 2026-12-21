@@ -1,6 +1,6 @@
 // Prerenders the boot-loader rotation frames with Three.js WebGL2
-// (scripts/loader-frames-three.html: real extruded translucent PBR
-// glass iridescent logo, horizontal rotation, no shadow, no AI
+// (scripts/loader-frames-three.html: real extruded metallic PBR logo
+// reflecting Gemini glow lights, no backglow, horizontal rotation, no shadow, no AI
 // generation) and embeds the sprite sheet into
 // scripts/generate-loader.mjs so Vercel builds stay browser-free.
 // The app ships only the image — faster than the Three.js runtime

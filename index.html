@@ -40,7 +40,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Starfall Agent" />
     <!-- Boot loader: prerendered rotation frames of the real 3D
-         extruded translucent PBR glass iridescent logo (Three.js
+         extruded metallic PBR logo reflecting Gemini glow lights, no backglow (Three.js
          WebGL2 render, scripts/loader-frames-three.html) as one sprite
          image — faster than shipping the Three.js runtime. Horizontal
          rotation, theme-aware from first paint, no Hello loader. -->
@@ -53,7 +53,6 @@
       body{margin:0;background:inherit}
       #boot{min-height:100dvh;display:flex;align-items:center;justify-content:center}
       .boot-stage{position:relative;width:84px;height:84px;perspective:520px}
-      .boot-glow{position:absolute;inset:-26px;border-radius:50%;background:conic-gradient(from 0deg,#FF958A,#A6D1FF 75deg,#85BDFF 105deg,#5FF0A7 180deg,#FFF272 270deg,#FF958A 360deg);filter:blur(22px);opacity:.5}
       .boot-sprite{position:absolute;left:50%;top:50%;width:168px;height:168px;transform:translate(-50%,-50%);background-image:url(/loader-frames.webp);background-size:600% 600%;background-repeat:no-repeat;animation:boot-frames-x .5s steps(6,jump-none) infinite,boot-frames-y 3s steps(6,jump-none) infinite}
       @keyframes boot-frames-x{from{background-position-x:0%}to{background-position-x:100%}}
       @keyframes boot-frames-y{from{background-position-y:0%}to{background-position-y:100%}}
@@ -62,7 +61,7 @@
     <title>Starfall Agent — talk, and it helps</title>
   </head>
   <body>
-    <div id="root"><div id="boot" role="status" aria-label="Loading Starfall"><div class="boot-stage"><div class="boot-glow"></div><div class="boot-sprite"></div></div></div></div></div>
+    <div id="root"><div id="boot" role="status" aria-label="Loading Starfall"><div class="boot-stage"><div class="boot-sprite"></div></div></div></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
