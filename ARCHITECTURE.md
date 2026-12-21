@@ -9,6 +9,12 @@ each GitHub account connects their own Vercel by one-click deploying
 their own copy, where repo-owner detection makes them the owner.
 The Deploy Button `stores` parameter provisions a private Blob store
 during deploy, so users never create one manually afterward.
+Sign-in on a deployed copy is brokered by the hosted instance
+(`api/_broker.ts`): identity only, signed state, 2-minute
+audience+challenge-bound assertion, public keys at
+`/api/auth/broker-keys`, return origins restricted to
+`https://*.vercel.app`. No GitHub OAuth app homework, no env form,
+no secret copying; custom domains use their own OAuth app.
 Nobody spends another account's Vercel quota.
 New code goes in the module that owns the concern — never grow App.tsx.
 

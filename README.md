@@ -151,7 +151,7 @@ the quiet PWA locally and can **deploy their own free copy** to their
 own Vercel project — one tap, no Vercel token ever given to Starfall,
 no secret paste to us:
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fshifatmasud%2Fstarfall-agent&project-name=starfall-agent&repository-name=starfall-agent&stores=%5B%7B%22type%22%3A%22blob%22%2C%22access%22%3A%22private%22%7D%5D&env=GITHUB_CLIENT_ID,GITHUB_CLIENT_SECRET&envDescription=GitHub%20OAuth%20app%20id%2Fsecret%3A%20create%20one%20at%20github.com%2Fsettings%2Fdevelopers%20with%20callback%20https%3A%2F%2FYOUR-DEPLOYMENT.vercel.app%2Fapi%2Fauth%2Fcallback)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fshifatmasud%2Fstarfall-agent&project-name=starfall-agent&repository-name=starfall-agent&stores=%5B%7B%22type%22%3A%22blob%22%2C%22access%22%3A%22private%22%7D%5D)
 
 The deploy clones this repo into your GitHub and creates the project
 in **your** Vercel account, so quota isolation is physical, not a
@@ -159,14 +159,14 @@ promise: your Sandbox/Blob/cron usage counts against your project,
 never the hosted owner's. Owner is detected automatically from the
 repo owner (`VERCEL_GIT_REPO_OWNER`); override with
 `STARFALL_OWNER_GITHUB_LOGIN` or the stronger
-`STARFALL_OWNER_GITHUB_ID` if you deploy without Git. The private
-Blob store is created and linked automatically by the Deploy
-Button above — no manual Storage-tab step. The remaining one-time
-step on your copy is a GitHub OAuth app
-whose callback is `https://YOUR-DEPLOYMENT.vercel.app/api/auth/callback`
-(id/secret go in the deploy form above; no invented secret needed —
-the server secret derives from your project's own Blob token unless
-you set `AUTH_SECRET` yourself). No Vercel account yet? The hosted PWA still
+`STARFALL_OWNER_GITHUB_ID` if you deploy without Git. Setup is one click: deploy, open your Starfall, sign in. The private
+Blob store is created automatically, sign-in is brokered by the
+hosted instance (identity only, short-lived signed assertion), and
+there is no GitHub OAuth app to create and nothing to copy — no env
+form, no secret paste. Only a custom domain needs your own GitHub
+OAuth app (`GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET`, callback
+`https://YOUR-DOMAIN/api/auth/callback`), because the broker only
+returns to `*.vercel.app` deployments. No Vercel account yet? The hosted PWA still
 works locally on your device with your own Gemini key and your own
 pods/connectors where they allow direct browser access — it just
 never spends the hosted owner's cloud quota.
@@ -359,10 +359,12 @@ npm run build      # production build (includes private-pattern guard)
 ```
 
 Deploy: import the repo to Vercel. HTTPS is required for install,
-mic, push, and service worker. Env: `AUTH_SECRET`, `CRON_SECRET`,
-`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, and GitHub
-OAuth `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`
-(callback `https://starfall-agent.vercel.app/api/auth/callback`; keep the old starfall-voice callback registered too if that alias stays).
+mic, push, and service worker. One-click deploys need no env at all. The hosted instance itself
+sets GitHub OAuth `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`
+(callback `https://starfall-agent.vercel.app/api/auth/callback`) and
+brokers identity for deployed copies; optional env: `AUTH_SECRET`,
+`CRON_SECRET`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`,
+`VAPID_SUBJECT`, `STARFALL_AUTH_BROKER=off` to disable brokering.
 The Deploy Button above provisions and links the private Blob store
 automatically; only a manual import needs its Blob token connected
 separately.
