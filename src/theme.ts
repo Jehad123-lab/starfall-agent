@@ -40,13 +40,13 @@ export const getBorder1px = (color: string) => ({
 
 export type BorderEdge = "top" | "right" | "bottom" | "left";
 
-/** Single-edge variant of exact Shade-DS getBorder1px technique (outer + inset 1px blur, zero CSS border). */
+/** Single-edge variant of exact Shade-DS getBorder1px technique (outer + inset 1px blur, -1px spread for zero corner/side bleed, zero CSS border). */
 export const getBorder1pxEdge = (color: string, edge: BorderEdge) => {
   const shadows: Record<BorderEdge, string> = {
-    top: `0 -1px 1px 0 ${color}, inset 0 1px 1px 0 ${color}`,
-    right: `1px 0 1px 0 ${color}, inset -1px 0 1px 0 ${color}`,
-    bottom: `0 1px 1px 0 ${color}, inset 0 -1px 1px 0 ${color}`,
-    left: `-1px 0 1px 0 ${color}, inset 1px 0 1px 0 ${color}`,
+    top: `0 -2px 1px -1px ${color}, inset 0 2px 1px -1px ${color}`,
+    right: `2px 0 1px -1px ${color}, inset -2px 0 1px -1px ${color}`,
+    bottom: `0 2px 1px -1px ${color}, inset 0 -2px 1px -1px ${color}`,
+    left: `-2px 0 1px -1px ${color}, inset 2px 0 1px -1px ${color}`,
   };
   return {
     border: "none" as const,
@@ -297,10 +297,10 @@ export const getShadeCssVars = (): Record<string, string> => {
     "--shade-border-1px-success": getBorder1px(Success.Content[1]).boxShadow,
     "--shade-border-1px-error": getBorder1px(Error.Content[1]).boxShadow,
 
-    // Single-edge custom border variants — getBorder1pxEdge(color, edge) (outer + inset 1px blur, zero CSS border)
-    "--shade-border-1px-top-surface3": getBorder1pxEdge(Base.Surface[3], "top").boxShadow,
-    "--shade-border-1px-bottom-surface3": getBorder1pxEdge(Base.Surface[3], "bottom").boxShadow,
-    "--shade-border-1px-right-surface3": getBorder1pxEdge(Base.Surface[3], "right").boxShadow,
+    // Single-edge custom border variants — getBorder1pxEdge(color, edge) (Base.Surface.3 at Opacity.Medium, -1px spread, zero corner/side bleed, zero CSS border)
+    "--shade-border-1px-top-surface3": getBorder1pxEdge(hexToRgba(Base.Surface[3], Opacity.Medium), "top").boxShadow,
+    "--shade-border-1px-bottom-surface3": getBorder1pxEdge(hexToRgba(Base.Surface[3], Opacity.Medium), "bottom").boxShadow,
+    "--shade-border-1px-right-surface3": getBorder1pxEdge(hexToRgba(Base.Surface[3], Opacity.Medium), "right").boxShadow,
 
     // Custom focus outline — exact getOutline2px(Focus.Content.1) technique
     "--shade-outline-2px-focus": getOutline2px(Focus.Content[1]).outline,

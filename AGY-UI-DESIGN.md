@@ -24,7 +24,7 @@ Source: `https://github.com/shifatmasud/Shade-DS/blob/main/Theme.tsx` (MIT, Shif
 | `--surface` (`#1b1c1f`) | `Base.Surface.2` (`--shade-base-surface-2`) | `#1E1E1E` |
 | `--bubble` (`#26282c`) | `Base.Surface.2` (`--shade-base-surface-2`) | `#1E1E1E` |
 | `--surface-2` (`#24262b`), `--border` (`#26282c`), `#232529` | `Base.Surface.3` (`--shade-base-surface-3`) | `#333333` |
-| `--hairline`, `--border-strong` (`rgba(255,255,255,.08/.14)`) | `Base.Surface.3` via `getBorder1px` / `getBorder1pxEdge` | `#333333` |
+| `--hairline`, `--border-strong` (`rgba(255,255,255,.08/.14)`) | `Base.Surface.3` via `getBorder1px` (`#333333`); single-edge dividers via `getBorder1pxEdge` @ `Opacity.Medium` | `#333333` / `rgba(51, 51, 51, 0.5)` |
 | `--text` (`#e4e6ea`) | `Base.Content.1` (`--shade-base-content-1`) | `#E0E0E0` |
 | `--text-2` (`#b0b4bc`) | `Base.Content.2` (`--shade-base-content-2`) | `#AAAAAA` |
 | `--text-muted` (`#9499a3`) — small text | `Base.Content.2` (`--shade-base-content-2`) | `#AAAAAA` (WCAG AA safe; `Content.3` `#777777` fails AA small) |
@@ -75,17 +75,18 @@ Plain CSS `border`, `border-top/right/bottom/left`, and `border-color` declarati
    Injected as CSS vars: `--shade-border-1px-surface3`, `--shade-border-1px-content3`, `--shade-border-1px-content2`, `--shade-border-1px-focus`, `--shade-border-1px-success`, `--shade-border-1px-error`.
    Applied to: `.composer`, `.composer:focus-within` (`Content.3`), `.composer:has(textarea:focus-visible)` (`Focus.Content.1`), `.banner`, `.confirm-bar`, `.msg-attach-chip`, `.attach-chip`, `.settings-tab-pill`, `.switch-track` (`Success.Content.1` when on), `.pill`, `input`, `select`, `.account-avatar`, `.account-profile-avatar`, and `Button` `outline`/`destructive` variants.
    - **Bug fix in `Button.tsx`**: `getButtonShadow()` previously returned `'none'` and was passed to Framer Motion's `animate={{ boxShadow: getButtonShadow() }}`, overwriting `getBorder1px`'s `boxShadow` at runtime. Updated `getButtonShadow()` to return the exact `getBorder1px` `boxShadow` for `outline` and `destructive` variants (and `'none'` for `primary`/`secondary`/`tertiary`).
-2. **Single-edge `getBorder1pxEdge(color, edge)`** (single-edge variant of exact `getBorder1px` — outer + inset 1px blur box-shadow pair, zero CSS border):
+2. **Single-edge `getBorder1pxEdge(color, edge)`** (single-edge variant of exact `getBorder1px` — outer + inset `1px` blur with `-1px` spread and `±2px` offset, zero corner/side bleed, zero CSS border):
    ```ts
-   // top:    0 -1px 1px 0 ${color}, inset 0 1px 1px 0 ${color}
-   // right:  1px 0 1px 0 ${color}, inset -1px 0 1px 0 ${color}
-   // bottom: 0 1px 1px 0 ${color}, inset 0 -1px 1px 0 ${color}
-   // left:   -1px 0 1px 0 ${color}, inset 1px 0 1px 0 ${color}
+   // top:    0 -2px 1px -1px ${color}, inset 0 2px 1px -1px ${color}
+   // right:  2px 0 1px -1px ${color}, inset -2px 0 1px -1px ${color}
+   // bottom: 0 2px 1px -1px ${color}, inset 0 -2px 1px -1px ${color}
+   // left:   -2px 0 1px -1px ${color}, inset 2px 0 1px -1px ${color}
    ```
-   Injected as CSS vars (from `Base.Surface.3`):
-   - `--shade-border-1px-right-surface3`: `1px 0 1px 0 #333333, inset -1px 0 1px 0 #333333` (`.rail`)
-   - `--shade-border-1px-top-surface3`: `0 -1px 1px 0 #333333, inset 0 1px 1px 0 #333333` (`.rail-bottom`, `.switch-list`)
-   - `--shade-border-1px-bottom-surface3`: `0 1px 1px 0 #333333, inset 0 -1px 1px 0 #333333` (`.settings-tabs-wrap`, `.section-head`, `.switch-row`, `.activity-item`, `.mcp-server`)
+   Injected as CSS vars using `hexToRgba(Base.Surface[3], Opacity.Medium)` (`rgba(51, 51, 51, 0.5)`), keeping full `getBorder1px` surfaces unchanged while softening dividers so they read as a quiet single edge with no box effect:
+   - `--shade-border-1px-right-surface3`: `2px 0 1px -1px rgba(51, 51, 51, 0.5), inset -2px 0 1px -1px rgba(51, 51, 51, 0.5)` (`.rail`, desktop `.rail`)
+   - `--shade-border-1px-top-surface3`: `0 -2px 1px -1px rgba(51, 51, 51, 0.5), inset 0 2px 1px -1px rgba(51, 51, 51, 0.5)` (`.rail-bottom`, `.switch-list`)
+   - `--shade-border-1px-bottom-surface3`: `0 2px 1px -1px rgba(51, 51, 51, 0.5), inset 0 -2px 1px -1px rgba(51, 51, 51, 0.5)` (`.settings-tabs-wrap`, `.section-head`, `.switch-row`, `.activity-item`, `.mcp-server`)
+   - Why `-1px` spread + `±2px` offset: the previous `±1px` offset with `0` spread let the `1px` blur bleed along perpendicular sides, creating faint side stubs (e.g., making `.rail-bottom` read as a box). Negative `-1px` spread pulls the shadow boundary inward by `1px` to eliminate corner/side bleed while `±2px` offset preserves the net `±1px` edge position so the hairline remains visible at `Opacity.Medium`.
 3. **Exact `getOutline2px(color)`** (from `Theme.tsx`):
    ```ts
    { border: "none", outline: `2px solid ${color}`, outlineOffset: "-2px" }
