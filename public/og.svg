@@ -1,24 +1,37 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" font-family="Inter Display, Inter, system-ui, sans-serif">
   <!-- Starfall link banner: solid plain Shade-DS Surface 1 background,
-       STARFALL in big all-caps behind a clean 3D extruded iridescent
-       logo (Gemini glow colors). Logo in front for depth contrast,
-       nothing else. Rasterized PNG is embedded in scripts/generate-og.mjs. -->
+       STAR / FALL in two lines of big all-caps behind a real 3D extruded
+       logo (true prism geometry, flat-shaded lighting, vibrant solid facet
+       colors with a soft colored glow). Logo in front, nothing else.
+       Rasterized PNG is embedded in scripts/generate-og.mjs. -->
   <rect width="1200" height="630" fill="#121212"/>
-  <text x="600" y="385" text-anchor="middle" font-size="200" font-weight="600" letter-spacing="10" fill="#868b96">STARFALL</text>
-  <polygon points="600.0,157.0 635.2,269.8 653.2,293.8 618.0,181.0" fill="#232c4e"/>
-  <polygon points="635.2,269.8 748.0,305.0 766.0,329.0 653.2,293.8" fill="#1a2140"/>
-  <polygon points="748.0,305.0 635.2,340.2 653.2,364.2 766.0,329.0" fill="#141a33"/>
-  <polygon points="635.2,340.2 600.0,453.0 618.0,477.0 653.2,364.2" fill="#1c2547"/>
-  <polygon points="600.0,453.0 564.8,340.2 582.8,364.2 618.0,477.0" fill="#252f55"/>
-  <polygon points="564.8,340.2 452.0,305.0 470.0,329.0 582.8,364.2" fill="#2c3866"/>
-  <polygon points="452.0,305.0 564.8,269.8 582.8,293.8 470.0,329.0" fill="#333f70"/>
-  <polygon points="564.8,269.8 600.0,157.0 618.0,181.0 582.8,293.8" fill="#2a3560"/>
-  <polygon points="600.0,305.0 600.0,157.0 635.2,269.8" fill="#ff9d8a"/>
-  <polygon points="600.0,305.0 635.2,269.8 748.0,305.0" fill="#7fb2f5"/>
-  <polygon points="600.0,305.0 748.0,305.0 635.2,340.2" fill="#4f9df2"/>
-  <polygon points="600.0,305.0 635.2,340.2 600.0,453.0" fill="#3fd9a4"/>
-  <polygon points="600.0,305.0 600.0,453.0 564.8,340.2" fill="#35e0a1"/>
-  <polygon points="600.0,305.0 564.8,340.2 452.0,305.0" fill="#a8d94e"/>
-  <polygon points="600.0,305.0 452.0,305.0 564.8,269.8" fill="#ffd65a"/>
-  <polygon points="600.0,305.0 564.8,269.8 600.0,157.0" fill="#ffb27d"/>
+  <text x="600" y="301" text-anchor="middle" font-size="320" font-weight="600" letter-spacing="14" fill="#868b96">STAR</text>
+  <text x="600" y="569" text-anchor="middle" font-size="320" font-weight="600" letter-spacing="14" fill="#868b96">FALL</text>
+  <defs><filter id="glow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="42"/></filter></defs>
+  <g filter="url(#glow)" opacity="0.62" transform="translate(600 315) scale(1.45) translate(-600 -315)">
+  <polygon points="566.2,351.2 461.7,321.2 437.7,311.7 546.3,342.8" fill="#1e253d"/>
+  <polygon points="600.0,171.2 634.0,278.6 617.0,266.8 581.9,154.9" fill="#1e253d"/>
+  <polygon points="574.8,301.3 437.7,311.7 546.7,270.6" fill="#ffe126"/>
+  <polygon points="634.2,348.6 600.0,463.6 581.2,460.3 617.2,340.0" fill="#1e253d"/>
+  <polygon points="574.8,301.3 546.3,342.8 437.7,311.7" fill="#9ad536"/>
+  <polygon points="574.8,301.3 546.7,270.6 581.9,154.9" fill="#ffa94a"/>
+  <polygon points="746.5,308.4 634.2,348.6 617.2,340.0 734.3,297.7" fill="#1e253d"/>
+  <polygon points="574.8,301.3 581.9,154.9 617.0,266.8" fill="#fc684f"/>
+  <polygon points="574.8,301.3 581.2,460.3 546.3,342.8" fill="#0fdb95"/>
+  <polygon points="574.8,301.3 617.2,340.0 581.2,460.3" fill="#17d69e"/>
+  <polygon points="574.8,301.3 617.0,266.8 734.3,297.7" fill="#61bdff"/>
+  <polygon points="574.8,301.3 734.3,297.7 617.2,340.0" fill="#287ce2"/>
+  </g>
+  <polygon points="566.2,351.2 461.7,321.2 437.7,311.7 546.3,342.8" fill="#1e253d"/>
+  <polygon points="600.0,171.2 634.0,278.6 617.0,266.8 581.9,154.9" fill="#1e253d"/>
+  <polygon points="574.8,301.3 437.7,311.7 546.7,270.6" fill="#ffe126"/>
+  <polygon points="634.2,348.6 600.0,463.6 581.2,460.3 617.2,340.0" fill="#1e253d"/>
+  <polygon points="574.8,301.3 546.3,342.8 437.7,311.7" fill="#9ad536"/>
+  <polygon points="574.8,301.3 546.7,270.6 581.9,154.9" fill="#ffa94a"/>
+  <polygon points="746.5,308.4 634.2,348.6 617.2,340.0 734.3,297.7" fill="#1e253d"/>
+  <polygon points="574.8,301.3 581.9,154.9 617.0,266.8" fill="#fc684f"/>
+  <polygon points="574.8,301.3 581.2,460.3 546.3,342.8" fill="#0fdb95"/>
+  <polygon points="574.8,301.3 617.2,340.0 581.2,460.3" fill="#17d69e"/>
+  <polygon points="574.8,301.3 617.0,266.8 734.3,297.7" fill="#61bdff"/>
+  <polygon points="574.8,301.3 734.3,297.7 617.2,340.0" fill="#287ce2"/>
 </svg>
