@@ -7,7 +7,8 @@ import { Button } from "./core/Button";
 /**
  * Stacked temporary popups, bottom center (Shifat 2026-12-21 18:55).
  * Homepage status (Listening/Connecting/Working) is the same stack
- * (19:03): one sticky popup pinned nearest the composer while the
+ * (19:03, corrected 19:13): one sticky popup on the Hello homepage
+ * only, never chat/Settings, pinned nearest the composer while the
  * state lasts. Never eye-catchy: muted Surface 3, Content 2, no icon, no
  * status color, no shadow, no sound. Motion is appear/departure only
  * (easeOutBack in, easeInBack out, Theme.tsx Time tokens) — no fade,

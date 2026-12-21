@@ -7,6 +7,7 @@ import {
   classifyStatusToast,
   enqueueToast,
   homeStatusText,
+  isHomepageStatusSurface,
   makeToast,
   toastDurationMs,
 } from "../src/toasts.ts";
@@ -37,12 +38,22 @@ for (const text of [
 
 // Derived homepage status: one plain word, Connecting wins over
 // Listening, Working wins while an action runs, idle is no popup.
-assert.equal(homeStatusText({ listening: false, connecting: false, busy: false }), "");
-assert.equal(homeStatusText({ listening: true, connecting: false, busy: false }), "Listening");
-assert.equal(homeStatusText({ listening: false, connecting: true, busy: false }), "Connecting");
-assert.equal(homeStatusText({ listening: true, connecting: true, busy: false }), "Connecting");
-assert.equal(homeStatusText({ listening: true, connecting: false, busy: true }), "Working");
-assert.equal(homeStatusText({ listening: false, connecting: false, busy: true }), "Working");
+// Shifat 19:13: this is the Hello homepage only — never the chat
+// thread or Settings, where the conversation/settings already speak.
+assert.equal(homeStatusText({ onHomepage: true, listening: false, connecting: false, busy: false }), "");
+assert.equal(homeStatusText({ onHomepage: true, listening: true, connecting: false, busy: false }), "Listening");
+assert.equal(homeStatusText({ onHomepage: true, listening: false, connecting: true, busy: false }), "Connecting");
+assert.equal(homeStatusText({ onHomepage: true, listening: true, connecting: true, busy: false }), "Connecting");
+assert.equal(homeStatusText({ onHomepage: true, listening: true, connecting: false, busy: true }), "Working");
+assert.equal(homeStatusText({ onHomepage: true, listening: false, connecting: false, busy: true }), "Working");
+assert.equal(homeStatusText({ onHomepage: false, listening: true, connecting: false, busy: false }), "");
+assert.equal(homeStatusText({ onHomepage: false, listening: false, connecting: true, busy: true }), "");
+// The surface itself: Hello greeting (main, no thread) only.
+assert.equal(isHomepageStatusSurface({ page: "main", messageCount: 0, userText: "", agentText: "" }), true);
+assert.equal(isHomepageStatusSurface({ page: "main", messageCount: 1, userText: "", agentText: "" }), false);
+assert.equal(isHomepageStatusSurface({ page: "main", messageCount: 0, userText: "hi", agentText: "" }), false);
+assert.equal(isHomepageStatusSurface({ page: "main", messageCount: 0, userText: "", agentText: "hello" }), false);
+assert.equal(isHomepageStatusSurface({ page: "settings", messageCount: 0, userText: "", agentText: "" }), false);
 
 assert.equal(classifyStatusToast("Could not copy. Select the text to copy it.").tone, "error");
 assert.equal(classifyStatusToast("Key saved. Tap the mic to start talking.").key, "ai-key");
@@ -125,4 +136,4 @@ assert.ok(toastDurationMs("Connectors connected.", "success") <= 5200);
 assert.ok(toastDurationMs("Could not start voice chat. Check your AI key and connection, then try again.", "error") > toastDurationMs("Stopped.", "neutral"));
 assert.ok(toastDurationMs("x".repeat(400), "error") <= 9000);
 
-console.log("toast mock tests passed (47)");
+console.log("toast mock tests passed (54)");

@@ -101,7 +101,7 @@ import { HomeGreeting, deriveFirstName } from "./components/HomeGreeting";
 import { ToastStack } from "./components/ToastStack";
 import {
   HOME_STATUS_KEY, classifyActivityToast, classifyStatusToast, enqueueToast,
-  homeStatusText, makeToast, toastKey, toastTone,
+  homeStatusText, isHomepageStatusSurface, makeToast, toastKey, toastTone,
   type ToastItem, type ToastNotice,
 } from "./toasts";
 import { connectivityNotice } from "./edge";
@@ -361,6 +361,12 @@ export default function App() {
   typedRef.current = typed;
   const messagesRef = useRef<ChatMsg[]>([]);
   messagesRef.current = messages;
+  // Hello homepage (greeting, no thread) is the only surface with the
+  // sticky status popup — never chat or Settings (Shifat 19:13).
+  const onHomepageRef = useRef(true);
+  onHomepageRef.current = isHomepageStatusSurface({
+    page: route.page, messageCount: messages.length, userText, agentText,
+  });
   const objectUrlsRef = useRef(new Set<string>());
   const [composerOverflow, setComposerOverflow] = useState(false);
   const [copiedMsgId, setCopiedMsgId] = useState<number | null>(null);
@@ -410,9 +416,11 @@ export default function App() {
   /* Stacked temporary popups, bottom center (Shifat 2026-12-21 18:55).
      One calm stack for status + activity outcomes: deduplicated by
      semantic key, capped at three, auto-dismissed, no sound/color/icon.
-     Homepage status is the same stack (19:03): ongoing Listening /
-     Connecting / Working is one sticky popup pinned nearest the
-     composer, leaving when the state ends. Activity history below
+     Homepage status is the same stack (19:03, corrected 19:13):
+     ongoing Listening / Connecting / Working is one sticky popup on
+     the Hello homepage only — never chat or Settings — pinned
+     nearest the composer, leaving when the state ends or a thread
+     begins. Activity history below
      stays complete even when a popup is quiet. */
   const dismissToast = useCallback((id: number) => {
     const timer = toastTimersRef.current.get(id);
@@ -477,11 +485,15 @@ export default function App() {
   }, [scheduleToast]);
 
   /* Homepage status in the same bottom-center stack: derived live
-     state drives one sticky popup. Richer status words ("Listening —
-     96 actions ready.", "Allow the microphone…") arrive through
-     setStatus and replace the plain word in place; idle removes it. */
+     state drives one sticky popup on the Hello homepage only (never
+     chat/Settings). Richer status words ("Listening — 96 actions
+     ready.", "Allow the microphone…") arrive through setStatus and
+     replace the plain word in place; idle or a new thread removes it. */
   useEffect(() => {
     const text = homeStatusText({
+      onHomepage: isHomepageStatusSurface({
+        page: route.page, messageCount: messages.length, userText, agentText,
+      }),
       listening: liveState === "live" || demoListening,
       connecting: liveState === "connecting",
       busy,
@@ -491,7 +503,7 @@ export default function App() {
     } else {
       dismissToastByKey(HOME_STATUS_KEY);
     }
-  }, [liveState, demoListening, busy, pushToast, dismissToastByKey]);
+  }, [route.page, messages.length, userText, agentText, liveState, demoListening, busy, pushToast, dismissToastByKey]);
 
   /* Connectivity edge case: offline/online transitions speak once,
      calmly, in the same bottom-center stack — never a silent hang
@@ -524,11 +536,13 @@ export default function App() {
     if (popup) pushToast(popup);
   }, [addFeed, pushToast]);
 
-  /** Home status pops up in the same stack; ongoing state is sticky. */
+  /** Home status pops up in the same stack; ongoing state is sticky
+      on the Hello homepage only — richer Listening/Connecting words
+      never re-add it in chat or Settings. Outcomes pop up anywhere. */
   const setStatus = useCallback((text: string) => {
     setStatusState(text);
     const popup = classifyStatusToast(text);
-    if (popup) {
+    if (popup && (!popup.sticky || onHomepageRef.current)) {
       pushToast(popup);
       if (popup.tone === "error") addFeed(text, "status");
     }
@@ -814,18 +828,24 @@ export default function App() {
     });
   }, [revokeUrl]);
 
-  /** Demo-mode voice only (no key). With a key, Gemini Live speaks. */
+  /** Demo-mode voice only (no key). With a key, Gemini Live speaks.
+      Ongoing status ("Listening…") is the homepage popup, never a
+      chat message — starting voice on the Hello homepage must not
+      turn it into the chat page (Shifat 19:13). Real answers chat. */
   const speakDemo = useCallback((text: string) => {
-    setStatusState(text);
     setAgentText("");
-    if (!text.startsWith("Listening —")) pushMessage("assistant", text);
+    if (classifyStatusToast(text)?.sticky) setStatus(text);
+    else {
+      setStatusState(text);
+      pushMessage("assistant", text);
+    }
     try {
       window.speechSynthesis?.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.rate = 1.02;
       window.speechSynthesis?.speak(utterance);
     } catch { /* text status still shows */ }
-  }, [pushMessage]);
+  }, [pushMessage, setStatus]);
   const speakDemoRef = useRef(speakDemo);
   speakDemoRef.current = speakDemo;
 
@@ -2535,9 +2555,9 @@ export default function App() {
   const connectedCount = servers.filter((s) => s.status === "connected" && !s.paused).length;
   const hasThread = messages.length > 0 || Boolean(userText.trim()) || Boolean(agentText.trim());
   const activeWorking = listening || liveState === "connecting" || busy;
-  // All status — outcomes and ongoing homepage Listening/Connecting/
-  // Working — is the stacked bottom-center popup stack (ToastStack);
-  // there is deliberately no top or inline status label anymore.
+  // All status — outcomes anywhere, ongoing Listening/Connecting/
+  // Working on the Hello homepage only — is the stacked bottom-center
+  // popup stack (ToastStack); no top or inline status label anymore.
 
   const copyAssistantMessage = async (id: number, text: string) => {
     let ok = false;

@@ -2,9 +2,11 @@
  * Calm temporary notifications (Shifat 2026-12-21 18:55 Dhaka):
  * status + activity outcomes stack as small popups at bottom center,
  * then leave by themselves. Homepage status is the same stack
- * (19:03): ongoing Listening/Connecting/Working is one sticky popup
- * pinned nearest the composer, updating in place and leaving when
- * the state ends — never a top-of-page label. Never eye-catchy: no
+ * (19:03, corrected 19:13): ongoing Listening/Connecting/Working is
+ * one sticky popup on the Hello homepage only — never the chat
+ * thread or Settings — pinned nearest the composer, updating in
+ * place and leaving when the state ends or a thread begins. Never
+ * a top-of-page label. Never eye-catchy: no
  * color/icon/sound is attached to a tone here — tone only sets dwell
  * time and live-region urgency in the component. Activity history
  * stays complete in the feed; this module only decides what pops up.
@@ -72,15 +74,35 @@ export function enqueueToast(stack: ToastItem[], next: ToastItem): ToastItem[] {
 }
 
 /**
+ * The one surface that carries ongoing status: the Hello homepage
+ * (main page, greeting showing, no thread yet). The chat thread and
+ * Settings never get the sticky status popup (Shifat 19:13).
+ */
+export function isHomepageStatusSurface(state: {
+  page: string;
+  messageCount: number;
+  userText: string;
+  agentText: string;
+}): boolean {
+  return state.page === "main"
+    && state.messageCount === 0
+    && !state.userText.trim()
+    && !state.agentText.trim();
+}
+
+/**
  * Derived homepage status word from live state. Connecting wins over
  * Listening (not hearing yet), Working wins while an action runs,
  * idle is "" — no popup, because Ready is the absence of status.
+ * Off the homepage it is always "" — chat/Settings stay clean.
  */
 export function homeStatusText(state: {
+  onHomepage: boolean;
   listening: boolean;
   connecting: boolean;
   busy: boolean;
 }): string {
+  if (!state.onHomepage) return "";
   if (state.connecting) return "Connecting";
   if (state.busy) return "Working";
   if (state.listening) return "Listening";

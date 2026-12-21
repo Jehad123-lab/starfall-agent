@@ -48,7 +48,9 @@ shows the calm Reload screen; storage failures degrade, never throw.
 Motion rules: page = blur fade only; accordion = height only, opaque;
 click/drag = gentle spring; appear/depart = easeOutBack/easeInBack.
 Notifications: stacked temporary popups bottom center, never eye-catchy
-(no color/icon/sound/shadow); ongoing homepage Listening/Connecting/
-Working is one sticky popup in the same stack, pinned nearest the
-composer and leaving when the state ends — no top status label.
+(no color/icon/sound/shadow); ongoing Listening/Connecting/Working is
+one sticky popup in the same stack on the Hello homepage only (never
+chat/Settings), pinned nearest the composer and leaving when the
+state ends or a thread begins — no top status label. Demo-voice
+status is that popup, never a chat message.
 Confirm bars, form validation, and the sync code stay contextual.
