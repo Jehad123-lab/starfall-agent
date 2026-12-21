@@ -573,9 +573,9 @@ export async function syncCloudMemory(
     remote = (parsed.records ?? []).filter(isRecord);
     remoteSchedules = (parsed.schedules ?? []).filter(isSchedule);
   } else if (getRes.status === 401) {
-    throw new Error("That sync code does not match this cloud memory. Check the code and try again.");
+    throw new Error("That code does not match your saved cloud copy. Check the code and try again.");
   } else if (getRes.status !== 404) {
-    throw new Error(`Cloud memory answered HTTP ${getRes.status}. Your local memory is safe.`);
+    throw new Error(`Could not reach cloud memory (${getRes.status}). Everything on this device is safe.`);
   }
   const merged = mergeRecords(state.records, remote);
   const mergedSchedules = mergeSchedules(state.schedules, remoteSchedules);
@@ -592,7 +592,7 @@ export async function syncCloudMemory(
     headers: { ...headers, "Content-Type": "application/json" },
     body: JSON.stringify({ iv: b64(iv), ciphertext: b64(new Uint8Array(cipher)) }),
   });
-  if (!putRes.ok) throw new Error(`Cloud save answered HTTP ${putRes.status}. Your local memory is safe.`);
+  if (!putRes.ok) throw new Error(`Could not save to cloud memory (${putRes.status}). Everything on this device is safe.`);
   const next: MemoryState = {
     records: merged,
     schedules: mergedSchedules,
@@ -606,7 +606,7 @@ export async function syncCloudMemory(
     state: next,
     pulled: remote.filter((r) => !r.deleted).length,
     pushed: true,
-    message: "Memory synced with your Vercel cloud, encrypted.",
+    message: "Memory synced safely.",
   };
 }
 
@@ -617,7 +617,7 @@ export async function deleteCloudMemory(secret: string, opts: { github?: boolean
   const res = await fetch(endpoint, {
     method: "DELETE", headers: { "x-starfall-auth": auth }, credentials: "same-origin",
   });
-  if (!res.ok && res.status !== 404) throw new Error(`Cloud delete answered HTTP ${res.status}.`);
+  if (!res.ok && res.status !== 404) throw new Error(`Could not delete cloud copy (${res.status}).`);
 }
 
 export function mergeSchedules(local: ScheduleRecord[], remote: ScheduleRecord[]): ScheduleRecord[] {
@@ -664,8 +664,8 @@ export interface AccountSyncResult {
 export async function syncAccountMemory(): Promise<AccountSyncResult> {
   const state = await loadMemory();
   const getRes = await fetch("/api/account", { credentials: "same-origin" });
-  if (getRes.status === 401) throw new Error("Sign in with GitHub to sync account memory.");
-  if (!getRes.ok) throw new Error(`Account memory answered HTTP ${getRes.status}. Local memory is safe.`);
+  if (getRes.status === 401) throw new Error("Sign in to sync your memory.");
+  if (!getRes.ok) throw new Error(`Could not load your synced memory (${getRes.status}). Everything on this device is safe.`);
   const data = (await getRes.json()) as {
     settings: { memoryEnabled: boolean; scheduling24Enabled: boolean; schedulesPaused: boolean; timezone: string };
     records: unknown[]; schedules: unknown[]; messages: PendingMessage[];
@@ -705,19 +705,19 @@ export async function syncAccountMemory(): Promise<AccountSyncResult> {
       records: merged, schedules: mergedSchedules, messages: mergedMessages,
     }),
   });
-  if (!putRes.ok) throw new Error(`Account save answered HTTP ${putRes.status}. Local memory is safe.`);
+  if (!putRes.ok) throw new Error(`Could not save your synced memory (${putRes.status}). Everything on this device is safe.`);
   const next: MemoryState = {
     records: merged, schedules: mergedSchedules, messages: mergedMessages, settings,
   };
   await persist(next);
   return {
     state: next, pulled: remote.filter((r) => !r.deleted).length,
-    message: "Account memory synced. Memory + 24/7 scheduling on by default.",
+    message: "Memory synced.",
   };
 }
 
 /** Delete all cloud account data (memory vault + automation profile). */
 export async function deleteAccountData(): Promise<void> {
   const res = await fetch("/api/account", { method: "DELETE", credentials: "same-origin" });
-  if (!res.ok) throw new Error(`Account delete answered HTTP ${res.status}.`);
+  if (!res.ok) throw new Error(`Could not delete account data (${res.status}).`);
 }

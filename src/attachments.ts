@@ -247,23 +247,23 @@ export async function buildContextPayload(
             size: item.size,
             kind: item.kind,
             previewUrl: item.previewUrl,
-            note: "Couldn't send to Live",
+            note: "Could not send",
           });
         }
       } else {
-        blocks.push(`[Attached image: ${item.name} (${sizeLabel}) — Live was not open to see it.]`);
+        blocks.push(`[Attached image: ${item.name} (${sizeLabel}) — voice chat was not open to see it.]`);
         threadMeta.push({
           name: item.name,
           size: item.size,
           kind: item.kind,
           previewUrl: item.previewUrl,
-          note: "Live wasn't open — not seen",
+          note: "Voice chat wasn't open — not sent",
         });
       }
     } else {
       const label = item.kind === "audio" ? "audio" : "document";
       blocks.push(
-        `--- Attached file: ${item.name} (${label}, ${sizeLabel}) ---\n[Contents were not read on device. Only text files are read locally; images are sent to Gemini Live when open.]\n--- End of ${item.name} ---`,
+        `--- Attached file: ${item.name} (${label}, ${sizeLabel}) ---\n[File contents were not read on this device. Text files are read here; images are sent when voice chat is open.]\n--- End of ${item.name} ---`,
       );
       threadMeta.push({
         name: item.name,
