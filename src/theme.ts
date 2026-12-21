@@ -178,14 +178,16 @@ const shadeSharedTokens = {
 } as const;
 
 /**
- * Diffused border color (Shifat 2026-12-21: calm UI, borders/dividers/lines
- * must be diffused). Exact Shade-DS Opacity.Medium on the Content token —
- * same 1px custom border, half strength, so lines whisper instead of cut.
- * Focus borders stay full strength (a11y indicator must be unmistakable).
+ * Diffused border color (Shifat 2026-12-21: calm UI, containers/borders/
+ * outlines/dividers/lines need very subtle opacity). Exact Shade-DS
+ * Opacity.Subtle on the Content token — same 1px custom border, blends
+ * into the page color,
+ * so containers are carried by surface/spacing and lines barely whisper.
+ * Focus borders/outlines stay full strength (a11y must be unmistakable).
  */
 export const diffusedBorderColor = (
   hex: string,
-  opacity: number = shadeSharedTokens.Opacity.Medium,
+  opacity: number = shadeSharedTokens.Opacity.Subtle,
 ): string => hexToRgba(hex, opacity);
 
 /** Default dark export (preserves backward compatibility across Starfall). */
@@ -301,12 +303,13 @@ export const getShadeCssVars = (resolved: ShadeResolvedTheme = "dark"): Record<s
     "--shade-base-content-muted": hexToRgba(Base.Content[2], Opacity.High),
 
     // Custom 1px borders via Shade-DS getBorder1px / getBorder1pxEdge.
-    // Calm/diffused (2026-12-21): every neutral/status border at exact
-    // Opacity.Medium; stronger Content 2 (composer focus, avatar ring) at
-    // Opacity.High so it stays identifiable; focus border full (a11y).
-    // Surfaces + labels carry identification, borders only whisper.
+    // Very subtle (2026-12-21): every container/neutral/status border and
+    // outline at exact Opacity.Subtle (blends into page color); stronger
+    // Content 2 (composer focus, avatar ring) at Opacity.Light; focus
+    // border/outline full strength (a11y). Surfaces + labels carry
+    // identification, borders only whisper.
     "--shade-border-1px-content3": getBorder1px(diffusedBorderColor(Base.Content[3])).boxShadow,
-    "--shade-border-1px-content2": getBorder1px(diffusedBorderColor(Base.Content[2], Opacity.High)).boxShadow,
+    "--shade-border-1px-content2": getBorder1px(diffusedBorderColor(Base.Content[2], Opacity.Light)).boxShadow,
     "--shade-border-1px-accent": getBorder1px(diffusedBorderColor(Base.Content[3])).boxShadow,
     "--shade-border-1px-focus": getBorder1px(Focus.Content[1]).boxShadow,
     "--shade-border-1px-success": getBorder1px(diffusedBorderColor(Success.Content[1])).boxShadow,
@@ -314,7 +317,7 @@ export const getShadeCssVars = (resolved: ShadeResolvedTheme = "dark"): Record<s
     "--shade-border-1px-error": getBorder1px(diffusedBorderColor(Error.Content[1])).boxShadow,
 
     // Single-edge 1px dividers/lines reuse the exact diffused button border
-    // (Base Content 3 at Opacity.Medium) in both themes — one quiet weight.
+    // (Base Content 3 at Opacity.Subtle) in both themes — blends into page.
     "--shade-border-1px-top-content3": getBorder1pxEdge(diffusedBorderColor(Base.Content[3]), "top").boxShadow,
     "--shade-border-1px-bottom-content3": getBorder1pxEdge(diffusedBorderColor(Base.Content[3]), "bottom").boxShadow,
     "--shade-border-1px-right-content3": getBorder1pxEdge(diffusedBorderColor(Base.Content[3]), "right").boxShadow,
