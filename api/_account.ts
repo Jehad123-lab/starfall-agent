@@ -110,6 +110,9 @@ export async function writeAccount(sub: string, data: AccountData): Promise<Acco
 export async function deleteAccount(sub: string): Promise<void> {
   const vault = await accountVault(sub);
   await del(`accounts/${vault}.json`).catch(() => undefined);
+  // Starfall Computer workspace + browser session state go too.
+  const computerVault = (await sha256Hex(`starfall-computer:github:${sub}`)).slice(0, 40);
+  await del(`computer/${computerVault}.json`).catch(() => undefined);
   const auto = await automationVault(sub);
   await del(`automation/${auto.vault}.json`).catch(() => undefined);
 }

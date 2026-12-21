@@ -54,11 +54,13 @@ import {
   SERVER_KEY, serverKeyStatus, saveServerKey, removeServerKey, fetchLiveToken,
 } from "./gemini";
 import {
-  LiveSession, buildProposeDeclaration, LIVE_VOICES,
+  LiveSession, buildLiveDeclarations, LIVE_VOICES,
   type ThinkingLevel, type LiveToolCall,
 } from "./live";
 import { DEFAULT_VOICE, resolveVoiceDefault } from "./live-config";
 import { Dispatcher, type DispatchIntent } from "./dispatcher";
+import { plainToolError } from "./tool-args";
+import { buildCloudToolIndex } from "./tool-index";
 import {
   loadMemory, addMemory, updateMemory, deleteMemory, forgetEverything,
   saveMemorySettings, saveSchedules, visibleRecords, recallMemories, memorySummary,
@@ -259,6 +261,10 @@ export default function App() {
   const [upsyConnected, setUpsyConnected] = useState(false);
   const [expandedServerId, setExpandedServerId] = useState<string | null>(null);
   const [moreConnectorsOpen, setMoreConnectorsOpen] = useState(false);
+  // Starfall Computer quiet status (built-in hand, not a connector).
+  const [computerStatus, setComputerStatus] = useState<{
+    files: number; snapshots: unknown[]; browserLastUrl: string;
+  } | null>(null);
   useEffect(() => {
     const params = new URLSearchParams(window.location.hash.split("?")[1] ?? "");
     const result = params.get("upsy");
@@ -325,6 +331,17 @@ export default function App() {
   const [preferredName, setPreferredName] = useState(() => {
     try { return localStorage.getItem(STORAGE_KEYS.preferredName) ?? ""; } catch { return ""; }
   });
+  useEffect(() => {
+    if (route.page !== "settings" || route.section !== "connectors" || !github?.user) return;
+    let live = true;
+    void fetch("/api/computer", { credentials: "same-origin" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { status?: { files: number; snapshots: unknown[]; browserLastUrl: string } } | null) => {
+        if (live && d?.status) setComputerStatus(d.status);
+      })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [route, github?.user]);
   // Cached greeting first name, read synchronously on first render so a
   // reload paints "Hello, {name}!" instantly instead of flashing "Hello!"
   // and shifting width when /api/auth/me resolves. Refreshed in background.
@@ -1189,9 +1206,10 @@ export default function App() {
         }))), []);
 
   /**
-   * Executor core — called ONLY by the Decision 2 dispatcher lane after
-   * it decides. Scope/allowlist re-check + destructive spoken-yes gate
-   * still apply here as defense in depth. Live never calls this.
+   * Executor core. Live 1 calls tools (native typed calls for the core
+   * set, propose_action for the long tail); Decision 2 only advises on
+   * routing/risk. Scope/allowlist re-check + destructive spoken-yes
+   * gate apply here as defense in depth before any MCP execution.
    */
   const gateAndRun = useCallback(async (
     serverId: string, toolName: string, args: Record<string, unknown>, why: string,
@@ -1230,9 +1248,10 @@ export default function App() {
       log(`${server.name} · ${toolName.replaceAll("_", " ")}: ${result.slice(0, 300)}`, "mcp");
       return { result: result.slice(0, 2000) };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "action failed";
-      log(`${server.name} · ${toolName.replaceAll("_", " ")} failed: ${msg}`, "mcp");
-      return { error: `That did not work: ${msg}. Nothing else was touched.` };
+      // Never leak raw connector wording to speech, popups or activity.
+      const plain = plainToolError(err);
+      log(`${server.name} · ${toolName.replaceAll("_", " ")} failed (${plain.kind})`, "mcp");
+      return { error: plain.message, errorKind: plain.kind };
     }
   }, [log]);
   executeToolRef.current = gateAndRun;
@@ -1246,7 +1265,7 @@ export default function App() {
       : null);
     if (e.speak && liveRef.current?.isOpen) {
       liveRef.current.sendText(
-        `(Progress update from Decision 2 dispatcher: ${e.speak} Say it briefly and warmly, then keep listening. Do not claim more than this.)`);
+        `(Progress update from the tool executor: ${e.speak} Say it briefly and warmly, then keep listening. Do not claim more than this.)`);
     } else if (e.speak && terminal) {
       setStatusState(e.speak);
     }
@@ -1279,29 +1298,40 @@ export default function App() {
   }, [ensureKeyLoaded, onDispatchEvent, toolCandidates]);
 
   /**
-   * Live function call = propose_action ONLY. Returns instantly so the
-   * voice loop keeps listening; Decision 2 + MCP run in parallel and
-   * progress events come back as spoken updates.
+   * Live 1 calls tools. Native core declarations carry typed arguments
+   * and execute through the validating executor (Decision 2 advice is
+   * async and never blocks obvious safe calls). propose_action is the
+   * long-tail/internal lane: the local index retrieves candidates,
+   * Decision 2 advises only when ambiguity/risk warrants it, and the
+   * planner validates arguments before execution.
    */
   const handleLiveToolCall = useCallback(async (call: LiveToolCall): Promise<Record<string, unknown>> => {
+    const heard = userTextRef.current.trim();
     if (call.name !== "propose_action") {
-      return { error: "Live only proposes intent; Decision 2 executes. Nothing ran." };
+      if (/^(stop|cancel|never mind)\b/i.test(heard)) getDispatcher().cancelAll();
+      return getDispatcher().runLiveToolCall(
+        call.name, call.args ?? {}, heard || call.name.replaceAll("_", " "));
     }
     const args = call.args as Record<string, string>;
     const text = String(args.intent ?? "").trim();
-    if (!text) return { error: "Empty intent." };
+    if (!text) return { error: "I did not catch that. Could you say it again?" };
     if (/^(stop|cancel|never mind)\b/i.test(text)) getDispatcher().cancelAll();
     let toolArgs: Record<string, unknown> = {};
+    let argsParseFailed = false;
     if (args.args_json) {
-      try { toolArgs = JSON.parse(args.args_json) as Record<string, unknown>; } catch { toolArgs = {}; }
+      try { toolArgs = JSON.parse(args.args_json) as Record<string, unknown>; }
+      catch { argsParseFailed = true; }
     }
+    // Invalid args_json never becomes an empty-args tool call: the
+    // planner rebuilds typed arguments from the intent or clarifies.
     getDispatcher().dispatch({
       text, suggestedTool: args.suggested_tool, args: toolArgs,
       kind: args.kind, source: "live", heardAt: Date.now(),
     });
     return {
       status: "dispatched",
-      instruction: "Say a short warm ack like Got it, keep listening. Decision 2 is deciding and executing in parallel; progress updates will tell you the outcome. Do not claim done yet.",
+      ...(argsParseFailed ? { note: "Arguments will be rebuilt from the request before anything runs." } : {}),
+      instruction: "Say a short warm ack like Got it, keep listening. The executor is validating and running it; progress updates will tell you the outcome. Do not claim done yet.",
     };
   }, [getDispatcher]);
 
@@ -1711,9 +1741,9 @@ export default function App() {
     setUserText(""); setAgentText("");
     userTextRef.current = ""; agentTextRef.current = "";
     const memState = memoryRef.current;
-    // Live gets ONE function: propose_action. Decision 2 dispatcher
-    // decides + executes MCP/memory/schedule in parallel.
-    const declarations = buildProposeDeclaration();
+    // Live calls tools directly: propose_action for the long tail plus
+    // a compact core set with typed schemas (never all MCP schemas).
+    const declarations = buildLiveDeclarations(toolCandidates());
     const handCount = toolCandidates().length;
     const summary = memState?.settings.enabled
       ? memorySummary(memState.records) : "";
@@ -2467,7 +2497,7 @@ export default function App() {
               completeSyncJob(kind); continue;
             }
             if (githubRef.current?.user) {
-              const result = await syncAccountMemory(buildSyncedConnectors(), currentThreadAll());
+              const result = await syncAccountMemory(buildSyncedConnectors(), currentThreadAll(), buildCloudToolIndex(toolCandidates()));
               applyMemory(result.state);
               applySyncedConnectors(result.connectors);
               const mergedThread = mergeThreadMessages(currentThreadAll(), result.thread);
@@ -3401,6 +3431,97 @@ export default function App() {
           return { error: "Cloud sandbox could not run that. Check connection and try again." };
         }
       }
+      case "computer_list_files":
+      case "computer_read_file":
+      case "computer_write_file":
+      case "computer_run":
+      case "computer_snapshot":
+      case "computer_export":
+      case "computer_delete":
+      case "computer_restore":
+      case "computer_reset":
+      case "browser_open":
+      case "browser_read":
+      case "browser_screenshot":
+      case "browser_click":
+      case "browser_type": {
+        // Starfall Computer + cloud browser: one server-side internal
+        // hand. Destructive/run actions park for the spoken yes first;
+        // the server enforces the same gate again.
+        const risky: Record<string, string> = {
+          computer_run: "run that on the cloud computer",
+          computer_delete: "delete that file from the computer",
+          computer_restore: "restore that computer snapshot",
+          computer_reset: "reset the computer workspace",
+        };
+        if (risky[action] && !confirmed) return park(risky[action]);
+        const apiAction = action.replace(/^computer_/, "").replace(/_files$/, "")
+          .replace(/^read_file$/, "read").replace(/^write_file$/, "write");
+        const payload: Record<string, unknown> = {
+          action: action.startsWith("browser_") ? action : apiAction,
+          confirmed,
+          path: argString(args, "path", "file"),
+          text: typeof args.text === "string" ? args.text : argString(args, "content"),
+          command: argString(args, "command", "cmd"),
+          label: argString(args, "label", "name"),
+          id: argString(args, "id", "snapshot"),
+          url: argString(args, "url", "link"),
+          target: argString(args, "target", "selector", "ref", "element"),
+        };
+        if (action === "browser_type") payload.text = String(args.text ?? "");
+        try {
+          const res = await fetch("/api/computer", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          const data = await res.json().catch(() => null) as Record<string, unknown> | null;
+          if (data?.needs_confirmation && !confirmed) {
+            return park(action.startsWith("browser_")
+              ? "do that in the cloud browser" : "do that on the cloud computer");
+          }
+          if (!res.ok || !data) {
+            return { error: String(data?.error ?? "The cloud computer could not do that right now.") };
+          }
+          if (action === "computer_list_files") {
+            const files = (data.files as { path: string }[] | undefined) ?? [];
+            return { result: files.length
+              ? `On my computer: ${files.map((f) => f.path).join(", ")}.`
+              : "My computer workspace is empty." };
+          }
+          if (action === "computer_read_file") {
+            const file = data.file as { path: string; text: string; binary: boolean } | undefined;
+            return { result: file?.binary
+              ? `${file.path} is a binary file.`
+              : file?.text || "That file is empty." };
+          }
+          if (action === "computer_run") {
+            const out = [data.stdout, data.stderr].filter(Boolean).join("\n").trim();
+            return { result: out || `Ran with exit code ${String(data.exitCode ?? 0)}. Files saved on my computer.` };
+          }
+          if (action === "computer_export") {
+            const blob = new Blob([JSON.stringify(data.export, null, 2)],
+              { type: "application/json" });
+            const href = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = href; a.download = "starfall-computer-export.json"; a.click();
+            URL.revokeObjectURL(href);
+            return { result: "Downloaded a copy of my computer workspace." };
+          }
+          if (action.startsWith("browser_")) {
+            const page = String(data.page ?? "").trim();
+            const shot = String(data.screenshotPath ?? "");
+            return { result: [
+              shot ? `Screenshot saved on my computer at ${shot}.` : "",
+              page ? page.slice(0, 4000) : "Done in the cloud browser.",
+            ].filter(Boolean).join("\n") };
+          }
+          const status = data.status as { files?: number; snapshots?: unknown[] } | undefined;
+          return { result: `Done. My computer has ${status?.files ?? 0} files and ${status?.snapshots?.length ?? 0} snapshots.` };
+        } catch {
+          return { error: "The cloud computer could not be reached. Check connection and try again." };
+        }
+      }
       default:
         return { error: "I cannot do that inside Starfall yet. Say what can you do." };
     }
@@ -4227,6 +4348,20 @@ export default function App() {
                             {primaryServers.map(renderConnectorItem)}
                           </ul>
                         </div>
+
+                        <motion.section layout="position" className="settings-card" data-layout="position" aria-label="Starfall Computer">
+                          <div className="settings-card-head">
+                            <h3 className="settings-card-title">Computer</h3>
+                            <span className="settings-status-pill" role="status">
+                              {github?.user ? "Ready" : "Sign in"}
+                            </span>
+                          </div>
+                          <p className="settings-card-helper">
+                            {github?.user
+                              ? `Starfall's own cloud computer and browser. ${computerStatus ? `${computerStatus.files} files, ${computerStatus.snapshots.length} snapshots.` : "Files persist between sessions."} Just ask.`
+                              : "Sign in with GitHub and Starfall gets its own cloud computer and browser. Just ask."}
+                          </p>
+                        </motion.section>
 
                         <motion.section layout="position" className="settings-card settings-disclosure" data-layout="position">
                           <button

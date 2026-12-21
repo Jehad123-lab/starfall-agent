@@ -126,10 +126,17 @@ addresses and tokens never appear in this repo.
 **Vercel features used (ROI only):** Fluid Compute for the I/O-heavy
 server functions, private Blob for the per-account vault, Vercel Cron
 as the daily backup trigger (GitHub Actions calls the same executor
-every 5 minutes on Hobby), and Vercel Sandbox as an internal,
-confirm-first code runner — signed-in only, network denied, no
-secrets passed in, non-persistent, 60-second cap; it is not a default
-connector. Vercel Workflows is deliberately not layered on yet: this
+every 5 minutes on Hobby), and Vercel Sandbox as **Starfall Computer**:
+a built-in internal hand (not a default connector) with a persistent
+per-account workspace — files, snapshots and export, encrypted in Blob
+and restored into the sandbox per run — plus a built-in cloud browser
+(headless Chromium, persistent profile, encrypted session state).
+Internet is on; private/localhost/metadata networks are denied at the
+sandbox firewall and browser URLs are validated server-side. No
+secrets or environment are passed in; delete/reset/restore and
+submit/send/delete/pay ask for a spoken yes, and passwords/CAPTCHAs
+are always the person's own tap. Compute is session-based, files
+persist; Hobby quota exhaustion pauses it with no charge. Vercel Workflows is deliberately not layered on yet: this
 plain Vite + Functions app has no supported Workflow framework
 integration, and the Blob-backed executor is already idempotent, so a
 second durable engine would duplicate schedule execution.

@@ -63,6 +63,20 @@ export const APP_TOOL_DESCRIPTIONS: Record<string, string> = {
   internal_talk: "Start or stop voice talking (args: start true/false)",
   internal_notifications: "Turn on / check notifications permission",
   internal_run_code: "Run short JavaScript or Python code in the isolated cloud sandbox, no network or secrets (args: language, code; needs confirm)",
+  computer_list_files: "List files on Starfall's own cloud computer (persistent per account)",
+  computer_read_file: "Read a file from the cloud computer (args: path)",
+  computer_write_file: "Write a text file on the cloud computer (args: path, text)",
+  computer_run: "Run a shell command on the cloud computer with internet; files persist between runs (args: command; needs confirm)",
+  computer_snapshot: "Snapshot the cloud computer workspace (args: label)",
+  computer_export: "Export/download the cloud computer workspace files",
+  computer_delete: "Delete a file from the cloud computer (destructive, needs spoken confirm; args: path)",
+  computer_restore: "Restore a cloud computer snapshot (destructive, needs spoken confirm; args: id or label)",
+  computer_reset: "Reset the cloud computer workspace to a fresh seed (destructive, needs spoken confirm)",
+  browser_open: "Open a public web page in Starfall's built-in cloud browser and read it (args: url)",
+  browser_read: "Read the current cloud browser page / interactive elements (args: url optional)",
+  browser_screenshot: "Screenshot a page with the cloud browser, saved to the computer (args: url)",
+  browser_click: "Click an element in the cloud browser by ref or text (args: target, url optional; submit/send/delete/pay needs confirm)",
+  browser_type: "Type text into a cloud browser field by ref (args: target, text, url optional; never passwords/codes)",
   ask_confirm: "Intent is real but risky or unclear — ask the person to confirm first",
   wait: "Wait — not enough information yet, ask one small question or do nothing yet",
   do_nothing: "No action intended — conversation only",
@@ -172,6 +186,9 @@ export function parseAppCommand(text: string): { action: string; args: Record<st
     return { action: "internal_sidebar", args: { open: /\b(open|show)\b/.test(t) } };
   }
   if (/\bconnect upsy\b|\bsign in (to|with) upsy\b/.test(t)) return { action: "internal_upsy_connect", args: {} };
+  if (/\b(list|show).*(computer files|files on (the|your) computer)\b/.test(t)) return { action: "computer_list_files", args: {} };
+  if (/\b(snapshot|backup) (the |your )?computer\b/.test(t)) return { action: "computer_snapshot", args: {} };
+  if (/\bexport (the |your )?computer\b/.test(t)) return { action: "computer_export", args: {} };
   if (/\bdisconnect upsy\b/.test(t)) return { action: "internal_upsy_disconnect", args: {} };
   if (/\b(list|show|what).*(connectors|connected apps)\b/.test(t)) return { action: "internal_connectors_list", args: {} };
   if (/\bconnect (all|my connectors|everything)\b/.test(t)) return { action: "internal_connector_connect", args: {} };
