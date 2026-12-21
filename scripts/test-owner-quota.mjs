@@ -46,7 +46,7 @@ assert.match(read("../api/memory.ts"), /OWNER_ONLY|ownerOnly|isDeploymentOwner/)
 // UI + docs say it plainly, with the BYO-Vercel path.
 const app = read("../src/App.tsx");
 assert.match(app, /owner/i);
-assert.match(app, /own free copy|deploy your own/i);
+assert.match(app, /Connect Vercel/);
 const readme = read("../README.md");
 assert.match(readme, /owner-only/i);
 assert.match(readme, /STARFALL_OWNER_GITHUB_LOGIN/);
@@ -59,7 +59,7 @@ assert.match(readme, new RegExp(`stores=${encodedStores}`));
 assert.doesNotMatch(readme, /create a private Blob store in your\s+project's Storage tab/i);
 assert.match(readme, /private Blob store[^.]*automatically|automatically[^.]*private Blob store/i);
 assert.match(read("../ARCHITECTURE.md"), /private Blob[^.]*Deploy Button|Deploy Button[^.]*private Blob/i);
-assert.match(app, /private storage[^.]*included|included[^.]*private storage/i);
+assert.match(app, /private storage included/i);
 
 // Behavior: blocked before connecting own Vercel, allowed after.
 // Hosted instance: owner passes, any other GitHub account is blocked.
