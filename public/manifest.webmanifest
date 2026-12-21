@@ -1,1 +1,58 @@
-{"background_color": "#121315", "categories": ["productivity", "utilities"], "description": "Talk, and it helps. Voice-first hands-free agent: Gemini 4 Live talks and acts through your MCP hands, Decision 2 keeps it safe. Bring your own free key.", "display": "standalone", "icons": [{"purpose": "any", "sizes": "192x192", "src": "/icons/icon-192.png", "type": "image/png"}, {"purpose": "any", "sizes": "512x512", "src": "/icons/icon-512.png", "type": "image/png"}, {"purpose": "maskable", "sizes": "512x512", "src": "/icons/maskable-512.png", "type": "image/png"}], "id": "/", "lang": "en", "name": "Starfall Agent \u2014 humane voice agent", "orientation": "portrait-primary", "scope": "/", "short_name": "Starfall Agent", "shortcuts": [{"icons": [{"sizes": "192x192", "src": "/icons/icon-192.png"}], "name": "Talk to Starfall Agent", "url": "/?talk=1"}], "start_url": "/", "theme_color": "#121315"}
+{
+  "background_color": "#121212",
+  "categories": [
+    "productivity",
+    "utilities"
+  ],
+  "description": "Talk, and it helps. Voice-first hands-free agent: Gemini Live 1 talks and acts through your MCP connectors, Decision 2 keeps it safe. Bring your own free key.",
+  "display": "standalone",
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "192x192",
+      "src": "/icons/icon-192.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "any",
+      "sizes": "512x512",
+      "src": "/icons/icon-512.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "maskable",
+      "sizes": "512x512",
+      "src": "/icons/maskable-512.png",
+      "type": "image/png"
+    }
+  ],
+  "id": "/",
+  "lang": "en",
+  "name": "Starfall Agent \u2014 humane voice agent",
+  "orientation": "portrait-primary",
+  "scope": "/",
+  "short_name": "Starfall Agent",
+  "shortcuts": [
+    {
+      "icons": [
+        {
+          "sizes": "192x192",
+          "src": "/icons/icon-192.png"
+        }
+      ],
+      "name": "Talk to Starfall Agent",
+      "url": "/?talk=1"
+    }
+  ],
+  "start_url": "/",
+  "theme_color": "#121212",
+  "screenshots": [
+    {
+      "src": "/og.png?v=203f24eb",
+      "sizes": "1200x630",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Starfall Agent \u2014 talk, and it helps"
+    }
+  ]
+}
