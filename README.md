@@ -2,7 +2,7 @@
 
 ![Starfall logo](https://starfall-agent.vercel.app/og.png?v=203f24eb)
 
-**Talk, and it helps. Free on your weak phone — no cloud rent, no robot talk.**
+**Everyone is loud. Starfall is quiet. The quietest way to get things done.**
 
 Live: https://starfall-agent.vercel.app · Repo: https://github.com/shifatmasud/starfall-agent
 
@@ -14,25 +14,32 @@ Talk or type in English, and it answers in plain English while it helps.
 
 ## Why use Starfall now
 
-**Use Starfall if you want a voice agent that actually does things —
-on the phone you already have, for $0 to start, with no desktop
-streamed to the cloud and no premium plan.**
+**Everyone is loud. Starfall is quiet. The quietest way to get
+things done.**
 
-Most voice assistants talk. Starfall talks *and acts*: Gemini Live 1
-listens and speaks like a person while Gemini Decision 2 decides and
-executes in parallel through MCP — Upsy for your apps and memory,
-DroidPod / WinPod / BrowserPod as hands on your own devices, or any
-custom MCP connector you add by link. Sign in with GitHub and memory,
-schedules and chat history live in your cloud account by default, so
-reminders and 24/7 jobs keep running even when your machine is off.
-It is a lite installable PWA built for weak Android phones, open
-source (MIT), and bring-your-own-key: a free Gemini key from AI Studio
-starts it at $0 (Google may use free-tier data to improve its
-products; a paid key does not). Risky actions — send, delete, pay —
-always ask for your spoken yes first, never run silently.
+Every other agent wants your attention — dashboards to watch,
+notifications to clear, settings to manage, noise to babysit.
+Starfall is designed to disappear. You speak, it acts, it tells you
+plainly when it is done, and then it leaves you alone. Quiet
+interface, quiet sounds, status that never grabs your eyes, and no
+setup homework: it decides the small things by itself and asks only
+when an action is risky — send, delete, pay always wait for your
+spoken yes, never run silently.
 
-That is the deal, plainly: **humane voice, real hands, cloud memory,
-weak-phone friendly, $0 to start — live today at
+Quiet does not mean weak. Gemini Live 1 listens and speaks like a
+person while Gemini Decision 2 decides and executes in parallel
+through MCP — Upsy for your apps and memory, DroidPod / WinPod /
+BrowserPod as hands on your own devices, or any custom MCP connector
+you add by link. Sign in with GitHub and memory, schedules and chat
+history live in your cloud account by default, so reminders and 24/7
+jobs keep running even when your machine is off — it works hardest
+while you rest. It is a lite installable PWA built for weak Android
+phones, open source (MIT), and bring-your-own-key: a free Gemini key
+from AI Studio starts it at $0 (Google may use free-tier data to
+improve its products; a paid key does not).
+
+That is the deal, plainly: **the loud ones want your attention.
+Starfall wants to give it back — live today at
 https://starfall-agent.vercel.app.** Honest limits are listed below;
 nothing here needs a flagship phone, a paid plan, or your whole
 screen in someone else's cloud.
