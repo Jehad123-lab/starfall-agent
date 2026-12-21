@@ -104,7 +104,7 @@ import {
   homeStatusText, isHomepageStatusSurface, makeToast, toastKey, toastTone,
   type ToastItem, type ToastNotice,
 } from "./toasts";
-import { connectivityNotice } from "./edge";
+import { connectivityNotice, voiceStartErrorMessage } from "./edge";
 import { UPSY_API_KEY_SECRET, UPSY_OAUTH_TOKEN_SECRET } from "./upsy-secrets";
 import { parseRoute, routeHash, routesEqual, type Route, type SettingsSection } from "./route";
 import { needsServerAuth, plainRouteLabel, plainScopeLabel, plainServerStatus } from "./labels";
@@ -1690,7 +1690,7 @@ export default function App() {
         setUserText(""); setAgentText("");
         setLiveState("off");
         setStatus(reason);
-        log(reason, "live");
+        log(reason, "live", null); // status already popped up; history only
       },
     });
     liveRef.current = session;
@@ -1729,12 +1729,12 @@ export default function App() {
       }
     } catch (err) {
       if (liveRef.current !== session) { session.close(); return; }
-      const msg = err instanceof Error ? err.message : "could not connect";
+      const msg = voiceStartErrorMessage(err);
       session.close();
       liveRef.current = null;
       setLiveState("off");
-      setStatus(`Could not start voice chat: ${msg}. Check your AI key and connection, then try again.`);
-      log(`Could not start voice chat: ${msg}`, "live");
+      setStatus(msg);
+      log(msg, "live", null); // one plain popup; activity history only
       playUiSound("error");
     }
   }, [handleLiveToolCall, log, memoryGate, pushMessage, saveFact, sendAttachmentsAndText, stopLive, thinking, toolCandidates, touchMemory, voice]);

@@ -9,6 +9,7 @@ import {
   safeStorageRemove,
   safeStorageSet,
   shouldAutoReload,
+  voiceStartErrorMessage,
 } from "../src/edge.ts";
 
 // Connectivity: only real transitions speak, calmly, one dedupe key.
@@ -52,6 +53,23 @@ assert.match(plainErrorMessage(Object.assign(new Error("x"), { name: "QuotaExcee
 assert.match(plainErrorMessage(new Error("secret stack detail xyz")), /something went wrong/i);
 assert.doesNotMatch(plainErrorMessage(new Error("secret stack detail xyz")), /xyz/);
 assert.match(plainErrorMessage(undefined), /something went wrong/i);
+
+// Voice start failures are one plain sentence; raw worklet/blob/CSP
+// internals from the 2026-12-21 screenshot never reach the person.
+const workletError = new Error(
+  "Failed to load worklet module script: blob:https://starfall-agent.vercel.app/706e (a dependency or cross-origin script failed to load)",
+);
+assert.equal(
+  voiceStartErrorMessage(workletError),
+  "Voice could not start. Reload Starfall, then tap the mic again.",
+);
+assert.doesNotMatch(voiceStartErrorMessage(workletError), /blob:|worklet|706e/i);
+assert.match(
+  voiceStartErrorMessage(Object.assign(new Error("denied"), { name: "NotAllowedError" })),
+  /allow the microphone/i,
+);
+assert.match(voiceStartErrorMessage(new Error("Voice chat took too long to connect")), /took too long/i);
+assert.match(voiceStartErrorMessage(new Error("Voice chat connection error")), /connection/i);
 
 // Hostile storage (private mode / quota / blocked) never throws.
 const hostile = {

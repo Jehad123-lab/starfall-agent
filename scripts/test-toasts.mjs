@@ -136,4 +136,17 @@ assert.ok(toastDurationMs("Connectors connected.", "success") <= 5200);
 assert.ok(toastDurationMs("Could not start voice chat. Check your AI key and connection, then try again.", "error") > toastDurationMs("Stopped.", "neutral"));
 assert.ok(toastDurationMs("x".repeat(400), "error") <= 9000);
 
-console.log("toast mock tests passed (54)");
+// The screenshot duplicate: status wording mentioned the AI key while
+// activity wording did not, giving one voice failure two toast keys.
+stack = enqueueToast([], makeToast(200,
+  classifyStatusToast("Could not start voice chat: raw. Check your AI key and connection, then try again.")));
+stack = enqueueToast(stack, makeToast(201,
+  classifyActivityToast("Could not start voice chat: raw", "live")));
+assert.equal(stack.length, 1);
+assert.equal(stack[0].key, "voice-status");
+assert.equal(
+  classifyStatusToast("Voice could not start. Reload Starfall, then tap the mic again.").key,
+  "voice-status",
+);
+
+console.log("toast mock tests passed (57)");

@@ -42,41 +42,12 @@ export function shouldReacquireWakeLock(
 }
 
 /**
- * AudioWorklet processor source. Accumulates mic frames on the audio
- * thread and posts 4096-sample chunks to the main thread for PCM encoding.
- * Inline Blob module: no extra file, no build plugin, works in the PWA.
+ * Mic AudioWorklet processor URL. A same-origin file, never a blob:
+ * the CSP is script-src 'self', and Chrome Android blocks blob:
+ * worklet modules under it ("Failed to load worklet module script:
+ * blob:...", Shifat screenshot 2026-12-21 21:32 Dhaka).
  */
-export function micWorkletSource(): string {
-  return `
-class StarfallMic extends AudioWorkletProcessor {
-  constructor() {
-    super();
-    this.buffer = new Float32Array(4096);
-    this.filled = 0;
-  }
-  process(inputs) {
-    const channel = inputs[0] && inputs[0][0];
-    if (channel) {
-      let offset = 0;
-      while (offset < channel.length) {
-        const take = Math.min(channel.length - offset, 4096 - this.filled);
-        this.buffer.set(channel.subarray(offset, offset + take), this.filled);
-        this.filled += take;
-        offset += take;
-        if (this.filled === 4096) {
-          const chunk = this.buffer;
-          this.buffer = new Float32Array(4096);
-          this.filled = 0;
-          this.port.postMessage(chunk, [chunk.buffer]);
-        }
-      }
-    }
-    return true;
-  }
-}
-registerProcessor("starfall-mic", StarfallMic);
-`;
-}
+export const MIC_WORKLET_URL = "/mic-worklet.js";
 
 interface WakeLockSentinelLike {
   release: () => Promise<void>;

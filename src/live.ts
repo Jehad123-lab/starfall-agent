@@ -37,7 +37,7 @@ import { buildLiveSetup } from "./live-config";
 import {
   BackgroundLiveGuard,
   backgroundLiveStatus,
-  micWorkletSource,
+  MIC_WORKLET_URL,
   shouldResumeBackgroundAudio,
 } from "./background-live";
 import { setLiveSessionActive } from "./pwa";
@@ -191,7 +191,7 @@ export class LiveSession {
   private outputElement: HTMLAudioElement | null = null;
   private keepalive: ConstantSourceNode | null = null;
   private guard: BackgroundLiveGuard | null = null;
-  private workletUrl: string | null = null;
+  private workletLoaded = false;
   private playhead = 0;
   private playing = new Set<AudioBufferSourceNode>();
   private closed = false;
@@ -431,11 +431,9 @@ export class LiveSession {
     // AudioWorklet capture: runs on the audio rendering thread, so hidden
     // tabs / minimized browsers cannot throttle mic chunks the way the old
     // main-thread ScriptProcessor could be throttled.
-    if (!this.workletUrl) {
-      this.workletUrl = URL.createObjectURL(
-        new Blob([micWorkletSource()], { type: "application/javascript" }),
-      );
-      await withTimeout(ctx.audioWorklet.addModule(this.workletUrl), 5_000, "Microphone");
+    if (!this.workletLoaded) {
+      await withTimeout(ctx.audioWorklet.addModule(MIC_WORKLET_URL), 5_000, "Microphone");
+      this.workletLoaded = true;
     }
     if (this.closed) throw new Error("Voice chat stopped while connecting");
     this.micSource = ctx.createMediaStreamSource(this.micStream);

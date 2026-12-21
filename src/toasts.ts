@@ -120,12 +120,14 @@ export function toastKey(text: string): string {
   }
   if (/^update ready\.?$/i.test(t)) return "update-ready";
   if (/^copied\.?$/i.test(t) || /^could not copy\b/i.test(t)) return "copy";
+  // Voice first: a voice failure that mentions the AI key is still the
+  // one voice-status popup, never a second ai-key popup beside it.
+  if (/^voice (chat|could not|took too long)\b|\bvoice chat\b|\bpaused\. tap the mic\b|^stopped\.?$/i.test(t)) return "voice-status";
   if (/\b(ai key|key saved|key removed|paste your free key)\b/i.test(t)) return "ai-key";
   if (/\bupsy\b/i.test(t) && /\b(verified|disconnected|sign-in|testing|registering|api key saved|could not reach|connection check)\b/i.test(t)) {
     return "upsy-status";
   }
   if (/^signed in\b.*\bconnecting automatically\b/i.test(t)) return "connectors-connected";
-  if (/\bvoice chat\b|\bpaused\. tap the mic\b|^stopped\.?$/i.test(t)) return "voice-status";
   if (/\b(sent (your )?memories|got \d+ items? from|synced\. got)\b/i.test(t)) return "memory-sync";
   if (/\b(uploaded (copy|\d+ items?))\b/i.test(t)) return "memory-upload";
   if (/\b(always-on schedules|notifications? (are|turned|blocked)|notification prompt)\b/i.test(t)) {

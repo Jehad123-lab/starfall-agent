@@ -71,6 +71,32 @@ export function plainErrorMessage(error: unknown): string {
   return "Something went wrong. Reloading usually fixes it.";
 }
 
+/**
+ * Voice-start failures in one plain sentence. Raw browser internals
+ * (worklet/blob URLs, CSP wording, socket codes) never reach the
+ * person — the 2026-12-21 screenshot showed exactly that leak, twice.
+ */
+export function voiceStartErrorMessage(error: unknown): string {
+  const name = error instanceof Error ? error.name : "";
+  const message = error instanceof Error ? error.message : "";
+  if (name === "NotAllowedError" || /permission|denied|not allowed/i.test(message)) {
+    return "Voice could not start. Allow the microphone, then tap the mic again.";
+  }
+  if (name === "NotFoundError" || /no microphone|device not found/i.test(message)) {
+    return "Voice could not start. No microphone was found on this device.";
+  }
+  if (/took too long|timed out|timeout/i.test(message) || name === "TimeoutError") {
+    return "Voice took too long to start. Tap the mic to try again.";
+  }
+  if (/connection|network|closed while connecting|websocket/i.test(message)) {
+    return "Voice could not connect. Check your connection, then tap the mic again.";
+  }
+  if (/api key|unauthorized|forbidden|\b40[13]\b/i.test(message)) {
+    return "Voice could not start. Check your AI key in Settings, then tap the mic again.";
+  }
+  return "Voice could not start. Reload Starfall, then tap the mic again.";
+}
+
 export interface StorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
