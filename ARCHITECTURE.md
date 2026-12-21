@@ -29,7 +29,7 @@ New code goes in the module that owns the concern — never grow App.tsx.
   screen (never a blank page, raw errors never shown)
 
 ## Runtime modules
-- `src/live.ts` Gemini Live 1 ears/mouth · `src/live-config.ts` model/voice defaults (Live 1, Nika) · `src/gemini.ts` Decision 2 client
+- `src/live.ts` Gemini Live 1 hears/replies/calls tools · `src/live-tools.ts` compact declarations · `src/tool-index.ts` local+cloud tool index/retrieval · `src/tool-args.ts` typed-argument planner/validation · `src/live-config.ts` model/voice defaults (Live 1, Nika) · `src/gemini.ts` Decision 2 client
 - `src/background-live.ts` background listening: AudioWorklet mic capture
   (audio thread, unthrottled), media-element output + Media Session
   controls, wake-lock reacquisition, auto-resume. Honest limit: no web
