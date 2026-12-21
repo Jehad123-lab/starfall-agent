@@ -1,5 +1,6 @@
 // Renders the link-preview banner with Three.js on WebGL2 (real extruded
-// PBR glass iridescent logo, no AI generation, no shadow) and embeds the
+// translucent PBR glass iridescent logo refracting STAR / FALL,
+// no AI generation, no shadow) and embeds the
 // PNG into scripts/generate-og.mjs so Vercel builds stay browser-free.
 //
 // Usage: node scripts/render-og-three.mjs
@@ -75,7 +76,8 @@ const generate = `// Generates the 1200x630 link-preview banner (public/og.png) 
 // Design: solid plain Shade-DS Surface 1 background, STAR / FALL in two
 // lines of big all-caps (tight letter/line spacing, trimmed, center-center)
 // behind a real 3D extruded logo rendered with Three.js on WebGL2 — PBR
-// glass iridescent material, vibrant blurry glowing Gemini colors, no
+// glass iridescent material with visible text refraction, vibrant blurry
+// glowing Gemini colors, no
 // shadow, no AI generation. Source: scripts/og-banner-three.html;
 // re-render with \`node scripts/render-og-three.mjs\` (embeds the raster
 // here so Vercel builds never need a browser). WhatsApp/Facebook/X

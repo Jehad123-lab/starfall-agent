@@ -9,8 +9,9 @@
     - STAR / FALL big all-caps, tight letter + line spacing, trimmed and
       center-center aligned, behind the logo (canvas texture plane).
     - Logo is a real extruded 3D prism (ExtrudeGeometry, bevelled) with a
-      PBR glass material (MeshPhysicalMaterial: transmission, clearcoat,
-      iridescence, dispersion) so it refracts the text behind it.
+      translucent PBR glass material (MeshPhysicalMaterial: full transmission,
+      clearcoat, iridescence, dispersion) — refraction is the selling
+      point: STAR / FALL visibly bends through the glass.
     - Vibrant blurry glowing Gemini colors come from a colored environment
       (red top, yellow left, blue right, green bottom) reflected/refracted
       through the glass + matching colored lights + Unreal bloom.
@@ -59,7 +60,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'hi
 renderer.setPixelRatio(1);
 renderer.setSize(W, H);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.25;
+renderer.toneMappingExposure = 1.12;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = false; // no shadow, ever
 document.body.appendChild(renderer.domElement);
@@ -142,31 +143,34 @@ function makeLogo() {
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth: 0.42,
     bevelEnabled: true,
-    bevelThickness: 0.09,
-    bevelSize: 0.055,
-    bevelSegments: 6,
+    bevelThickness: 0.17,
+    bevelSize: 0.095,
+    bevelSegments: 8,
     curveSegments: 4,
   });
   geo.center();
 
   const glass = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color('#232833'),
+    // Translucent frosted PBR glass: near-white base + full transmission so
+    // the STAR / FALL text behind genuinely shows through, frosted by
+    // roughness (blurry) rather than blocked by a dark opaque tint.
+    color: new THREE.Color('#f5f8ff'),
     metalness: 0,
-    roughness: 0.14,
-    transmission: 0.75,
-    thickness: 2.2,
-    ior: 1.52,
+    roughness: 0.09,
+    transmission: 1,
+    thickness: 2.4,
+    ior: 1.72,
     dispersion: 7,
     clearcoat: 1,
-    clearcoatRoughness: 0.22,
+    clearcoatRoughness: 0.08,
     iridescence: 1,
     iridescenceIOR: 1.9,
     iridescenceThicknessMinimum: 140,
     iridescenceThicknessMaximum: 980,
     specularIntensity: 1.2,
-    envMapIntensity: 1.0,
-    attenuationColor: new THREE.Color('#dfe9ff'),
-    attenuationDistance: 2.8,
+    envMapIntensity: 0.75,
+    attenuationColor: new THREE.Color('#eef4ff'),
+    attenuationDistance: 4.5,
   });
 
   // Blurry glowing Gemini color field inside the PBR glass: a smooth
@@ -196,15 +200,17 @@ function makeLogo() {
           float wR = exp(-dot(d - vec2(0.92, 0.0), d - vec2(0.92, 0.0)) / 0.42);
           vec3 field = (uRed * wT + uGreen * wB + uYellow * wL + uBlue * wR)
                      / max(wT + wB + wL + wR, 0.001);
-          float glow = 0.22 + 0.95 * smoothstep(0.04, 0.85, r);
+          float glow = 0.1 + 0.62 * smoothstep(0.04, 0.85, r);
           float luma = dot(field, vec3(0.2126, 0.7152, 0.0722));
           field = max(mix(vec3(luma), field, 2.0), vec3(0.0));
-          totalEmissiveRadiance += field * glow * 1.15;
+          // Kept below saturation so transmitted text stays visible
+          // through the glass (translucency, not an opaque emissive fill).
+          totalEmissiveRadiance += field * glow * 0.44;
         }`);
   };
   const logo = new THREE.Mesh(geo, glass);
   logo.scale.setScalar(1.38);
-  logo.rotation.set(0.1, -0.3, 0); // shows real extrusion depth
+  logo.rotation.set(0.14, -0.4, 0); // shows real extrusion depth
   return logo;
 }
 
@@ -216,16 +222,16 @@ function addLights() {
     l.castShadow = false;
     scene.add(l);
   };
-  mk(GEMINI.red, 0, 3.4, 2.6, 24);
-  mk(GEMINI.yellow, -3.6, 0, 2.6, 20);
-  mk(GEMINI.blue, 3.6, 0, 2.6, 24);
-  mk(GEMINI.green, 0, -3.4, 2.6, 20);
+  mk(GEMINI.red, 0, 3.4, 2.6, 11);
+  mk(GEMINI.yellow, -3.6, 0, 2.6, 9);
+  mk(GEMINI.blue, 3.6, 0, 2.6, 11);
+  mk(GEMINI.green, 0, -3.4, 2.6, 9);
   scene.add(new THREE.AmbientLight('#ffffff', 0.08));
 }
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(W, H), 0.3, 0.55, 0.85);
+const bloom = new UnrealBloomPass(new THREE.Vector2(W, H), 0.14, 0.42, 0.92);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
